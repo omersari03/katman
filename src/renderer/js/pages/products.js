@@ -130,6 +130,15 @@ L.filamentPicker = (filaments, selectedId) => {
     q('brand').onchange = (e) => { st.brand = e.target.value; draw(); };
     q('feature').onchange = (e) => { st.feature = e.target.value; draw(); };
     draw();
+    // Dışarıdan seçim (ör. dilimlenmiş dosyadan doldurma)
+    return { set: (fid) => {
+      const f = filaments.find((x) => x.id === fid) || null;
+      if (f && !pool.includes(f)) pool.push(f);
+      st.id = f ? f.id : null; st.material = f ? f.material : ''; st.brand = ''; st.feature = '';
+      hidden.value = st.id || '';
+      hidden.dispatchEvent(new Event('change', { bubbles: true }));
+      draw();
+    } };
   };
   return { html, bind };
 };
@@ -169,6 +178,8 @@ L.editProduct = async (id, after) => {
         <div class="section-title">3D model (STL / 3MF / STEP)</div>
         <div id="stlBox"></div>
         <div class="section-title">Üretim bilgileri</div>
+        <div class="sliced-box"><button type="button" class="btn sm" id="slicedBtn">${L.icon('file')} Dilimlenmiş dosyadan doldur (G-code)</button>
+          <span class="muted small">İsteğe bağlı. Dilimleyiciden aldığınız <b>.gcode</b> veya <b>.gcode.3mf</b> dosyasını seçin; baskı süresi, her rengin gramı, destek ve görsel otomatik dolar.</span></div>
         <div class="form-grid">
           ${filPick.html}
           <div class="c12 field mat-box"><span>Ek renkler ve destek malzemesi <em class="muted small">— tek baskıda birden çok renk/filament (AMS, MMU) veya farklı malzemeden destek</em></span>
@@ -217,7 +228,7 @@ L.editProduct = async (id, after) => {
   });
   const root = m.root;
   let stlSec = null;
-  filPick.bind(root);
+  const filApi = filPick.bind(root);
 
   const collect = (r) => {
     const v = L.readForm(r);
@@ -306,6 +317,40 @@ L.editProduct = async (id, after) => {
   L.$('#matList', root).addEventListener('input', () => { matSum(); preview(); });
   ['weight_g', 'support_g', 'waste_g', 'filament_id'].forEach((n) => { L.$(`[name=${n}]`, root).addEventListener('input', matSum); L.$(`[name=${n}]`, root).addEventListener('change', matSum); });
   drawMats();
+
+  // Dilimlenmiş dosya (isteğe bağlı): dilimleyicinin kesin süre ve gramları forma yazılır
+  L.$('#slicedBtn', root).onclick = async () => {
+    const res = await L.sys('sys.slicedImport');
+    if (!res) return;
+    const r = await L.slicedDialog(res, { filaments, hasImage: !!image });
+    if (!r) return;
+    const put = (n, val) => { const el = L.$(`[name=${n}]`, root); if (el) el.value = String(val).replace('.', ','); };
+    const r2 = (x) => Math.round(x * 100) / 100;
+    if (r.apply.grams) {
+      const per = (g) => r2(g / r.qty);
+      const ana = r.rows.find((x) => x.role === 'ana');
+      const renk = r.rows.filter((x) => x.role === 'renk');
+      const destek = r.rows.filter((x) => x.role === 'destek');
+      const sum = (a) => a.reduce((s, x) => s + x.grams, 0);
+      put('weight_g', per(sum([ana, ...renk])));
+      put('support_g', per(sum(destek)));
+      put('waste_g', 0);
+      filApi.set(ana.filament_id);
+      // Ana filamentle aynı stok filamentine eşlenen renkler ayrı satır olmaz, ana filamente sayılır
+      mats = [...renk.filter((x) => x.filament_id !== ana.filament_id), ...destek].map((x) => ({ filament_id: x.filament_id, grams: per(x.grams), role: x.role }));
+      drawMats();
+    }
+    if (r.apply.time && r.minutes) { const mins = Math.round(r.minutes / r.qty); put('print_h', Math.floor(mins / 60)); put('print_m', mins % 60); }
+    if (r.apply.height && r.height_mm && !L.$('[name=height_mm]', root).value.trim()) put('height_mm', r2(r.height_mm));
+    if (r.image) { image = r.image; drawImg(); }
+    if (r.apply.notes && r.note) {
+      const ta = L.$('[name=notes]', root);
+      const lines = ta.value.split('\n').filter((x) => !x.startsWith('Dilimleyici:'));
+      ta.value = [...lines.filter((x, i) => x.trim() || i < lines.length - 1), r.note].filter((x, i, a) => !(i === 0 && !x.trim() && a.length > 1)).join('\n');
+    }
+    matSum(); preview();
+    L.toast('Dilimleyici bilgileri ürüne yazıldı. Kontrol edip kaydedin.', 'success', 5000);
+  };
 
   // Stok kodu: boşsa kategoriye göre öneri yazılır; kullanıcı değiştirmediyse kategori değişince yenilenir
   let skuAuto = null;
@@ -848,3 +893,119 @@ L.quoteDialog = async () => {
   };
   draw();
 };
+
+// ---- Dilimlenmiş dosya (G-code / .gcode.3mf) içe aktarma penceresi
+// Dilimleyicideki her filament stoktaki bir filamente eşlenir (tür + en yakın renk), rolü seçilir (ana / renk / destek).
+L.slicedDialog = (res, { filaments, hasImage }) => new Promise((resolve) => {
+  let done = false;
+  const pool = filaments.filter((f) => L.filamentInStock(f)).sort(L.filamentSort);
+  const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const rgb = (h) => { const m = /^#?([0-9a-f]{6})/i.exec(h || ''); if (!m) return null; const n = parseInt(m[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const dist = (a, b) => { const x = rgb(a); const y = rgb(b); return x && y ? Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) : 200; };
+  const match = (sf) => {
+    let best = null; let bestS = Infinity;
+    for (const f of pool) {
+      let s = dist(sf.color, f.color_hex);
+      const ft = norm(f.material); const st = norm(sf.type);
+      if (st && ft !== st) s += ft.startsWith(st) || st.startsWith(ft) ? 60 : 400;
+      if (f.feature && sf.name && String(sf.name).toLowerCase().includes(String(f.feature).toLowerCase())) s -= 40;
+      if (f.brand && (sf.vendor || sf.name) && String(sf.vendor || sf.name).toLowerCase().includes(String(f.brand).toLowerCase())) s -= 15;
+      if (s < bestS) { bestS = s; best = f; }
+    }
+    return best;
+  };
+  const S = (pl) => pl.settings || res.settings || {};
+  const plates = res.plates;
+  let pi = 0;
+  const roles = (pl) => {
+    const used = pl.filaments.filter((f) => f.grams > 0);
+    const out = new Map();
+    const sup = used.length > 1 ? used.filter((f) => f.support) : [];
+    const rest = used.filter((f) => !sup.includes(f));
+    const main = rest.slice().sort((a, b) => b.grams - a.grams)[0];
+    used.forEach((f) => out.set(f.index, f === main ? 'ana' : sup.includes(f) ? 'destek' : 'renk'));
+    return out;
+  };
+  const info = (pl) => {
+    const s = S(pl);
+    return [res.generator, res.printer, s.layer_mm ? `${L.num(s.layer_mm, 2)} mm katman` : '', s.infill ? `%${String(s.infill).replace('%', '').trim()} dolgu` : '',
+      s.nozzle_mm ? `${L.num(s.nozzle_mm, 1)} mm nozul` : '', s.support === true ? 'destek açık' : s.support === false ? 'destek kapalı' : ''].filter(Boolean);
+  };
+  const body = (pl) => {
+    const rl = roles(pl);
+    const used = pl.filaments.filter((f) => f.grams > 0);
+    return `<div class="grid g-2-1">
+      <div>
+        ${plates.length > 1 ? `<label class="field"><span>Plaka</span><select id="slPlate">${plates.map((x, i) => `<option value="${i}" ${i === pi ? 'selected' : ''}>Plaka ${x.index} — ${L.minutes(x.minutes || 0)}, ${L.num(x.total_g, 1)} g</option>`).join('')}</select></label>` : ''}
+        <div class="sliced-sum">
+          <span><em>Baskı süresi</em><b>${pl.minutes ? L.minutes(pl.minutes) : '—'}</b></span>
+          <span><em>Toplam filament</em><b>${L.num(pl.total_g, 1)} g</b></span>
+          <span><em>Tabladaki parça</em><b>${pl.objects || '—'}</b></span>
+          ${pl.wipe_g ? `<span><em>Purge kulesi</em><b>${L.num(pl.wipe_g, 1)} g</b></span>` : ''}
+        </div>
+        <p class="muted small" style="margin:6px 0 10px">${L.esc(info(pl).join(' · '))}</p>
+        <div class="section-title" style="margin-top:0">Filamentler <span class="muted small">— stoktaki karşılığını ve rolünü kontrol edin</span></div>
+        <div class="sliced-fils">${used.map((f) => { const m = match(f); return `<div class="row mat-row" data-slrow="${f.index}" data-g="${f.grams}">
+          <span class="swatch" style="background:${L.esc(f.color || '#ddd')}" title="Dilimleyicideki renk"></span>
+          <div style="flex:2;min-width:0"><b>${L.num(f.grams, 1)} g</b> <span class="muted small">${L.esc([`#${f.index}`, f.type, f.name].filter(Boolean).join(' · '))}</span></div>
+          <select data-sl="fil" style="flex:3"><option value="">— Stoktaki filamenti seçin —</option>${pool.map((x) => `<option value="${x.id}" ${m && m.id === x.id ? 'selected' : ''}>${L.esc(L.filamentLabel(x))} (${L.grams(x.stock_g)})</option>`).join('')}</select>
+          <select data-sl="role" style="flex:1.3"><option value="ana" ${rl.get(f.index) === 'ana' ? 'selected' : ''}>Ana filament</option><option value="renk" ${rl.get(f.index) === 'renk' ? 'selected' : ''}>Ek renk</option><option value="destek" ${rl.get(f.index) === 'destek' ? 'selected' : ''}>Destek malzemesi</option></select></div>`; }).join('')}</div>
+        ${used.length ? '' : '<div class="note-box">Bu plakada gram bilgisi yok.</div>'}
+        ${pool.length ? '' : '<div class="note-box mt-s">Stokta filament yok. Önce Filament ve stok sayfasından filament ekleyin.</div>'}
+        <p class="muted small" style="margin:8px 0 0">Gramlara dilimleyicinin hesapladığı her şey dahildir (destek, purge/renk değişimi). Destek ana filamentle basılıyorsa dilimleyici onu ayrı vermez; ürün ağırlığına dahil olur.</p>
+      </div>
+      <div>
+        ${pl.thumbnail ? `<div class="sliced-thumb"><img src="${pl.thumbnail}" alt=""></div>` : ''}
+        <label class="field"><span>Bu plakada kaç adet ürün var?</span><div class="input-suffix"><input type="text" inputmode="numeric" id="slQty" value="${pl.objects || 1}"><em>adet</em></div></label>
+        <p class="muted small" style="margin:-4px 0 8px">Süre ve gramlar bu sayıya bölünerek ürün başına yazılır.</p>
+        <div class="stl-apply">
+          <label class="check"><input type="checkbox" data-ap="grams" checked> Filamentler ve gramlar</label>
+          <label class="check"><input type="checkbox" data-ap="time" ${pl.minutes ? 'checked' : 'disabled'}> Baskı süresi</label>
+          <label class="check"><input type="checkbox" data-ap="image" ${pl.thumbnail && !hasImage ? 'checked' : ''} ${pl.thumbnail ? '' : 'disabled'}> Dilimleyici görselini ürün görseli yap${hasImage ? ' <span class="muted small">(mevcut görselin yerine geçer)</span>' : ''}</label>
+          <label class="check"><input type="checkbox" data-ap="height" checked> Yükseklik boşsa doldur</label>
+          <label class="check"><input type="checkbox" data-ap="notes" checked> Dilimleme ayarlarını notlara yaz</label>
+        </div>
+      </div></div>`;
+  };
+  const m = L.modal({
+    title: `Dilimlenmiş dosya — ${L.esc(res.file || '')}`, size: 'xwide',
+    onClose: () => { if (!done) resolve(null); },
+    body: '<div id="slBody"></div>',
+    actions: [{ label: 'Vazgeç' }, { label: `${L.icon('check')} Ürüne aktar`, cls: 'primary', onClick: async (root) => {
+      const pl = plates[pi];
+      const apply = {};
+      L.$$('[data-ap]', root).forEach((c) => { apply[c.dataset.ap] = c.checked && !c.disabled; });
+      const qty = Math.round(L.parseNum(L.$('#slQty', root).value));
+      if (!(qty >= 1)) throw new Error('Adet en az 1 olmalı.');
+      const rows = L.$$('[data-slrow]', root).map((r) => ({ filament_id: Number(L.$('[data-sl=fil]', r).value) || null, grams: Number(r.dataset.g), role: L.$('[data-sl=role]', r).value }));
+      if (apply.grams) {
+        if (!rows.length) throw new Error('Bu plakada gram bilgisi yok; "Filamentler ve gramlar" seçeneğini kaldırın.');
+        if (rows.some((x) => !x.filament_id)) throw new Error('Her filament için stoktaki karşılığını seçin.');
+        const anas = rows.filter((x) => x.role === 'ana');
+        if (anas.length !== 1) throw new Error('Tam olarak bir filamenti "Ana filament" seçin.');
+      }
+      let image = null;
+      if (apply.image && pl.thumbnail) image = await L.sys('sys.saveImageData', { dataUrl: pl.thumbnail });
+      const s = S(pl);
+      const note = `Dilimleyici: ${res.file}${info(pl).length ? ' — ' + info(pl).join(', ') : ''}${qty > 1 ? `, tablada ${qty} adet` : ''}${pl.minutes ? `, plaka ${L.minutes(pl.minutes)}` : ''}`;
+      done = true;
+      resolve({ qty, rows, minutes: pl.minutes || 0, height_mm: s.height_mm || null, apply, image, note });
+    } }],
+  });
+  const root = m.root;
+  const draw = () => {
+    L.$('#slBody', root).innerHTML = body(plates[pi]);
+    const ps = L.$('#slPlate', root);
+    if (ps) ps.onchange = () => { pi = Number(ps.value); draw(); };
+    L.$$('[data-slrow] [data-sl=fil]', root).forEach((sel) => { sel.onchange = () => {
+      const f = filaments.find((x) => String(x.id) === sel.value);
+      sel.title = f ? L.filamentLabel(f) : '';
+    }; });
+    // Tek ana filament: biri "ana" yapılınca önceki ana "ek renk" olur
+    L.$$('[data-slrow] [data-sl=role]', root).forEach((sel) => { sel.onchange = () => {
+      if (sel.value !== 'ana') return;
+      L.$$('[data-slrow] [data-sl=role]', root).forEach((o) => { if (o !== sel && o.value === 'ana') o.value = 'renk'; });
+    }; });
+  };
+  draw();
+});

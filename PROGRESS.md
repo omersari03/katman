@@ -1,5 +1,11 @@
 # İlerleme raporu
 
+## Sürüm 0.12.0 — Dilimlenmiş dosyadan (G-code / .gcode.3mf) ürün bilgisi doldurma (08.12.2026)
+- `src/main/gcode.js`: Orca tabanlı (Anycubic Slicer Next, OrcaSlicer, Bambu Studio), PrusaSlicer ve Cura G-code yorumlarından süre, filament başına gram / renk / tür / ad, destek filamenti, tabladaki adet, katman / dolgu / nozul, yükseklik ve PNG önizleme; .gcode.3mf'te `slice_info.config` + `plate_N.gcode` + `plate_N.png` (çok plakalı). Büyük G-code'un yalnızca baş ve son 3 MB'ı okunur.
+- `sys.slicedImport`: dosya seçimi ve okuma; önizleme data URL olarak döner.
+- Ürün formu: isteğe bağlı **Dilimlenmiş dosyadan doldur** penceresi (plaka seçimi, adet, stok filament eşleme, ana / ek renk / destek rolü; süre, gram, görsel, yükseklik ve ayar notu aktarımı). Filament seçiciye dışarıdan seçim (`bind` artık `{ set }` döndürür).
+- Testler: `tests/gcode.test.js` (5 test). Toplam 89/89.
+
 ## Sürüm 0.11.0 — Model boyama, raf stoğu, tabla, teklif, stok uyarısı, filament alımı → finans, güncelleme (08.12.2026)
 - Model renklendirme (Renk ver): 3MF'teki parça / filament atamaları ve PrusaSlicer–Bambu–Orca boyaması okunur; parçaya renk verme, fırça, akıllı doldurma ve silgi. Gram tahmini: gövde hacim payı + boyalı yüzeyin kabuk kalınlığı. Renkler ürünün "Ek renkler" listesine yazılır. Kayıt `stl_parts[i].color` (RLE).
 - Veritabanı v9: `product_stock_moves` (raf stoğu), `order_items.from_stock_qty`, `print_jobs.plate_id`, `print_jobs.variant_id`, `product_variants.materials`.

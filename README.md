@@ -103,6 +103,9 @@ Tek baskıda birden çok renk çıkan ürünler (ör. kahve, beyaz ve sarıdan o
 - Yeni siparişte sepetteki ürünler için filament yetmeyecekse uyarı çıkar.
 - **Filament ve stok → Stok girişi**nde "Ödenen tutar" girilirse Finans'a "Filament alımı" gideri yazılır.
 - Yeni kurulum dosyasını İndirilenler'e veya Masaüstü'ne koyun: program açılışta bulur, üst çubukta **Güncelleme var** düğmesi çıkar (Ayarlar → Veri ve yedekleme → Program güncelleme).
+### Dilimlenmiş dosyadan doldurma (G-code, isteğe bağlı)
+Ürün formu → Üretim bilgileri → **Dilimlenmiş dosyadan doldur (G-code)**. Dilimleyiciden (Anycubic Slicer Next, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura) aldığınız **.gcode** veya **.gcode.3mf** dosyasını seçin. Dilimleyicinin kesin baskı süresi, her filamentin gramı, rengi / türü, destek filamenti, tabladaki adet ve önizleme resmi okunur. Her filament stoktaki en yakın filamente eşlenir (tür + renk); rolünü (ana / ek renk / destek) kontrol edip **Ürüne aktar** deyin. Süre ve gramlar tabladaki adede bölünerek ürün başına yazılır. Kullanmak zorunlu değildir; değerleri elle girmeye devam edebilirsiniz.
+
 ### Rakamlar ne anlatıyor?
 
 - **Ciro**: sipariş tutarları (sipariş tarihine göre). İptal ve iade edilen siparişler dahil değildir.

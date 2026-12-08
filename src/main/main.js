@@ -252,6 +252,35 @@ function registerIpc() {
     shouldUseDark: nativeTheme.shouldUseDarkColors,
   }));
 
+  // ---- dilimlenmiş dosya (G-code / .gcode.3mf): dilimleyicinin süre ve gram sonuçları (isteğe bağlı)
+  handle('sys.slicedImport', async (opts) => {
+    let file = opts && opts.path;
+    if (!file) {
+      const r = await dialog.showOpenDialog(win, { title: 'Dilimlenmiş dosya seç (G-code veya .gcode.3mf)', properties: ['openFile'], filters: [{ name: 'Dilimlenmiş dosya (G-code, .gcode.3mf)', extensions: ['gcode', 'gco', 'g', '3mf'] }, { name: 'Tüm dosyalar', extensions: ['*'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      file = r.filePaths[0];
+    }
+    const size = fs.statSync(file).size;
+    if (size > 1024 * 1024 * 1024) throw new UserError('Dosya çok büyük (1 GB üstü).');
+    let buf;
+    const fd = fs.openSync(file, 'r');
+    try {
+      const head = Buffer.alloc(Math.min(4, size));
+      fs.readSync(fd, head, 0, head.length, 0);
+      const zip = head.length === 4 && head.readUInt32LE(0) === 0x04034b50;
+      // Düz G-code'da bilgiler baştaki ve sondaki yorumlardadır; dev dosyanın tamamı okunmaz
+      if (zip || size <= 6e6) buf = fs.readFileSync(file);
+      else {
+        const a = Buffer.alloc(3e6); const b = Buffer.alloc(3e6);
+        fs.readSync(fd, a, 0, a.length, 0); fs.readSync(fd, b, 0, b.length, size - b.length);
+        buf = Buffer.concat([a, Buffer.from('\n'), b]);
+      }
+    } finally { fs.closeSync(fd); }
+    let res;
+    try { res = require('./gcode').parseSliced(buf, path.basename(file)); } catch (e) { throw new UserError(e.message); }
+    if (!res.plates.length) throw new UserError('Dosyada dilimlenmiş plaka bulunamadı.');
+    return { ...res, plates: res.plates.map((p) => ({ ...p, thumbnail: p.thumbnail ? 'data:image/png;base64,' + p.thumbnail.toString('base64') : null })) };
+  });
   // ---- güncelleme: İndirilenler / Masaüstü / seçilen klasörde daha yeni kurulum dosyası var mı?
   const verGt = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
   const productName = () => { try { const pj = require(path.join(app.getAppPath(), 'package.json')); return (pj.build && pj.build.productName) || pj.productName || app.getName(); } catch (_) { return app.getName(); } };
