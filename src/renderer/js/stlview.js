@@ -9,13 +9,16 @@ const hexRgb = (hex, d = [212, 166, 87]) => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
-// pos: Float32Array (üçgen başına 9 sayı). opts: yaw, pitch (derece), color, overhangSin, inverted, highlight, bg
+// pos: Float32Array (üçgen başına 9 sayı). opts: yaw, pitch (derece), color, overhangSin, inverted, highlight, bg,
+// triRgb (Uint8Array, üçgen başına 3 bayt renk — renklendirme), idBuf (Int32Array W*H: piksel başına üçgen no — seçim için)
 L.stl.draw = (canvas, pos, opts = {}) => {
   const W = canvas.width, H = canvas.height;
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(W, H);
   const px = img.data;
   const zb = new Float32Array(W * H).fill(Infinity);
+  const idBuf = opts.idBuf && opts.idBuf.length === W * H ? opts.idBuf.fill(-1) : null;
+  const triRgb = opts.triRgb || null;
   const n = pos.length / 9;
 
   let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -57,7 +60,8 @@ L.stl.draw = (canvas, pos, opts = {}) => {
     const vny = vny1 * sp + nz * cp, vnz = -(vny1 * cp - nz * sp);
     const diff = Math.abs(vnx * lx + vny * ly + vnz * lz);
     const shade = 0.32 + 0.6 * diff + 0.18 * Math.pow(diff, 12);
-    const col = opts.highlight && nz < opts.overhangSin && (Math.min(pos[o + 2], pos[o + 5], pos[o + 8]) - minZ) > 0.15 ? warn : base;
+    const col = triRgb ? [triRgb[t * 3], triRgb[t * 3 + 1], triRgb[t * 3 + 2]]
+      : opts.highlight && nz < opts.overhangSin && (Math.min(pos[o + 2], pos[o + 5], pos[o + 8]) - minZ) > 0.15 ? warn : base;
     const r = Math.min(255, col[0] * shade), g = Math.min(255, col[1] * shade), b = Math.min(255, col[2] * shade);
 
     const area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
@@ -76,6 +80,7 @@ L.stl.draw = (canvas, pos, opts = {}) => {
         const i = y * W + x;
         if (d >= zb[i]) continue;
         zb[i] = d;
+        if (idBuf) idBuf[i] = t;
         px[i * 4] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b; px[i * 4 + 3] = 255;
       }
     }
@@ -99,9 +104,23 @@ L.stl.draw = (canvas, pos, opts = {}) => {
 };
 
 // Etkileşimli önizleme: sürükleyerek döndür. Döndürürken düşük çözünürlükte çizer.
-L.stl.viewer = (canvas, getPos, getOpts) => {
+// opts.onPick(t, e): verilirse "boyama" kipinde sürüklemek döndürmez, tıklanan üçgeni bildirir (sağ tık / orta tık döndürür).
+L.stl.viewer = (canvas, getPos, getOpts, hooks = {}) => {
   const state = { yaw: -35, pitch: 28 };
-  const full = () => { const p = getPos(); if (p) L.stl.draw(canvas, p, { ...getOpts(), ...state }); };
+  let idBuf = null;
+  const pickAt = (e) => {
+    if (!idBuf) return -1;
+    const r = canvas.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - r.left) / r.width) * canvas.width), y = Math.floor(((e.clientY - r.top) / r.height) * canvas.height);
+    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return -1;
+    return idBuf[y * canvas.width + x];
+  };
+  const full = () => {
+    const p = getPos();
+    if (!p) return;
+    if (hooks.onPick) { if (!idBuf || idBuf.length !== canvas.width * canvas.height) idBuf = new Int32Array(canvas.width * canvas.height); } else idBuf = null;
+    L.stl.draw(canvas, p, { ...getOpts(), ...state, idBuf });
+  };
   let drag = null;
   let raf = 0;
   const fast = () => {
@@ -116,18 +135,25 @@ L.stl.viewer = (canvas, getPos, getOpts) => {
     c.drawImage(small, 0, 0, canvas.width, canvas.height);
   };
   canvas.style.cursor = 'grab';
-  canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, yaw: state.yaw, pitch: state.pitch }; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; });
+  let painting = false;
+  canvas.addEventListener('contextmenu', (e) => { if (hooks.onPick) e.preventDefault(); });
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    if (hooks.onPick && hooks.active && hooks.active() && e.button === 0) { painting = true; const t = pickAt(e); if (t >= 0) hooks.onPick(t, e, false); return; }
+    drag = { x: e.clientX, y: e.clientY, yaw: state.yaw, pitch: state.pitch }; canvas.style.cursor = 'grabbing';
+  });
   canvas.addEventListener('pointermove', (e) => {
+    if (painting) { const t = pickAt(e); if (t >= 0) hooks.onPick(t, e, true); return; }
     if (!drag) return;
     state.yaw = drag.yaw - (e.clientX - drag.x) * 0.5;
     state.pitch = Math.max(-89, Math.min(89, drag.pitch + (e.clientY - drag.y) * 0.4));
     cancelAnimationFrame(raf); raf = requestAnimationFrame(fast);
   });
-  const end = () => { if (!drag) return; drag = null; canvas.style.cursor = 'grab'; cancelAnimationFrame(raf); full(); };
+  const end = () => { if (painting) { painting = false; if (hooks.onEnd) hooks.onEnd(); return; } if (!drag) return; drag = null; canvas.style.cursor = 'grab'; cancelAnimationFrame(raf); full(); };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
   full();
-  return { redraw: full, state };
+  return { redraw: full, fast, state };
 };
 
 // Ürün görseli: 2 kat çözünürlükte çizip küçültür (kenar yumuşatma)

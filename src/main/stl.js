@@ -21,9 +21,16 @@ const DEFAULT_PARAMS = {
 // ------------------------------------------------------------------ okuma
 // Uzantıya göre STL veya 3MF okur (dosya adı veya ".stl"/".3mf" verilebilir).
 function parseModel(buf, nameOrExt) {
-  if (/\.3mf$/i.test(String(nameOrExt || ''))) return require('./threemf').parse3mf(buf);
+  if (/\.3mf$/i.test(String(nameOrExt || ''))) return require('./threemf').parse3mf(buf, { colors: true });
+  if (/\.(step|stp)$/i.test(String(nameOrExt || ''))) throw new Error('STEP dosyası için parseModelAsync kullanılmalı.');
   return parseStl(buf);
 }
+// STL, 3MF ve STEP (STEP okuyucu asenkron yüklenir)
+async function parseModelAsync(buf, nameOrExt) {
+  if (/\.(step|stp)$/i.test(String(nameOrExt || ''))) return require('./step').parseStep(buf);
+  return parseModel(buf, nameOrExt);
+}
+const MODEL_EXTS = ['.stl', '.3mf', '.step', '.stp'];
 function parseStl(buf) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
   if (buf.length < 15) throw new Error('Dosya STL değil veya boş.');
@@ -274,6 +281,87 @@ function zAt(p, o, x, y) {
   return a * p[o + 2] + b * p[o + 5] + c * p[o + 8];
 }
 
+
+// ------------------------------------------------------------------ renklendirme verisi
+// Gövdeler: 3MF'te nesne/parça; STL ve STEP'te birbirine değmeyen kapalı parçalar (bağlı bileşenler).
+// En fazla MAX_BODIES gövde; fazlası (ör. yüzlerce harf) "Diğer küçük parçalar" olarak birleşir.
+const MAX_BODIES = 200;
+function connectedBodies(pos) {
+  const n = pos.length / 9;
+  const q = (v) => Math.round(v * 1e3);
+  const ids = new Map();
+  const vid = new Int32Array(n * 3);
+  for (let i = 0; i < n * 3; i++) {
+    const o = i * 3;
+    const k = q(pos[o]) + ',' + q(pos[o + 1]) + ',' + q(pos[o + 2]);
+    let v = ids.get(k);
+    if (v === undefined) { v = ids.size; ids.set(k, v); }
+    vid[i] = v;
+  }
+  const parent = new Int32Array(ids.size);
+  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
+  for (let t = 0; t < n; t++) { union(vid[t * 3], vid[t * 3 + 1]); union(vid[t * 3], vid[t * 3 + 2]); }
+  const rootIdx = new Map();
+  const label = new Int32Array(n);
+  for (let t = 0; t < n; t++) {
+    const r = find(vid[t * 3]);
+    let b = rootIdx.get(r);
+    if (b === undefined) { b = rootIdx.size; rootIdx.set(r, b); }
+    label[t] = b;
+  }
+  return { label, count: rootIdx.size };
+}
+function colorData(mesh) {
+  const pos = mesh.pos;
+  const n = pos.length / 9;
+  let raw, count, names = [], exts = [];
+  if (mesh.colors) {
+    raw = Int32Array.from(mesh.colors.bodyOf);
+    count = mesh.colors.bodies.length;
+    names = mesh.colors.bodies.map((b) => b.name);
+    exts = mesh.colors.bodies.map((b) => b.ext || 0);
+  } else {
+    const c = connectedBodies(pos);
+    raw = c.label; count = c.count;
+  }
+  // Gövde hacmi (işaretli dörtyüzlü, model merkezine göre) ve yüzey alanı
+  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < pos.length; i += 3) {
+    minX = Math.min(minX, pos[i]); maxX = Math.max(maxX, pos[i]);
+    minY = Math.min(minY, pos[i + 1]); maxY = Math.max(maxY, pos[i + 1]);
+    minZ = Math.min(minZ, pos[i + 2]); maxZ = Math.max(maxZ, pos[i + 2]);
+  }
+  const ox = (minX + maxX) / 2, oy = (minY + maxY) / 2, oz = (minZ + maxZ) / 2;
+  const vol = new Float64Array(count), area = new Float64Array(count), tris = new Int32Array(count);
+  for (let t = 0; t < n; t++) {
+    const o = t * 9;
+    const ax = pos[o] - ox, ay = pos[o + 1] - oy, az = pos[o + 2] - oz;
+    const bx = pos[o + 3] - ox, by = pos[o + 4] - oy, bz = pos[o + 5] - oz;
+    const cx = pos[o + 6] - ox, cy = pos[o + 7] - oy, cz = pos[o + 8] - oz;
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const b = raw[t];
+    area[b] += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+    vol[b] += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
+    tris[b]++;
+  }
+  // Sıralama: büyükten küçüğe; MAX_BODIES'i aşanlar son gövdede birleşir
+  const order = [...Array(count).keys()].sort((a, b) => Math.abs(vol[b]) - Math.abs(vol[a]) || area[b] - area[a]);
+  const map = new Int32Array(count);
+  const bodies = [];
+  order.forEach((old, i) => {
+    const k = Math.min(i, MAX_BODIES - 1);
+    map[old] = k;
+    if (!bodies[k]) bodies[k] = { name: names[old] || (k === MAX_BODIES - 1 && count > MAX_BODIES ? 'Diğer küçük parçalar' : `Parça ${k + 1}`), vol_mm3: 0, area_mm2: 0, tris: 0, ext: exts[old] || 0 };
+    bodies[k].vol_mm3 += Math.abs(vol[old]); bodies[k].area_mm2 += area[old]; bodies[k].tris += tris[old];
+  });
+  const labels = new Uint8Array(n);
+  for (let t = 0; t < n; t++) labels[t] = map[raw[t]];
+  // Boyama: üçgen no, baskın durum ve alan oranları
+  const paint = mesh.colors ? mesh.colors.paint.map(([t, m]) => [t, [...m.entries()]]) : [];
+  return { labels, bodies, paint, filamentColors: mesh.colors ? mesh.colors.filamentColors : [] };
+}
 // Önizleme için en fazla `max` üçgen
 function previewPositions(pos, max = 1500000) {
   const n = pos.length / 9;
@@ -284,4 +372,4 @@ function previewPositions(pos, max = 1500000) {
   return out;
 }
 
-module.exports = { parseStl, parseModel, analyze, rotate, densityFor, previewPositions, DEFAULT_PARAMS, ROTATIONS };
+module.exports = { colorData, connectedBodies, MAX_BODIES, parseStl, parseModel, parseModelAsync, MODEL_EXTS, analyze, rotate, densityFor, previewPositions, DEFAULT_PARAMS, ROTATIONS };

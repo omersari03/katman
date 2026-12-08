@@ -118,6 +118,31 @@ L.boot = async (reloadOnly = false) => {
     });
   }
   await L.render();
+  if (!reloadOnly) setTimeout(() => L.checkUpdate(false), 2500);
+};
+
+// Güncelleme: İndirilenler / Masaüstü / seçilen klasörde daha yeni kurulum dosyası varsa üst çubukta düğme çıkar
+L.installUpdate = async (u) => {
+  if (!(await L.confirm(`Sürüm ${u.version} kurulsun mu?`, { detail: `Program kapanır, önce verileriniz yedeklenir ve kurulum başlar. Verileriniz silinmez.\n${u.file}` }))) return;
+  await L.sys('sys.updateInstall', { file: u.file });
+  L.toast('Kurulum başlatılıyor…', 'info');
+};
+L.checkUpdate = async (manual) => {
+  const r = await L.sys('sys.updateCheck').catch(() => null);
+  if (!r) return null;
+  const box = document.getElementById('topActions');
+  const old = document.getElementById('updBtn');
+  if (old) old.remove();
+  if (r.update) {
+    const b = document.createElement('button');
+    b.className = 'btn'; b.id = 'updBtn'; b.style.borderColor = 'var(--teal)';
+    b.innerHTML = `${L.icon('download')} Güncelleme var: ${L.esc(r.update.version)}`;
+    b.title = r.update.file;
+    b.onclick = () => L.installUpdate(r.update);
+    box.prepend(b);
+    if (!manual) L.toast(`Yeni sürüm bulundu: ${r.update.version}. Üst çubuktaki "Güncelleme var" düğmesiyle kurabilirsiniz.`, 'info', 6000);
+  } else if (manual) L.toast(`Program güncel (sürüm ${r.current}). Yeni kurulum dosyası bulunamadı.`, 'success');
+  return r;
 };
 
 L.boot();

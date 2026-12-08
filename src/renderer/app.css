@@ -346,3 +346,35 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .job-actions .btn.sm { padding: 4px 9px; }
 .toast.warn { background: var(--orange); color: #fff; }
 @media (max-width: 1200px) { .line-layout { grid-template-columns: 1fr; } .line-pending { max-height: 320px; } }
+
+/* Çok renkli ürün: ek renk / destek malzemesi satırları */
+.mat-list { display: flex; flex-direction: column; gap: 6px; }
+.mat-row { gap: 8px; align-items: center; }
+.mat-row .swatch { width: 20px; height: 20px; flex: none; }
+.mat-row select, .mat-row .input-suffix { min-width: 0; }
+.cost-table tr.sub td { padding: 1px 0 1px 12px; font-size: 12px; }
+.mat-cost { display: inline-flex; align-items: center; gap: 6px; }
+.mat-cost .swatch { width: 10px; height: 10px; }
+
+/* Renklendirme penceresi */
+.paint-modes button { padding: 6px 12px; }
+.paint-slots, .paint-bodies { display: flex; flex-direction: column; gap: 6px; }
+.paint-bodies { max-height: 220px; overflow-y: auto; padding-right: 4px; }
+.paint-slot { gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.paint-slot.on { border-color: var(--gold); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 30%, transparent); }
+.paint-slot .swatch, .paint-body .swatch { width: 18px; height: 18px; flex: none; }
+.paint-body { gap: 8px; align-items: center; font-size: 13px; }
+.paint-body select { width: 96px; }
+.paint-chips .swatch { width: 10px; height: 10px; margin-right: 4px; }
+.paint-tools input[type=range] { width: 100%; }
+/* 0.11 — tabla (birden çok iş tek baskıda) */
+.plate-box { border: 1.5px dashed var(--teal); border-radius: 12px; padding: 8px; margin-bottom: 10px; background: color-mix(in srgb, var(--teal) 6%, transparent); }
+.plate-box.running { border-color: var(--blue); border-style: solid; background: color-mix(in srgb, var(--blue) 7%, transparent); }
+.plate-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; font-size: 13px; flex-wrap: nowrap; }
+.plate-head svg { width: 16px; height: 16px; flex: none; color: var(--teal); }
+.plate-head .muted { margin-left: auto; }
+.plate-box .kcard.in-plate { margin-bottom: 6px; }
+.plate-box > .job-actions { margin-top: 4px; }
+.stock-short { border-left: 3px solid var(--orange); }
+.stock-short svg { width: 16px; height: 16px; vertical-align: -3px; }
+.update-banner { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 14px; border-radius: 10px; background: color-mix(in srgb, var(--teal) 12%, transparent); border: 1px solid color-mix(in srgb, var(--teal) 40%, transparent); }

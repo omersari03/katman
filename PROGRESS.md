@@ -1,5 +1,29 @@
 # İlerleme raporu
 
+## Sürüm 0.11.0 — Model boyama, raf stoğu, tabla, teklif, stok uyarısı, filament alımı → finans, güncelleme (08.12.2026)
+- Model renklendirme (Renk ver): 3MF'teki parça / filament atamaları ve PrusaSlicer–Bambu–Orca boyaması okunur; parçaya renk verme, fırça, akıllı doldurma ve silgi. Gram tahmini: gövde hacim payı + boyalı yüzeyin kabuk kalınlığı. Renkler ürünün "Ek renkler" listesine yazılır. Kayıt `stl_parts[i].color` (RLE).
+- Veritabanı v9: `product_stock_moves` (raf stoğu), `order_items.from_stock_qty`, `print_jobs.plate_id`, `print_jobs.variant_id`, `product_variants.materials`.
+- Raf (hazır ürün) stoğu: "Stok için baskı" bitince rafa girer; siparişte "Raftan ver" (filament düşmez); iptal edilen siparişin raftan verilenleri geri döner; elle düzeltme (açıklama zorunlu). Ürün listesinde "Raf" sütunu, ürün formunda "Raf stoğu" sekmesi, yeni siparişte "rafta N" ipucu.
+- Tabla: aynı yazıcıdaki sıradaki işler seçilip tek baskıda birleşir; birlikte başlar / biter, gerçek gram ve süre tahmini paylarına göre bölünür; fire tüm işleri sıraya döndürür.
+- Renk kombinasyonlu varyasyon: varyasyonda her ek rengin filamenti ayrı seçilir (maliyet, rezerv ve tüketim buna göre).
+- Yeni siparişte filament yetersizlik uyarısı (diğer açık siparişlerin rezervi düşülür; düzenlemede siparişin kendi rezervi sayılmaz).
+- Filament stok girişinde ödenen tutar → Finans'a "Filament alımı" gideri; istenirse kg fiyatı güncellenir.
+- Müşteri fiyat teklifi (PDF / yazdır, geçerlilik tarihi, siparişe dönüştürme).
+- Güncelleme kontrolü: İndirilenler / Masaüstü / seçilen klasörde daha yeni kurulum dosyası → üst çubukta "Güncelleme var"; kurmadan önce otomatik yedek.
+- Testler: tests/v011.test.js (7 test; toplam 84/84). Gerçek veri kopyasında arayüz denetimi (tabla, raf, teklif, renk ver, varyasyon renkleri, stok uyarısı).
+## Sürüm 0.10.0 — Çok renkli ürün, otomatik sipariş durumu, otomatik stok kodu (08.12.2026)
+- Veritabanı v8: `products.materials`, `order_items.materials`, `print_jobs.materials` (JSON). Ürüne ek renk ve destek malzemesi eklenir; ana filament kalan gramı alır. Maliyet her filamentin kendi fiyatıyla (karışık kg fiyatı, filament tutarı birebir korunur).
+- Sipariş satırı ve baskı işi dağılımın anlık görüntüsünü tutar; rezerv, tüketim (Üretildi / Bitir / iptal edilmiş sipariş / stok işi) ve fire her filamente payı kadar dağıtılır.
+- Yeni sipariş durumu **Üretim tamamlandı** (Baskıda ile Son işlemde arası; panoda sütun). Üretim hattı: atama → Üretim sırasında, başlat → Baskıda, tüm ürünler üretilince → Üretim tamamlandı. Yalnızca ileri ve yalnızca Alındı/Tasarım/Sırada/Baskıda durumlarından; geçmişe "(otomatik)" notu.
+- Otomatik stok kodu: sayısal kodlar sürdürülür (00006 → 00007), değilse kategori ön eki + sıra (ANA-0001); çakışan kod engellenir, kopyalanan ürün yeni kod alır.
+- Testler: tests/multicolor.test.js (6 test; toplam 77/77). Gerçek veri kopyasında arayüz: 4 renkli ürün eklendi, hatta basıldı, stok 4 filamentten dağıtılarak düştü, sipariş panoda "Üretim tamamlandı" sütununa geçti.
+
+## Sürüm 0.9.0 — STEP dosyası desteği (08.12.2026)
+- `src/main/step.js` + `step-worker.js`: STEP/STP okuma occt-import-js (OpenCascade WASM, LGPL-2.1) ile ayrı bir iş parçacığında; arayüz donmaz. Birimler milimetreye çevrilir, ISO-10303-21 başlığı denetlenir, boş/dış referanslı montajlar anlaşılır hata verir.
+- STEP ağı `modeller/<sha256>.step.mesh` olarak önbelleğe yazılır; yeniden analiz ve açılışlar hızlıdır. Paketlenmiş sürümde işçi dosyası ve WASM `asarUnpack` ile dışarıda tutulur.
+- İçe aktarma, sürükle-bırak, analiz, indirme (STEP indir) ve parça listesi STEP'i kabul eder. Veritabanı değişmedi.
+- Testler: üretilen B-rep küp (10 mm = 1 cm³), santimetre birimli .stp, bozuk/boş dosya. Bu bilgisayardaki 98 gerçek STEP dosyası denendi: 87'si okundu, 11'i katı içermeyen dış referanslı montaj; hata yok.
+
 ## Sürüm 0.8.0 — 3MF dosyası desteği (08.12.2026)
 - `src/main/threemf.js`: ek kütüphanesiz 3MF okuyucu (ZIP + ZIP64, deflate; XML'den nesneler, bileşenler/p:path, dönüşüm matrisleri, birimler; build item'lar plakadaki yerleşimiyle, kopyalar dahil). Büyük dosyalar için hızlı yol ve tipli dizi.
 - Model dosyaları içerik özeti + kendi uzantısıyla saklanır (`<sha256>.stl` / `.3mf`); içe aktarma, analiz, indirme (3MF indir), parça listesi ve sürükle-bırak 3MF'i kabul eder. Veritabanı değişmedi.

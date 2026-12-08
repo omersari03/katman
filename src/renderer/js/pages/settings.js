@@ -127,6 +127,10 @@ L.pages.ayarlar = async (view, params) => {
         <p class="small">Yedek klasörü: <b style="word-break:break-all">${L.esc(info.backupsDir)}</b></p>
         <div class="row wrap"><button class="btn primary" id="bkNow">${L.icon('shield')} Şimdi yedekle</button><button class="btn" id="restore">${L.icon('refresh')} Yedekten geri yükle</button><button class="btn" id="bkDir">Yedek klasörü seç (harici disk)</button><button class="btn ghost" data-open="backups">Klasörü aç</button></div></div>
     </div>
+    <div class="card mt"><h3>Program güncelleme</h3>
+      <p class="muted small">Program açılışta İndirilenler ve Masaüstü klasörlerinde (ve aşağıda seçtiğiniz klasörde) daha yeni bir "Kurulum (Setup)" dosyası arar. Bulursa üst çubukta "Güncelleme var" düğmesi çıkar; kurmadan önce verileriniz otomatik yedeklenir. Veriler güncellemede silinmez.</p>
+      <p class="small">Kurulu sürüm: <b>${L.esc(info.version)}</b> · Güncelleme klasörü: <b id="updDir">İndirilenler + Masaüstü</b></p>
+      <div class="row wrap"><button class="btn primary" id="updCheck">${L.icon('refresh')} Güncellemeleri denetle</button><button class="btn" id="updDirBtn">${L.icon('folder')} Güncelleme klasörü seç</button><button class="btn ghost" id="updDirReset" hidden>Varsayılana dön</button></div></div>
     <div class="section-title">Yedekleme geçmişi</div><div id="bkT"></div>
     <p class="muted small mt">Sürüm ${L.esc(info.version)} · Bilgisayar: ${L.esc(info.host)} · <a href="#" data-open="log">Hata kaydı klasörü</a></p>`;
     L.table(L.$('#bkT', sb), { rows: backups, pageSize: 10, empty: 'Henüz yedek alınmadı.',
@@ -139,5 +143,10 @@ L.pages.ayarlar = async (view, params) => {
     L.$('#chDir', sb).onclick = async () => { const r = await L.sys('sys.changeDataDir'); if (r) { L.toast('Veri klasörü değiştirildi.', 'success'); await L.boot(true); } };
     L.$('#bkDir', sb).onclick = async () => { const r = await L.sys('sys.chooseBackupDir'); if (r) { L.toast('Yedek klasörü ayarlandı.', 'success'); L.state.info = await L.sys('sys.info'); L.render(); } };
     L.$$('[data-open]', sb).forEach((b) => { b.onclick = (e) => { e.preventDefault(); L.sys('sys.openFolder', { which: b.dataset.open }); }; });
+    const drawUpd = (r) => { if (!r) return; L.$('#updDir', sb).textContent = r.updateDir ? `${r.updateDir} (+ İndirilenler, Masaüstü)` : 'İndirilenler + Masaüstü'; L.$('#updDirReset', sb).hidden = !r.updateDir; };
+    L.sys('sys.updateCheck').then(drawUpd).catch(() => {});
+    L.$('#updCheck', sb).onclick = async () => drawUpd(await L.checkUpdate(true));
+    L.$('#updDirBtn', sb).onclick = async () => { const d = await L.sys('sys.chooseUpdateDir'); if (d) drawUpd(await L.checkUpdate(true)); };
+    L.$('#updDirReset', sb).onclick = async () => { await L.sys('sys.resetUpdateDir'); drawUpd(await L.checkUpdate(true)); };
   }
 };

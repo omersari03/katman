@@ -5,7 +5,7 @@ L.pages.urunler = async (view, params) => {
   const categories = await L.call('categories.list');
   view.innerHTML = `
   <div class="page-head"><div><h1>Ürünler</h1><div class="sub">Katalog, fiyat ve otomatik maliyet hesabı</div></div>
-    <div class="actions"><button class="btn" id="cats">${L.icon('layers')} Kategoriler</button><button class="btn primary" id="newP">${L.icon('plus')} Yeni ürün</button></div></div>
+    <div class="actions"><button class="btn" id="quote">${L.icon('file')} Teklif hazırla</button><button class="btn" id="cats">${L.icon('layers')} Kategoriler</button><button class="btn primary" id="newP">${L.icon('plus')} Yeni ürün</button></div></div>
   <div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="filters" style="margin:0">
     <label class="field" style="flex:1;min-width:220px"><span>Ara</span><input type="search" id="pq" value="${L.esc(f.search)}" placeholder="Ürün adı, kodu veya SKU"></label>
     <label class="field"><span>Kategori</span><select id="pc"><option value="">Tümü</option>${categories.map((c) => `<option value="${c.id}">${L.esc(c.name)}</option>`).join('')}</select></label>
@@ -25,6 +25,7 @@ L.pages.urunler = async (view, params) => {
         { key: 'price_kurus', label: 'Satış fiyatı', cls: 'n', render: (p) => `<b>${L.money(p.price_kurus)}</b>` },
         { key: 'unit_cost_kurus', label: 'Maliyet', cls: 'n', render: (p) => `${L.money(p.unit_cost_kurus)}${p.cost_mode === 'manual' ? ' <span class="muted small">(manuel)</span>' : ''}` },
         { key: 'margin', label: 'Kâr marjı', cls: 'n', sort: (p) => p.analysis.margin, render: (p) => `<span class="pill nodot" style="--c:${p.analysis.margin < 0 ? 'var(--red)' : p.analysis.margin < 20 ? 'var(--orange)' : 'var(--green)'}">${L.pct(p.analysis.margin)}</span>` },
+        { key: 'stock_qty', label: 'Raf', cls: 'n', render: (p) => (p.stock_qty ? `<b>${p.stock_qty}</b> <span class="muted small">adet</span>` : '<span class="muted">—</span>') },
         { key: 'sold_qty', label: 'Satılan', cls: 'n' },
       ],
     });
@@ -34,6 +35,7 @@ L.pages.urunler = async (view, params) => {
   L.$('#pi', view).onchange = (e) => { f.includeInactive = e.target.checked; load(); };
   L.$('#newP', view).onclick = () => L.editProduct(null, load);
   L.$('#cats', view).onclick = () => L.manageCategories(() => L.render());
+  L.$('#quote', view).onclick = () => L.quoteDialog();
   await load();
   if (params[0] === 'yeni') { history.replaceState(null, '', '#/urunler'); L.editProduct(null, load); }
 };
@@ -135,7 +137,7 @@ L.filamentPicker = (filaments, selectedId) => {
 L.editProduct = async (id, after) => {
   const [categories, filaments, printers] = await Promise.all([L.call('categories.list'), L.call('filaments.list', { includeInactive: true }), L.call('printers.list', { includeInactive: true })]);
   const s = L.state.settings;
-  const p = id ? await L.call('products.get', id) : {
+  let p = id ? await L.call('products.get', id) : {
     name: '', price_kurus: 0, cost_mode: 'auto', weight_g: '', support_g: '', waste_g: '', print_minutes: 0, labor_minutes: 0,
     extras_kurus: 0, packaging_kurus: Number(s.default_packaging_kurus) || 0, power_w: null, fail_rate: null, active: 1, variants: [], category_id: null, filament_id: null,
   };
@@ -150,25 +152,29 @@ L.editProduct = async (id, after) => {
   const m = L.modal({
     title: id ? p.name : 'Yeni ürün', size: 'xwide', onClose: after,
     body: `
-    ${id ? `<div class="tabs">${tab('genel', 'Ürün bilgileri')}${tab('satis', 'Satış geçmişi')}${tab('maliyet', 'Fiyat/maliyet geçmişi')}</div>` : ''}
+    ${id ? `<div class="tabs">${tab('genel', 'Ürün bilgileri')}${tab('raf', `Raf stoğu${(p.stock || []).reduce((a, x) => a + x.qty, 0) ? ' (' + p.stock.reduce((a, x) => a + x.qty, 0) + ')' : ''}`)}${tab('satis', 'Satış geçmişi')}${tab('maliyet', 'Fiyat/maliyet geçmişi')}</div>` : ''}
     <div data-pane="genel"><div class="grid g-2-1">
       <div>
         <div class="form-grid">
           <div class="c3"><div id="imgBox" class="prod-card" style="cursor:pointer"><div class="img" id="imgPrev"></div><div class="body small muted" style="text-align:center">Görsel seç</div></div></div>
           <div class="c9"><div class="form-grid">
             ${L.fieldHtml({ name: 'name', label: 'Ürün adı', value: p.name, required: true, col: 'c8' })}
-            ${L.fieldHtml({ name: 'sku', label: 'SKU / stok kodu', value: p.sku || '', col: 'c4' })}
+            ${L.fieldHtml({ name: 'sku', label: 'Stok kodu (SKU)', value: p.sku || '', placeholder: 'Otomatik verilir', col: 'c4' })}
             ${L.fieldHtml({ name: 'category_id', label: 'Kategori', type: 'select', options: [['', '—'], ...categories.filter((c) => c.active || c.id === p.category_id).map((c) => [c.id, c.name])], value: p.category_id || '', col: 'c4' })}
             ${L.fieldHtml({ name: 'price_kurus', label: 'Satış fiyatı', type: 'money', value: p.price_kurus, col: 'c4', required: true })}
             <div class="c4" style="display:flex;flex-direction:column;gap:6px;justify-content:flex-end">${L.fieldHtml({ name: 'active', label: 'Satışta (aktif)', type: 'check', value: p.active })}${L.fieldHtml({ name: 'personalized', label: 'Kişiye özel ürün', type: 'check', value: p.personalized })}</div>
           </div></div>
           ${L.fieldHtml({ name: 'description', label: 'Açıklama', type: 'textarea', value: p.description || '' })}
         </div>
-        <div class="section-title">3D model (STL / 3MF)</div>
+        <div class="section-title">3D model (STL / 3MF / STEP)</div>
         <div id="stlBox"></div>
         <div class="section-title">Üretim bilgileri</div>
         <div class="form-grid">
           ${filPick.html}
+          <div class="c12 field mat-box"><span>Ek renkler ve destek malzemesi <em class="muted small">— tek baskıda birden çok renk/filament (AMS, MMU) veya farklı malzemeden destek</em></span>
+            <div id="matList" class="mat-list"></div>
+            <div class="row mt-s"><button type="button" class="btn sm" id="addMat">${L.icon('plus')} Renk / malzeme ekle</button><span class="muted small" id="matSum"></span></div>
+          </div>
           ${L.fieldHtml({ name: 'weight_g', label: 'Ürün ağırlığı', type: 'number', suffix: 'g', value: p.weight_g, col: 'c2' })}
           ${L.fieldHtml({ name: 'support_g', label: 'Destek', type: 'number', suffix: 'g', value: p.support_g, col: 'c2' })}
           ${L.fieldHtml({ name: 'waste_g', label: 'Purge / fire', type: 'number', suffix: 'g', value: p.waste_g, col: 'c2' })}
@@ -186,7 +192,7 @@ L.editProduct = async (id, after) => {
           ${L.fieldHtml({ name: 'notes', label: 'Üretim / son işlem talimatları', type: 'textarea', value: p.notes || '' })}
         </div>
         <div class="section-title">Varyasyonlar (renk, boyut, set…)</div>
-        <p class="muted small" style="margin-top:-4px">Aynı ürünün farklı renkleri için ayrı ürün açmanıza gerek yok. Fiyat boşsa ürün fiyatı, filament boşsa ürünün filamenti kullanılır.</p>
+        <p class="muted small" style="margin-top:-4px">Aynı ürünün farklı renkleri için ayrı ürün açmanıza gerek yok. Fiyat boşsa ürün fiyatı, filament boşsa ürünün filamenti kullanılır. Çok renkli üründe her ek rengin filamentini varyasyona göre değiştirebilirsiniz (renk kombinasyonu).</p>
         <div id="varList"></div><button class="btn sm mt-s" id="addVar">${L.icon('plus')} Varyasyon ekle</button>
       </div>
       <div><div class="card" style="position:sticky;top:0;background:var(--surface-2)">
@@ -197,7 +203,7 @@ L.editProduct = async (id, after) => {
         <div id="costOut" class="mt-s"></div>
       </div></div>
     </div></div>
-    ${id ? `<div data-pane="satis" hidden><div id="salesT"></div></div><div data-pane="maliyet" hidden><div id="costT"></div></div>` : ''}`,
+    ${id ? `<div data-pane="raf" hidden><div id="rafBox"></div></div><div data-pane="satis" hidden><div id="salesT"></div></div><div data-pane="maliyet" hidden><div id="costT"></div></div>` : ''}`,
     actions: [
       ...(id ? [{ label: `${L.icon('copy')} Kopyala`, cls: 'ghost', onClick: async (root, close) => { const c = await L.call('products.duplicate', id); close(); L.toast('Ürün kopyalandı.', 'success'); L.editProduct(c.id, after); return false; } },
         { label: p.active ? 'Pasife al' : 'Aktif et', cls: 'ghost', onClick: async () => { await L.call('products.setActive', { id, active: !p.active }); L.toast('Ürün durumu güncellendi.', 'success'); } },
@@ -219,10 +225,15 @@ L.editProduct = async (id, after) => {
       print_minutes: Math.round((v.print_h || 0) * 60 + (v.print_m || 0)), active: v.active ? 1 : 0, personalized: v.personalized ? 1 : 0,
       price_kurus: v.price_kurus || 0, manual_cost_kurus: v.manual_cost_kurus || 0, extras_kurus: v.extras_kurus || 0, packaging_kurus: v.packaging_kurus || 0 };
     delete out.print_h; delete out.print_m;
+    out.materials = L.$$('[data-mrow]', r).map((row) => {
+      const fid = L.$('[data-mf=fil]', row).value;
+      const g = L.parseNum(L.$('[data-mf=g]', row).value);
+      return { filament_id: fid ? Number(fid) : null, grams: Number.isNaN(g) ? '' : g, role: L.$('[data-mf=role]', row).value };
+    }).filter((x) => x.filament_id || x.grams);
     out.variants = L.$$('[data-vrow]', r).map((row) => {
       const price = L.parseMoney(L.$('[data-vf=price]', row).value);
       if (Number.isNaN(price)) throw new Error('Varyasyon fiyatı geçersiz.');
-      return { id: row.dataset.vid ? Number(row.dataset.vid) : null, name: L.$('[data-vf=name]', row).value, price_kurus: price, filament_id: L.$('[data-vf=fil]', row).value ? Number(L.$('[data-vf=fil]', row).value) : null };
+      return { id: row.dataset.vid ? Number(row.dataset.vid) : null, name: L.$('[data-vf=name]', row).value, price_kurus: price, filament_id: L.$('[data-vf=fil]', row).value ? Number(L.$('[data-vf=fil]', row).value) : null, materials: vMats(row) };
     }).filter((x) => x.name.trim());
     return out;
   };
@@ -233,20 +244,100 @@ L.editProduct = async (id, after) => {
   drawImg();
 
   // STL
-  stlSec = L.stlSection(root, p, { filaments, getImage: () => image, setImage: (n) => { image = n; drawImg(); }, changed: () => preview() });
+  stlSec = L.stlSection(root, p, { filaments, getImage: () => image, setImage: (n) => { image = n; drawImg(); }, changed: () => preview(),
+    // Modelde verilen renkler "Ek renkler" listesine yazılır: ana filament dışındaki her filament bir renk satırı olur
+    colorsChanged: (list) => {
+      if (!list) return;
+      const mainId = Number(L.$('[name=filament_id]', root).value) || null;
+      syncMats();
+      const keep = mats.filter((x) => x.role === 'destek');
+      const colors = list.filter((x) => x.filament_id !== mainId && x.grams > 0).map((x) => ({ filament_id: x.filament_id, grams: x.grams, role: 'renk' }));
+      mats = [...colors, ...keep];
+      drawMats(); preview();
+      if (mainId && !list.some((x) => x.filament_id === mainId)) L.toast('Ana filament modeldeki renklerden biri değil; ana filamentten yalnızca destek ve purge sayılır. Gerekirse yukarıdan ana filamenti değiştirin.', 'warn', 7000);
+      else L.toast('Renk gramları "Ek renkler" listesine yazıldı. Kaydetmeyi unutmayın.', 'success');
+    } });
 
-  // varyasyonlar
+  // Ek renkler / destek malzemesi. Ürün ağırlığı tüm renklerin toplamıdır; ana filament (yukarıda seçilen) kalanı alır.
+  let mats = (p.materials || []).map((x) => ({ ...x }));
+  let varsReady = false;
+  const matIds = new Set(mats.map((x) => x.filament_id));
+  const matOpts = filaments.filter((x) => L.filamentInStock(x) || matIds.has(x.id)).sort(L.filamentSort);
+  const syncMats = () => { mats = L.$$('[data-mrow]', root).map((row) => ({ filament_id: Number(L.$('[data-mf=fil]', row).value) || null, grams: L.$('[data-mf=g]', row).value, role: L.$('[data-mf=role]', row).value })); };
+  const matSum = () => {
+    syncMats();
+    const box = L.$('#matSum', root);
+    if (!mats.length) { box.textContent = 'Tek renkli ürünlerde boş bırakın.'; return; }
+    const v = (n) => { const x = L.parseNum(L.$(`[name=${n}]`, root).value); return Number.isNaN(x) ? 0 : x; };
+    const g = (m) => { const x = L.parseNum(String(m.grams)); return Number.isNaN(x) ? 0 : x; };
+    const col = mats.filter((m) => m.role !== 'destek').reduce((a, m) => a + g(m), 0);
+    const sup = mats.filter((m) => m.role === 'destek').reduce((a, m) => a + g(m), 0);
+    const main = filaments.find((f) => String(f.id) === String(L.$('[name=filament_id]', root).value));
+    const mainG = Math.max(0, v('weight_g') - col) + Math.max(0, v('support_g') - sup) + v('waste_g');
+    const warn = [col > v('weight_g') ? 'Ek renklerin toplamı ürün ağırlığını aşıyor.' : '', sup > v('support_g') ? 'Destek malzemesi destek ağırlığını aşıyor.' : ''].filter(Boolean).join(' ');
+    box.innerHTML = `Ana filament ${main ? '(' + L.esc(main.color || main.name) + ')' : '<b class="neg">seçilmedi</b>'}: <b>${L.num(mainG, 1)} g</b> · ek renkler ${L.num(col, 1)} g · destek malzemesi ${L.num(sup, 1)} g${warn ? ` · <b class="neg">${warn}</b>` : ''}`;
+  };
+  const drawMats = () => {
+    L.$('#matList', root).innerHTML = mats.map((m, i) => {
+      const f = filaments.find((x) => x.id === m.filament_id);
+      return `<div class="row mat-row" data-mrow>
+        <span class="swatch" style="background:${L.esc((f && f.color_hex) || '#ddd')}"></span>
+        <select data-mf="fil" style="flex:3"><option value="">— Filament seçin —</option>${matOpts.map((x) => `<option value="${x.id}" ${x.id === m.filament_id ? 'selected' : ''}>${L.esc(L.filamentLabel(x))} (${L.filamentInStock(x) ? L.grams(x.stock_g) : 'stokta yok'})</option>`).join('')}</select>
+        <div class="input-suffix" style="flex:1"><input type="text" inputmode="decimal" data-mf="g" value="${m.grams === undefined || m.grams === null ? '' : String(m.grams).replace('.', ',')}" placeholder="Gram"><em>g</em></div>
+        <select data-mf="role" style="flex:1.4"><option value="renk" ${m.role !== 'destek' ? 'selected' : ''}>Renk (ürünün parçası)</option><option value="destek" ${m.role === 'destek' ? 'selected' : ''}>Destek malzemesi</option></select>
+        <button type="button" class="btn ghost icon" data-mrm="${i}" title="Kaldır">${L.icon('x')}</button></div>`;
+    }).join('');
+    L.$$('[data-mrm]', root).forEach((b) => { b.onclick = () => { syncMats(); mats.splice(Number(b.dataset.mrm), 1); drawMats(); preview(); }; });
+    L.$$('[data-mrow] [data-mf=fil]', root).forEach((sel) => { sel.addEventListener('change', () => {
+      const f = filaments.find((x) => String(x.id) === sel.value);
+      L.$('.swatch', sel.closest('[data-mrow]')).style.background = (f && f.color_hex) || '#ddd';
+      matSum();
+    }); });
+    // Destek seçilince gram boşsa destek ağırlığının tamamı önerilir
+    L.$$('[data-mrow] [data-mf=role]', root).forEach((sel) => { sel.addEventListener('change', () => {
+      const gi = L.$('[data-mf=g]', sel.closest('[data-mrow]'));
+      if (sel.value === 'destek' && !gi.value.trim()) gi.value = L.$('[name=support_g]', root).value;
+      matSum();
+    }); });
+    matSum();
+    if (varsReady) { syncVars(); drawVars(); }
+  };
+  L.$('#addMat', root).onclick = () => { syncMats(); mats.push({ filament_id: null, grams: '', role: 'renk' }); drawMats(); L.$$('[data-mf=fil]', root).pop().focus(); };
+  L.$('#matList', root).addEventListener('input', () => { matSum(); preview(); });
+  ['weight_g', 'support_g', 'waste_g', 'filament_id'].forEach((n) => { L.$(`[name=${n}]`, root).addEventListener('input', matSum); L.$(`[name=${n}]`, root).addEventListener('change', matSum); });
+  drawMats();
+
+  // Stok kodu: boşsa kategoriye göre öneri yazılır; kullanıcı değiştirmediyse kategori değişince yenilenir
+  let skuAuto = null;
+  const skuEl = L.$('[name=sku]', root);
+  const suggestSku = async () => {
+    if (skuEl.value.trim() && skuEl.value.trim() !== skuAuto) return;
+    const cat = L.$('[name=category_id]', root).value;
+    skuAuto = await L.call('products.skuSuggest', { category_id: cat ? Number(cat) : null, except_id: id || null }, { quiet: true }).catch(() => null);
+    if (skuAuto) skuEl.value = skuAuto;
+  };
+  L.$('[name=category_id]', root).addEventListener('change', suggestSku);
+  if (!skuEl.value.trim()) suggestSku();
+
+  // varyasyonlar (çok renkli üründe her ek rengin filamenti varyasyona göre değişebilir)
+  const vMats = (row) => { const sels = L.$$('[data-vm]', row); const arr = sels.map((s2) => (s2.value ? Number(s2.value) : null)); return arr.some(Boolean) ? arr : null; };
+  const extraFor = () => mats.filter((x) => x.filament_id && Number(L.parseNum(String(x.grams))) > 0);
   const drawVars = () => {
-    L.$('#varList', root).innerHTML = variants.map((v, i) => `<div class="row" data-vrow data-vid="${v.id || ''}" style="margin-bottom:6px">
+    const ex = extraFor();
+    L.$('#varList', root).innerHTML = variants.map((v, i) => `<div data-vrow data-vid="${v.id || ''}" style="margin-bottom:8px"><div class="row">
       <input type="text" data-vf="name" value="${L.esc(v.name || '')}" placeholder="Örn. Kırmızı / Büyük boy" style="flex:2">
       <div class="input-suffix" style="flex:1"><input type="text" data-vf="price" value="${v.price_kurus === null || v.price_kurus === undefined ? '' : L.kurusToInput(v.price_kurus)}" placeholder="Fiyat (ops.)"><em>₺</em></div>
       <select data-vf="fil" style="flex:2">${filOpts.map(([val, lab]) => `<option value="${val}" ${String(val) === String(v.filament_id || '') ? 'selected' : ''}>${L.esc(val ? lab : 'Ürünün filamenti')}</option>`).join('')}</select>
-      <button class="btn ghost icon" data-vrm="${i}" title="Kaldır">${L.icon('x')}</button></div>`).join('') || '<div class="muted small">Varyasyon yok.</div>';
+      <button class="btn ghost icon" data-vrm="${i}" title="Kaldır">${L.icon('x')}</button></div>
+      ${ex.length ? `<div class="row wrap small" style="margin:4px 0 0 12px;gap:6px">${ex.map((x, k) => { const f0 = filaments.find((f) => f.id === x.filament_id); const cur = (v.materials || [])[k] || ''; return `<label class="row" style="gap:4px"><span class="muted">${x.role === 'destek' ? 'Destek' : 'Renk'} ${k + 1}:</span><select data-vm="${k}" style="width:auto;max-width:220px"><option value="">Aynı (${L.esc(f0 ? (f0.color || f0.name) : '?')})</option>${matOpts.map((f) => `<option value="${f.id}" ${String(f.id) === String(cur) ? 'selected' : ''}>${L.esc(L.filamentLabel(f))}</option>`).join('')}</select></label>`; }).join('')}</div>` : ''}</div>`).join('') || '<div class="muted small">Varyasyon yok.</div>';
     L.$$('[data-vrm]', root).forEach((b) => { b.onclick = () => { syncVars(); variants.splice(Number(b.dataset.vrm), 1); drawVars(); }; });
   };
-  const syncVars = () => { variants = L.$$('[data-vrow]', root).map((row) => ({ id: row.dataset.vid ? Number(row.dataset.vid) : null, name: L.$('[data-vf=name]', row).value, price_kurus: L.parseMoney(L.$('[data-vf=price]', row).value), filament_id: L.$('[data-vf=fil]', row).value || null })); };
+  const syncVars = () => { variants = L.$$('[data-vrow]', root).map((row) => ({ id: row.dataset.vid ? Number(row.dataset.vid) : null, name: L.$('[data-vf=name]', row).value, price_kurus: L.parseMoney(L.$('[data-vf=price]', row).value), filament_id: L.$('[data-vf=fil]', row).value || null, materials: vMats(row) })); };
   L.$('#addVar', root).onclick = () => { syncVars(); variants.push({ name: '' }); drawVars(); L.$$('[data-vf=name]', root).pop().focus(); };
   drawVars();
+  varsReady = true;
+  // Renk / gram değişince varyasyonların renk seçicileri yenilenir
+  L.$('#matList', root).addEventListener('change', () => { syncVars(); drawVars(); });
 
   // maliyet önizleme
   const setMode = (mode) => {
@@ -266,7 +357,8 @@ L.editProduct = async (id, after) => {
     const row = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td>${v}</td></tr>`;
     L.$('#costOut', root).innerHTML = `
       ${data.cost_mode === 'auto' ? `<table class="cost-table" style="width:100%">
-        ${row(`Filament <span class="muted small">(${L.num(b.grams, 1)} g)</span>`, L.money(b.filament))}
+        ${row(`Filament <span class="muted small">(${L.num(b.grams, 1)} g${b.materials ? `, ${b.materials.length} malzeme` : ''})</span>`, L.money(b.filament))}
+        ${(b.materials || []).map((x) => row(`<span class="mat-cost"><span class="swatch" style="background:${L.esc(x.color_hex || '#ddd')}"></span>${L.esc(x.name)} <span class="muted">${L.num(x.grams, 1)} g${x.role === 'destek' ? ' · destek' : x.role === 'ana' ? ' · ana' : ''}</span></span>`, `<span class="muted small">${L.money(x.cost_kurus)}</span>`, 'sub')).join('')}
         ${row(`Elektrik <span class="muted small">(${L.num(b.power_w)} W · ${L.num(b.hours, 2)} sa)</span>`, L.money(b.electricity))}
         ${row('Makine amortisman + bakım', L.money(b.machine))}
         ${row('İşçilik', L.money(b.labor))}
@@ -305,6 +397,35 @@ L.editProduct = async (id, after) => {
       L.$$('[data-tab]', root).forEach((x) => x.classList.toggle('on', x === b));
       L.$$('[data-pane]', root).forEach((pn) => { pn.hidden = pn.dataset.pane !== b.dataset.tab; });
     }; });
+    const drawRaf = () => {
+      const KIND = { uretim: 'Stok için baskı', satis: 'Siparişe verildi', duzeltme: 'Elle düzeltme', iade: 'İptalden döndü' };
+      const total = (p.stock || []).reduce((a, x) => a + x.qty, 0);
+      L.$('#rafBox', root).innerHTML = `<div class="row wrap" style="margin-bottom:12px"><div><b style="font-size:22px">${total}</b> <span class="muted">adet hazır ürün rafta</span>
+        ${(p.stock || []).length > 1 || (p.stock || []).some((x) => x.variant_id) ? `<div class="muted small">${p.stock.map((x) => `${L.esc(x.variant_name || 'Ana ürün')}: <b>${x.qty}</b>`).join(' · ')}</div>` : ''}</div>
+        <span class="spacer"></span><button class="btn" id="rafAdj">${L.icon('edit')} Raf stoğunu düzelt</button></div>
+        <p class="muted small">Raf stoğu üretim hattında "Stok için baskı" bitince artar; siparişte "Raftan ver" ile azalır; iptal edilen siparişin raftan verilen adetleri geri döner.</p>
+        <div id="rafT"></div>`;
+      L.table(L.$('#rafT', root), { rows: p.stock_moves || [], pageSize: 15, empty: 'Henüz raf hareketi yok.',
+        columns: [{ key: 'created_at', label: 'Tarih', render: (r) => L.dateTime(r.created_at) }, { key: 'kind', label: 'Hareket', render: (r) => L.esc(KIND[r.kind] || r.kind) },
+          { key: 'variant_name', label: 'Varyasyon', render: (r) => L.esc(r.variant_name || '—') }, { key: 'qty', label: 'Adet', cls: 'n', render: (r) => `<b class="${r.qty < 0 ? 'neg' : 'pos'}">${r.qty > 0 ? '+' : ''}${r.qty}</b>` },
+          { key: 'note', label: 'Açıklama', render: (r) => `<span class="small">${r.order_no ? `<b>${L.esc(r.order_no)}</b> · ` : ''}${L.esc(r.note || '')}</span>` }] });
+      L.$('#rafAdj', root).onclick = () => L.form({
+        title: `Raf stoğu düzelt — ${p.name}`, submit: 'Kaydet',
+        intro: '<p class="muted small" style="margin-top:0">Sayım farkı, kırılan ürün veya elle basılıp sisteme girilmeyen ürün için. Artırmak için pozitif, azaltmak için negatif adet girin.</p>',
+        fields: [
+          ...(p.variants.length ? [{ name: 'variant_id', label: 'Varyasyon', type: 'select', options: [['', 'Ana ürün'], ...p.variants.map((v) => [v.id, v.name])], col: 'c6' }] : []),
+          { name: 'qty', label: 'Adet (+/−)', type: 'number', col: p.variants.length ? 'c6' : 'c12' },
+          { name: 'note', label: 'Açıklama', required: true, placeholder: 'Örn. sayım farkı' },
+        ],
+        onSubmit: async (v) => {
+          if (!Number.isInteger(v.qty) || !v.qty) { L.toast('Adet geçersiz.', 'error'); return false; }
+          p = { ...p, ...(await L.call('products.stockMove', { product_id: id, variant_id: v.variant_id ? Number(v.variant_id) : null, qty: v.qty, note: v.note })) };
+          L.toast('Raf stoğu güncellendi.', 'success');
+          drawRaf();
+        },
+      });
+    };
+    drawRaf();
     L.table(L.$('#salesT', root), { rows: p.sales, pageSize: 15, empty: 'Bu ürün henüz satılmadı.', onRow: (r) => L.openOrder(r.order_id, () => {}),
       columns: [{ key: 'order_no', label: 'Sipariş' }, { key: 'order_date', label: 'Tarih', render: (r) => L.date(r.order_date) }, { key: 'status', label: 'Durum', render: (r) => L.statusPill(r.status) },
         { key: 'variant_name', label: 'Varyasyon', render: (r) => L.esc(r.variant_name || '—') }, { key: 'qty', label: 'Adet', cls: 'n' }, { key: 'line_total_kurus', label: 'Tutar', cls: 'n', render: (r) => L.money(r.line_total_kurus) },
@@ -428,7 +549,7 @@ L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false 
 // ölçüler en büyük parçadan alınır (yazıcıya sığma kontrolü için önemli olan budur).
 L.stlSection = (root, p, ctx) => {
   const parts = (Array.isArray(p.stl_parts) ? p.stl_parts : []).filter((x) => x && x.file && x.analysis)
-    .map((x) => ({ file: x.file, name: x.name || 'model.stl', qty: Math.max(1, Number(x.qty) || 1), no_support: !!x.no_support, analysis: x.analysis, mesh: null }));
+    .map((x) => ({ file: x.file, name: x.name || 'model.stl', qty: Math.max(1, Number(x.qty) || 1), no_support: !!x.no_support, analysis: x.analysis, color: x.color || null, mesh: null }));
   const box = L.$('#stlBox', root);
   const fil = () => ctx.filaments.find((f) => String(f.id) === String(L.$('[name=filament_id]', root).value)) || null;
   const color = () => (fil() && fil().color_hex) || '#D4A657';
@@ -486,9 +607,9 @@ L.stlSection = (root, p, ctx) => {
     const t = totals();
     const fm = fil();
     if (!parts.length) {
-      box.innerHTML = `<div class="stl-drop" id="stlDrop">${L.icon('box')}<div><b>STL veya 3MF dosyası yükleyin ya da buraya sürükleyin</b>
-        <div class="muted small">Montaj ürünlerinde bütün parçaları birlikte seçebilir veya sürükleyebilirsiniz. 3MF dosyasındaki bütün nesneler plakadaki yerleşimiyle tek parça olarak okunur. Ölçüler, gramaj, destek ihtiyacı, baskı süresi ve ürün görseli modelden otomatik hesaplanır; değerleri elle de girebilirsiniz.</div></div>
-        <button class="btn sm" id="stlPick">STL / 3MF seç</button></div>`;
+      box.innerHTML = `<div class="stl-drop" id="stlDrop">${L.icon('box')}<div><b>STL, 3MF veya STEP dosyası yükleyin ya da buraya sürükleyin</b>
+        <div class="muted small">Montaj ürünlerinde bütün parçaları birlikte seçebilir veya sürükleyebilirsiniz. 3MF ve STEP dosyasındaki bütün nesneler yerleşimleriyle tek parça olarak okunur. Ölçüler, gramaj, destek ihtiyacı, baskı süresi ve ürün görseli modelden otomatik hesaplanır; değerleri elle de girebilirsiniz.</div></div>
+        <button class="btn sm" id="stlPick">STL / 3MF / STEP seç</button></div>`;
       L.$('#stlPick', box).onclick = (e) => { e.preventDefault(); importStl(); };
       L.$('#stlDrop', box).onclick = (e) => { if (e.target === e.currentTarget) importStl(); };
     } else {
@@ -501,8 +622,9 @@ L.stlSection = (root, p, ctx) => {
           <div style="flex:1;min-width:0">
             <div class="row"><b class="ellipsis" title="${L.esc(x.name)}">${parts.length > 1 ? `<span class="muted">${i + 1}.</span> ` : ''}${L.esc(x.name)}</b><span class="spacer"></span>
               <label class="stl-qty" title="Bu parçadan üründe kaç adet var">Adet <input type="number" min="1" max="999" step="1" data-pq="${i}" value="${x.qty}"></label>
+              <button class="btn sm" data-pcol="${i}" title="Parçalara veya yüzeylere stoktaki filamentlerden renk verin">${L.icon('palette')} Renk ver</button>
               <button class="btn sm" data-pre="${i}" title="Baskı yönünü değiştir, yeniden hesapla">${L.icon('refresh')} Yeniden hesapla</button>
-              <button class="btn sm" data-pdown="${i}" title="Model dosyasını bilgisayarınızda istediğiniz yere kaydedin">${L.icon('download')} ${/\.3mf$/i.test(x.file) ? '3MF' : 'STL'} indir</button>
+              <button class="btn sm" data-pdown="${i}" title="Model dosyasını bilgisayarınızda istediğiniz yere kaydedin">${L.icon('download')} ${/\.3mf$/i.test(x.file) ? '3MF' : /\.(step|stp)$/i.test(x.file) ? 'STEP' : 'STL'} indir</button>
               <button class="btn sm ghost icon" data-pdel="${i}" title="Bu parçayı kaldır">${L.icon('x')}</button></div>
             <div class="stl-chips">
               <span><em>Ölçü</em>${L.num(a.width_mm, 1)} × ${L.num(a.depth_mm, 1)} × ${L.num(a.height_mm, 1)} mm</span>
@@ -511,6 +633,7 @@ L.stlSection = (root, p, ctx) => {
               <span><em>Süre</em>${L.minutes(a.print_minutes)}</span>
               <span><em>Yön</em>${L.esc(rotName(a))}</span>
             </div>
+            ${x.color ? `<div class="stl-chips paint-chips">${x.color.slots.map((s, k) => { const f = ctx.filaments.find((y) => y.id === s.filament_id); return `<span><span class="swatch" style="background:${L.esc((f && f.color_hex) || s.hint || '#ddd')}"></span>${L.esc(f ? (f.color || f.name) : 'seçilmedi')} ${L.num(x.color.grams[k] || 0, 1)} g</span>`; }).join('')}</div>` : ''}
             ${stale && parts.length === 1 ? `<div class="note-box mt-s">Analiz ${L.esc(a.params.material)} için yapıldı, seçili filament ${L.esc(fm.material)}. Gramajı güncellemek için "Yeniden hesapla".</div>` : ''}
             ${a.warnings && a.warnings.length ? `<div class="muted small mt-s stl-warn">${L.icon('alert')} ${L.esc(a.warnings[0])}</div>` : ''}
           </div></div>`;
@@ -521,7 +644,7 @@ L.stlSection = (root, p, ctx) => {
           <div><b>${parts.length > 1 ? `Toplam: ${parts.length} parça (${t.pieces} adet baskı)` : 'Tek parça'}</b>
             <div class="stl-chips"><span><em>Ağırlık</em>${L.num(t.part_g, 1)} g</span><span><em>Destek</em>${L.num(t.support_g, 1)} g</span><span><em>Süre</em>${L.minutes(t.print_minutes)}</span><span><em>En büyük parça</em>${L.num(t.width_mm, 1)} × ${L.num(t.depth_mm, 1)} × ${L.num(t.height_mm, 1)} mm</span></div></div>
           <span class="spacer"></span>
-          <button class="btn sm" id="stlAdd">${L.icon('plus')} Parça ekle (STL / 3MF)</button>
+          <button class="btn sm" id="stlAdd">${L.icon('plus')} Parça ekle (STL / 3MF / STEP)</button>
         </div>
       </div>`;
       L.$('#stlAdd', box).onclick = (e) => { e.preventDefault(); importStl(); };
@@ -545,6 +668,15 @@ L.stlSection = (root, p, ctx) => {
         parts[i].qty = q; syncFields(prevE); changed();
       }; });
       L.$$('[data-pre]', box).forEach((b) => { b.onclick = (e) => { e.preventDefault(); reopen(Number(b.dataset.pre)); }; });
+      L.$$('[data-pcol]', box).forEach((b) => { b.onclick = async (e) => {
+        e.preventDefault();
+        const x = parts[Number(b.dataset.pcol)];
+        const res = await L.colorDialog(x, { filaments: ctx.filaments, mainFilamentId: fil()?.id || null });
+        if (!res) return;
+        x.color = res;
+        changed();
+        if (ctx.colorsChanged) ctx.colorsChanged(L.paint.totals(parts));
+      }; });
       L.$$('[data-pdown]', box).forEach((b) => { b.onclick = async (e) => {
         e.preventDefault();
         const x = parts[Number(b.dataset.pdown)];
@@ -570,8 +702,8 @@ L.stlSection = (root, p, ctx) => {
       e.preventDefault(); box.classList.remove('drag');
       const files = [...e.dataTransfer.files];
       if (!files.length) return;
-      const bad = files.filter((f) => !/\.(stl|3mf)$/i.test(f.name));
-      if (bad.length) { L.toast(`Yalnızca .stl veya .3mf dosyası yüklenebilir (${bad.map((f) => f.name).join(', ')}).`, 'error'); return; }
+      const bad = files.filter((f) => !/\.(stl|3mf|step|stp)$/i.test(f.name));
+      if (bad.length) { L.toast(`Yalnızca .stl, .3mf, .step veya .stp dosyası yüklenebilir (${bad.map((f) => f.name).join(', ')}).`, 'error'); return; }
       importStl(files.map((f) => window.lume.pathForFile(f)));
     };
   };
@@ -602,7 +734,7 @@ L.stlSection = (root, p, ctx) => {
     });
     if (!out) return;
     const prevE = expected(totals());
-    const part = { file: out.file, name: out.name || res.name || 'model.stl', qty: index !== null ? parts[index].qty : 1, no_support: !out.apply.support, analysis: out.analysis, mesh: out.mesh };
+    const part = { file: out.file, name: out.name || res.name || 'model.stl', qty: index !== null ? parts[index].qty : 1, no_support: !out.apply.support, analysis: out.analysis, color: index !== null && parts[index].file === out.file ? parts[index].color : null, mesh: out.mesh };
     if (index !== null) parts[index] = part; else parts.push(part);
     syncFields(prevE, { dims: out.apply.dims, weight: out.apply.weight, support: true, time: out.apply.time });
     if (out.image) ctx.setImage(out.image);
@@ -610,7 +742,7 @@ L.stlSection = (root, p, ctx) => {
     L.toast(multi ? 'Parça eklendi, toplam değerler ürüne aktarıldı. Kaydetmeyi unutmayın.' : 'STL değerleri ürüne aktarıldı. Kaydetmeyi unutmayın.', 'success');
   };
   const importStl = async (paths) => {
-    L.toast('Model dosyası analiz ediliyor…', 'info', 2000);
+    L.toast('Model dosyası analiz ediliyor… Büyük STEP dosyalarında bu bir dakikayı bulabilir; bu sırada programı kullanmaya devam edebilirsiniz.', 'info', 6000);
     const res = await L.sys('sys.stlImport', { paths: paths || null, filament_id: fil()?.id || null });
     if (!res || !res.length) return;
     if (res.length === 1) { await run(res[0]); return; }
@@ -629,5 +761,90 @@ L.stlSection = (root, p, ctx) => {
   L.$('[name=filament_id]', root).addEventListener('change', () => { if (parts.length) draw(); });
   draw();
   refreshTags();
-  return { get: () => ({ stl_parts: parts.map(({ file, name, qty, no_support, analysis }) => ({ file, name, qty, no_support, analysis })) }) };
+  return { get: () => ({ stl_parts: parts.map(({ file, name, qty, no_support, analysis, color }) => ({ file, name, qty, no_support, analysis, color: color || null })) }) };
+};
+
+// ------------------------------------------------------------------ müşteri teklifi (PDF)
+L.quoteDialog = async () => {
+  const products = await L.call('products.list', {});
+  if (!products.length) { L.toast('Önce ürün ekleyin.', 'error'); return; }
+  const pad = (n) => String(n).padStart(2, '0');
+  const d = new Date();
+  const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const addDays = (iso, n) => { const x = new Date(iso + 'T12:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+  const no = `TKL-${today.replace(/-/g, '')}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  let lines = [];
+  let totals = null;
+  const m = L.modal({
+    title: 'Müşteriye fiyat teklifi', size: 'wide',
+    body: `<div class="form-grid">
+      <label class="field c6"><span>Müşteri / firma <b>*</b></span><input type="text" id="qCust"></label>
+      <label class="field c6"><span>İletişim (telefon, e-posta, Instagram)</span><input type="text" id="qContact"></label>
+      <label class="field c4"><span>Geçerlilik (gün)</span><div class="input-suffix"><input type="text" id="qDays" value="7" inputmode="numeric"><em>gün</em></div></label>
+      <label class="field c4"><span>Tahmini hazırlık süresi</span><input type="text" id="qLead" placeholder="Örn. 3-5 iş günü"></label>
+      <label class="field c4"><span>Kargo ücreti</span><div class="input-suffix"><input type="text" id="qShip" inputmode="decimal" placeholder="0,00"><em>₺</em></div></label>
+      <div class="c12 field"><span>Ürünler</span><div class="row"><select id="qProd" style="flex:1"><option value="">— Ürün seçin —</option>${products.map((p) => `<option value="${p.id}">${L.esc(p.name)} · ${L.money(p.price_kurus)}</option>`).join('')}</select><button type="button" class="btn" id="qAdd">${L.icon('plus')} Ekle</button></div>
+        <div id="qLines" class="mt-s"></div></div>
+      <label class="field c6"><span>Toplam indirim</span><div class="input-suffix"><input type="text" id="qDisc" inputmode="decimal" placeholder="0,00"><em>₺</em></div></label>
+      <label class="field c6"><span>Not</span><input type="text" id="qNote" placeholder="Örn. kişiye özel isim baskısı dahildir"></label>
+    </div><div id="qTot" class="mt-s"></div>`,
+    actions: [
+      { label: 'Vazgeç' },
+      { label: `${L.icon('cart')} Siparişe dönüştür`, cls: 'ghost', onClick: (root, close) => {
+        if (!lines.length) { L.toast('Önce ürün ekleyin.', 'error'); return false; }
+        const name = L.$('#qCust', root).value.trim().split(/\s+/);
+        L.state.cart = { client_ref: L.uuid(), items: lines.map((l) => ({ ...l, key: L.uuid() })), customer: { first_name: name[0] || '', last_name: name.slice(1).join(' ') }, customer_id: null,
+          extras: { order_discount_kurus: money('#qDisc'), shipping_kurus: money('#qShip'), extra_kurus: 0, extra_label: '' }, due_date: '', priority: 'normal', note: `Teklif ${no}`, status: 'alindi', pay: { amount_kurus: 0, method: 'Havale/EFT', account_id: null } };
+        close(); L.go('#/yeni-siparis'); L.toast('Teklif sepete aktarıldı; alıcı bilgilerini tamamlayıp oluşturun.', 'success');
+        return false;
+      } },
+      { label: `${L.icon('printer')} Yazdır`, onClick: (root) => { out(root, false); return false; } },
+      { label: `${L.icon('file')} PDF kaydet`, cls: 'primary', onClick: (root) => { out(root, true); return false; } },
+    ],
+  });
+  const root = m.root;
+  const money = (sel) => { const v = L.parseMoney(L.$(sel, root).value); return Number.isNaN(v) || !v ? 0 : v; };
+  const draw = () => {
+    L.$('#qLines', root).innerHTML = lines.length ? lines.map((l, i) => `<div class="row" data-ql="${i}" style="margin-bottom:6px">
+      <div style="flex:2"><b>${L.esc(l.name)}</b>${l.variants.length ? `<select data-qf="variant" style="margin-top:4px"><option value="">Ana ürün</option>${l.variants.map((v) => `<option value="${v.id}" ${v.id === l.variant_id ? 'selected' : ''}>${L.esc(v.name)}</option>`).join('')}</select>` : ''}</div>
+      <div class="input-suffix" style="width:90px"><input type="text" data-qf="qty" value="${l.qty}" inputmode="numeric"><em>ad.</em></div>
+      <div class="input-suffix" style="width:130px"><input type="text" data-qf="price" value="${L.kurusToInput(l.unit_price_kurus)}" inputmode="decimal"><em>₺</em></div>
+      <input type="text" data-qf="note" value="${L.esc(l.note || '')}" placeholder="Açıklama" style="flex:1.5">
+      <button type="button" class="btn ghost icon" data-qrm="${i}">${L.icon('x')}</button></div>`).join('') : '<div class="muted small">Henüz ürün eklenmedi.</div>';
+    L.$$('[data-ql]', root).forEach((row) => {
+      const l = lines[Number(row.dataset.ql)];
+      const vs = L.$('[data-qf=variant]', row);
+      if (vs) vs.onchange = () => { const v = l.variants.find((x) => x.id === Number(vs.value)); l.variant_id = v ? v.id : null; l.variant_name = v ? v.name : null; l.unit_price_kurus = v && v.price_kurus !== null ? v.price_kurus : l.base_price; draw(); };
+      L.$('[data-qf=qty]', row).onchange = (e) => { const q = parseInt(e.target.value, 10); l.qty = q > 0 ? q : 1; draw(); };
+      L.$('[data-qf=price]', row).onchange = (e) => { const v = L.parseMoney(e.target.value); if (!Number.isNaN(v) && v !== null) l.unit_price_kurus = v; draw(); };
+      L.$('[data-qf=note]', row).oninput = (e) => { l.note = e.target.value; };
+    });
+    L.$$('[data-qrm]', root).forEach((b) => { b.onclick = () => { lines.splice(Number(b.dataset.qrm), 1); draw(); }; });
+    refresh();
+  };
+  const refresh = L.debounce(async () => {
+    if (!lines.length) { totals = null; L.$('#qTot', root).innerHTML = ''; return; }
+    try {
+      totals = await L.call('orders.cartTotals', { items: lines.map((l) => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty, unit_price_kurus: l.unit_price_kurus, discount_kurus: 0 })), order_discount_kurus: money('#qDisc'), shipping_kurus: money('#qShip') }, { quiet: true });
+      L.$('#qTot', root).innerHTML = `<div class="sum-row total"><span>Teklif toplamı</span><span>${L.money(totals.total_kurus)}</span></div><div class="profit-box"><div class="sum-row"><span>Tahmini kâr (müşteriye gösterilmez)</span><b class="${totals.profit_kurus >= 0 ? 'pos' : 'neg'}">${L.money(totals.profit_kurus)} (${L.pct(totals.margin)})</b></div></div>`;
+    } catch (e) { totals = null; L.$('#qTot', root).innerHTML = `<div class="note-box">${L.esc(e.message)}</div>`; }
+  }, 150);
+  L.$('#qAdd', root).onclick = () => {
+    const p = products.find((x) => x.id === Number(L.$('#qProd', root).value));
+    if (!p) return;
+    lines.push({ product_id: p.id, name: p.name, variants: p.variants || [], variant_id: null, variant_name: null, qty: 1, unit_price_kurus: p.price_kurus, base_price: p.price_kurus, discount_kurus: 0, note: '', unit_cost_kurus: p.unit_cost_kurus, weight_g: p.weight_g + p.support_g + p.waste_g, print_minutes: p.print_minutes, image: p.image ? L.imgUrl(p.image) : null });
+    L.$('#qProd', root).value = '';
+    draw();
+  };
+  ['#qDisc', '#qShip'].forEach((s) => { L.$(s, root).onchange = refresh; });
+  const out = async (r, pdf) => {
+    const cust = L.$('#qCust', r).value.trim();
+    if (!cust) { L.toast('Müşteri adını girin.', 'error'); return; }
+    if (!lines.length) { L.toast('Önce ürün ekleyin.', 'error'); return; }
+    totals = await L.call('orders.cartTotals', { items: lines.map((l) => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty, unit_price_kurus: l.unit_price_kurus, discount_kurus: 0 })), order_discount_kurus: money('#qDisc'), shipping_kurus: money('#qShip') });
+    const days = Math.max(1, parseInt(L.$('#qDays', r).value, 10) || 7);
+    const q = { no, date: today, valid_until: addDays(today, days), customer: cust, contact: L.$('#qContact', r).value.trim(), lead: L.$('#qLead', r).value.trim(), note: L.$('#qNote', r).value.trim(), items: lines, t: totals };
+    await L.print.run(L.print.quote(q), { pdf, filename: `Teklif-${no}-${cust.replace(/[^\p{L}\p{N}]+/gu, '-')}` });
+  };
+  draw();
 };

@@ -90,7 +90,7 @@ async function cartPage(view, cart, edit) {
       <div class="img">${p.image ? `<img src="${L.imgUrl(p.image)}" alt="">` : L.initial(p.name)}</div>
       <div class="body"><div class="name">${L.esc(p.name)}</div><div class="muted small">${L.esc(p.code)}${p.category_name ? ' · ' + L.esc(p.category_name) : ''}</div>
       <div class="muted small">${L.num(p.weight_g + p.support_g + p.waste_g, 1)} g · ${L.minutes(p.print_minutes)}${p.variants.length ? ` · ${p.variants.length} seçenek` : ''}</div>
-      <div class="price">${L.money(p.price_kurus)}</div></div></div>`).join('')
+      <div class="price">${L.money(p.price_kurus)}</div>${p.stock_qty > 0 ? `<div class="small" style="color:var(--teal)">Rafta ${p.stock_qty} adet hazır</div>` : ''}</div></div>`).join('')
       : `<div class="card" style="grid-column:1/-1">${products.length ? L.emptyState('Ürün bulunamadı', 'Aramayı veya kategori filtresini değiştirin.') : L.emptyState('Henüz ürün yok', 'Önce ürün kataloğunuza ürün ekleyin ya da "Katalog dışı ürün" ile devam edin.', '<a class="btn primary" href="#/urunler/yeni">Ürün ekle</a>', 'box')}</div>`;
     L.$$('.prod-card', grid).forEach((c) => { c.onclick = () => addProduct(products.find((p) => p.id === Number(c.dataset.p))); });
   };
@@ -174,7 +174,7 @@ async function cartPage(view, cart, edit) {
   const drawCart = () => {
     L.$('#cartCount', view).textContent = cart.items.length ? `${cart.items.reduce((a, i) => a + i.qty, 0)} ürün` : '';
     lines.innerHTML = cart.items.length ? cart.items.map((i) => `<div class="cart-line" data-k="${i.key}">
-      <div><div class="ttl">${L.esc(i.name)}</div><div class="muted small">${i.variant_name ? L.esc(i.variant_name) + ' · ' : ''}${L.money(i.unit_price_kurus)} / adet</div></div>
+      <div><div class="ttl">${L.esc(i.name)}</div><div class="muted small">${i.variant_name ? L.esc(i.variant_name) + ' · ' : ''}${L.money(i.unit_price_kurus)} / adet${(() => { const pr = i.product_id && products.find((x) => x.id === i.product_id); return pr && pr.stock_qty > 0 ? ` · <span style="color:var(--teal)">rafta ${pr.stock_qty}</span>` : ''; })()}</div></div>
       <div class="right"><b>${L.money(i.qty * i.unit_price_kurus - (i.discount_kurus || 0))}</b><div><button class="btn ghost sm" data-rm title="Çıkar">${L.icon('x')}</button></div></div>
       <div class="ctrls"><span class="qty"><button data-q="-1">−</button><input data-qty value="${i.qty}" inputmode="numeric"><button data-q="1">+</button></span>
         <label class="small muted">Fiyat <input data-price value="${L.kurusToInput(i.unit_price_kurus)}" inputmode="decimal"></label>
@@ -219,10 +219,11 @@ async function cartPage(view, cart, edit) {
   const refreshTotals = L.debounce(async () => {
     if (!cart.items.length) { totalsEl.innerHTML = ''; return; }
     try {
-      const t = await L.call('orders.cartTotals', { items: itemsPayload(), ...cart.extras, commission_rate: edit ? cart.commission_rate : undefined }, { quiet: true });
+      const t = await L.call('orders.cartTotals', { items: itemsPayload(), ...cart.extras, commission_rate: edit ? cart.commission_rate : undefined, edit_order_id: edit ? cart.edit_order_id : undefined }, { quiet: true });
       const paidNow = edit ? cart.paid_kurus : (cart.pay.amount_kurus || 0);
       const rest = t.total_kurus - paidNow;
-      totalsEl.innerHTML = `
+      const shortHtml = t.shortages && t.shortages.length ? `<div class="note-box stock-short" style="margin-bottom:10px">${L.icon('alert')} <b>Filament stoğu yetmeyebilir</b> <span class="muted small">(diğer açık siparişlerin ayırdığı miktar düşüldü)</span>${t.shortages.map((x) => `<div class="small"><span class="swatch" style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${L.esc(x.color_hex || '#ddd')}"></span> ${L.esc(x.name)}: gerekli ${L.grams(x.need_g)}, kullanılabilir ${L.grams(x.available_g)} → <b class="neg">${L.grams(x.missing_g)} eksik</b></div>`).join('')}<div class="small muted">Raftan verilecek ürünler varsa bu uyarıyı dikkate almayın. Sipariş yine de oluşturulabilir.</div></div>` : '';
+      totalsEl.innerHTML = shortHtml + `
         <div class="sum-row"><span class="muted">Ara toplam</span><span>${L.money(t.subtotal_kurus)}</span></div>
         ${t.item_discount_kurus ? `<div class="sum-row small"><span class="muted">(Satır indirimleri dahil: -${L.money(t.item_discount_kurus)})</span></div>` : ''}
         ${t.order_discount_kurus ? `<div class="sum-row"><span class="muted">Sipariş indirimi</span><span>-${L.money(t.order_discount_kurus)}</span></div>` : ''}

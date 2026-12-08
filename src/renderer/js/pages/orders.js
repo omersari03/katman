@@ -1,6 +1,6 @@
 'use strict';
 // Siparişler: liste + kanban panosu + sipariş detayı.
-const KANBAN_KEYS = ['alindi', 'tasarim', 'sirada', 'uretimde', 'son_islem', 'kalite', 'paketlendi', 'kargoda', 'teslim'];
+const KANBAN_KEYS = ['alindi', 'tasarim', 'sirada', 'uretimde', 'uretildi', 'son_islem', 'kalite', 'paketlendi', 'kargoda', 'teslim'];
 
 L.pages.siparisler = async (view, params) => {
   const mode = params[0] === 'kanban' ? 'kanban' : 'liste';
@@ -145,8 +145,8 @@ L.openOrder = async (id, onChange) => {
           ${o.items.map((i) => `<tr><td><b>${L.esc(i.name)}</b>${i.variant_name ? ` <span class="muted">· ${L.esc(i.variant_name)}</span>` : ''}${i.note ? `<div class="small muted">${L.esc(i.note)}</div>` : ''}</td>
             <td class="n">${i.qty}</td><td class="n">${L.money(i.unit_price_kurus)}</td><td class="n">${L.money(i.line_total_kurus)}${i.discount_kurus ? `<div class="small muted">-${L.money(i.discount_kurus)} ind.</div>` : ''}</td>
             <td class="n">${L.money(i.unit_cost_kurus)}</td>
-            <td><div class="meter" title="${i.produced_qty}/${i.qty}"><i style="width:${(i.produced_qty / i.qty) * 100}%;background:${i.produced_qty >= i.qty ? 'var(--green)' : 'var(--orange)'}"></i></div><span class="small muted">${i.produced_qty}/${i.qty}</span>${i.line_qty ? `<div class="small" style="color:var(--blue)" title="Üretim hattında yazıcı sırasında">Hatta: ${i.line_qty}</div>` : ''}</td>
-            <td class="nowrap">${i.produced_qty < i.qty && !['iptal', 'iade'].includes(o.status) ? `<button class="btn sm" data-prod="${i.id}">Üretildi</button>` : ''} ${i.filament_id && !['iptal', 'iade'].includes(o.status) ? `<button class="btn sm ghost" data-waste="${i.id}" title="Başarısız baskı / fire">Fire</button>` : ''}</td></tr>`).join('')}
+            <td><div class="meter" title="${i.produced_qty}/${i.qty}"><i style="width:${(i.produced_qty / i.qty) * 100}%;background:${i.produced_qty >= i.qty ? 'var(--green)' : 'var(--orange)'}"></i></div><span class="small muted">${i.produced_qty}/${i.qty}</span>${i.from_stock_qty ? `<div class="small" style="color:var(--teal)">Raftan: ${i.from_stock_qty}</div>` : ''}${i.line_qty ? `<div class="small" style="color:var(--blue)" title="Üretim hattında yazıcı sırasında">Hatta: ${i.line_qty}</div>` : ''}</td>
+            <td class="nowrap">${i.produced_qty < i.qty && !['iptal', 'iade'].includes(o.status) ? `<button class="btn sm" data-prod="${i.id}">Üretildi</button>` : ''}${i.product_id && i.rack_qty > 0 && i.produced_qty + (i.line_qty || 0) < i.qty && !['iptal', 'iade', 'kargoda', 'teslim'].includes(o.status) ? ` <button class="btn sm" data-rack="${i.id}" title="Raftaki hazır üründen karşıla">Raftan ver (${i.rack_qty})</button>` : ''} ${i.filament_id && !['iptal', 'iade'].includes(o.status) ? `<button class="btn sm ghost" data-waste="${i.id}" title="Başarısız baskı / fire">Fire</button>` : ''}</td></tr>`).join('')}
           </tbody></table></div>
           <div class="grid g2 mt">
             <div><div class="sum-row"><span class="muted">Ara toplam</span><span>${L.money(o.items_subtotal_kurus)}</span></div>
@@ -199,6 +199,7 @@ L.openOrder = async (id, onChange) => {
   const wire = () => {
     L.$$('[data-st]', root).forEach((b) => { b.onclick = () => changeStatus(b.dataset.st); });
     L.$$('[data-prod]', root).forEach((b) => { b.onclick = () => produce(o.items.find((i) => i.id === Number(b.dataset.prod))); });
+    L.$$('[data-rack]', root).forEach((b) => { b.onclick = () => fromRack(o.items.find((i) => i.id === Number(b.dataset.rack))); });
     L.$$('[data-waste]', root).forEach((b) => { b.onclick = () => waste(o.items.find((i) => i.id === Number(b.dataset.waste))); });
     L.$$('[data-pay]', root).forEach((b) => { b.onclick = () => payment(b.dataset.pay); });
     L.$$('[data-rev]', root).forEach((b) => { b.onclick = () => L.form({ title: 'Ödeme kaydını iptal et', submit: 'İptal et', intro: '<p class="muted small" style="margin-top:0">Kayıt silinmez; iptal edildi olarak işaretlenir ve bakiyelerden düşer.</p>', fields: [{ name: 'reason', label: 'İptal nedeni', required: true }], onSubmit: async (v) => reload(await L.call('payments.reverse', { id: Number(b.dataset.rev), reason: v.reason })) }); });
@@ -251,6 +252,19 @@ L.openOrder = async (id, onChange) => {
     ],
     onSubmit: async (v) => { await reload(await L.call('orders.produce', { item_id: i.id, qty: v.qty, grams: v.grams, deduct_stock: v.deduct, client_ref: L.uuid() })); L.toast('Üretim kaydedildi.', 'success'); },
   });
+  const fromRack = (i) => {
+    const max = Math.min(i.rack_qty, i.qty - i.produced_qty - (i.line_qty || 0));
+    L.form({
+      title: `Raftan ver — ${i.name}`, submit: 'Raftan karşıla',
+      intro: `<p class="muted small" style="margin-top:0">Rafta ${i.rack_qty} adet hazır ${L.esc(i.name)}${i.variant_name ? ' (' + L.esc(i.variant_name) + ')' : ''} var. Raftan verilen adet "üretildi" sayılır; filament düşmez (stok için basılırken düşmüştü). Sipariş iptal edilirse raf stoğuna geri döner.</p>`,
+      fields: [{ name: 'qty', label: 'Raftan verilecek adet', type: 'number', value: max }],
+      onSubmit: async (v) => {
+        if (!Number.isInteger(v.qty) || v.qty <= 0 || v.qty > max) { L.toast(`1 ile ${max} arasında adet girin.`, 'error'); return false; }
+        await reload(await L.call('orders.fromStock', { item_id: i.id, qty: v.qty }));
+        L.toast('Raftan karşılandı.', 'success');
+      },
+    });
+  };
   const waste = (i) => L.form({
     title: `Fire / başarısız baskı — ${i.name}`, submit: 'Fireyi kaydet',
     intro: '<p class="muted small" style="margin-top:0">Harcanan filament stoktan düşer ve bu siparişin gerçek maliyetine eklenir. Yeniden basılan ürün için ayrıca "Üretildi" kaydı girin.</p>',

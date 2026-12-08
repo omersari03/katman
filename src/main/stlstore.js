@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { UserError } = require('./services');
 
-const FILE_RE = /^[a-f0-9]{64}\.(stl|3mf)$/;
+const FILE_RE = /^[a-f0-9]{64}\.(stl|3mf|step|stp)$/;
 
 /** Kullanıcıya önerilecek güvenli dosya adı (orijinal ad korunur, yalnızca Windows'ta geçersiz karakterler değişir). */
 function safeName(name, ext = '.stl') {

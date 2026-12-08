@@ -50,9 +50,10 @@ L.editFilament = (fl, after) => {
   });
 };
 
-L.filamentMove = (rows, preset, after) => {
+L.filamentMove = async (rows, preset, after) => {
   if (!rows.length) { L.toast('Önce filament ekleyin.', 'error'); return; }
-  L.form({
+  const accounts = (await L.call('accounts.list')).filter((a) => a.active);
+  const m = L.form({
     title: 'Stok hareketi',
     intro: '<p class="muted small" style="margin-top:0">Giriş: yeni makara/satın alma. Düzeltme: sayım farkı (eksi değer girebilirsiniz). Fire: siparişe bağlı olmayan başarısız baskı. Düzeltme ve firede açıklama zorunludur.</p>',
     fields: [
@@ -60,14 +61,24 @@ L.filamentMove = (rows, preset, after) => {
       { name: 'kind', label: 'Hareket türü', type: 'select', options: [['giris', 'Stok girişi'], ['duzeltme', 'Stok düzeltmesi / sayım farkı'], ['fire', 'Fire / hurda']], col: 'c6' },
       { name: 'grams', label: 'Miktar', type: 'number', suffix: 'g', col: 'c6', placeholder: '1000' },
       { name: 'note', label: 'Açıklama' },
+      { name: 'paid_kurus', label: 'Ödenen tutar (satın alma)', type: 'money', col: 'c4', help: 'Girerseniz Finans\'a "Filament alımı" gideri olarak yazılır. Boş bırakılırsa yalnızca stok artar.' },
+      { name: 'account_id', label: 'Ödeme hesabı', type: 'select', options: accounts.map((a) => [a.id, a.name]), col: 'c4' },
+      { name: 'update_price', label: 'Kilogram fiyatını bu alımla güncelle', type: 'check', value: true, col: 'c4' },
     ],
     onSubmit: async (v) => {
       if (!v.grams) { L.toast('Miktar girin.', 'error'); return false; }
-      await L.call('filaments.move', { ...v, filament_id: Number(v.filament_id) });
-      L.toast('Stok hareketi kaydedildi.', 'success');
+      const buy = v.kind === 'giris' && v.paid_kurus > 0;
+      await L.call('filaments.move', { ...v, filament_id: Number(v.filament_id), paid_kurus: buy ? v.paid_kurus : null, account_id: buy ? Number(v.account_id) : null, update_price: buy && !!v.update_price });
+      L.toast(buy ? 'Stok girişi ve Finans\'a filament alımı gideri kaydedildi.' : 'Stok hareketi kaydedildi.', 'success');
       if (after) after();
     },
   });
+  // Satın alma alanları yalnızca "Stok girişi"nde görünür
+  const kindSel = L.$('[name=kind]', m.root);
+  const buyFields = ['paid_kurus', 'account_id', 'update_price'].map((n) => L.$(`[name=${n}]`, m.root).closest('.field, .check, label'));
+  const sync = () => buyFields.forEach((el) => { if (el) el.hidden = kindSel.value !== 'giris'; });
+  kindSel.addEventListener('change', sync);
+  sync();
 };
 
 L.openFilament = async (fl, after) => {

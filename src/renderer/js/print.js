@@ -75,6 +75,29 @@ L.print.productionSheet = (o) => {
   return docHtml(`Üretim ${o.order_no}`, `<div style="padding:8px">${body}</div>`);
 };
 
+// Müşteri teklifi: fiyatlar ve geçerlilik süresi. Maliyet / kâr bilgisi yer almaz.
+L.print.quote = (q) => {
+  const s = L.state.settings;
+  const body = `
+  <div class="head"><img src="${L.logoUrl()}"><div style="flex:1"><h1>${L.esc(s.business_name)}</h1><div class="muted serif" style="font-style:italic">${L.esc(s.business_tagline || '')}</div></div>
+    <div style="text-align:right"><div class="serif" style="font-size:18px">Fiyat Teklifi</div><div><b>${L.esc(q.no)}</b></div><div class="muted">${L.date(q.date)}</div></div></div>
+  <div class="grid">
+    <div class="box"><div class="muted" style="font-size:10px;letter-spacing:1px">SAYIN</div><b>${L.esc(q.customer || '—')}</b>${q.contact ? `<br>${L.esc(q.contact)}` : ''}</div>
+    <div class="box"><div class="muted" style="font-size:10px;letter-spacing:1px">TEKLİF</div>Geçerlilik: <b>${L.date(q.valid_until)}</b> tarihine kadar${q.lead ? `<br>Tahmini hazırlık süresi: ${L.esc(q.lead)}` : ''}</div>
+  </div>
+  <table><thead><tr><th></th><th>Ürün</th><th class="n">Adet</th><th class="n">Birim fiyat</th><th class="n">İndirim</th><th class="n">Tutar</th></tr></thead><tbody>
+  ${q.items.map((i) => `<tr><td style="width:46px">${i.image ? `<img src="${i.image}" style="width:40px;height:40px;object-fit:cover;border-radius:6px">` : ''}</td><td><b>${L.esc(i.name)}</b>${i.variant_name ? ` — ${L.esc(i.variant_name)}` : ''}${i.note ? `<br><span class="muted">${L.esc(i.note)}</span>` : ''}</td><td class="n">${i.qty}</td><td class="n">${L.money(i.unit_price_kurus)}</td><td class="n">${i.discount_kurus ? '-' + L.money(i.discount_kurus) : ''}</td><td class="n">${L.money(i.qty * i.unit_price_kurus - (i.discount_kurus || 0))}</td></tr>`).join('')}
+  </tbody></table>
+  <table class="tot" style="width:46%;margin-left:auto">
+    <tr><td>Ara toplam</td><td class="n">${L.money(q.t.subtotal_kurus)}</td></tr>
+    ${q.t.order_discount_kurus ? `<tr><td>İndirim</td><td class="n">-${L.money(q.t.order_discount_kurus)}</td></tr>` : ''}
+    ${q.t.shipping_kurus ? `<tr><td>Kargo</td><td class="n">${L.money(q.t.shipping_kurus)}</td></tr>` : ''}
+    <tr class="big"><td>Teklif toplamı</td><td class="n">${L.money(q.t.total_kurus)}</td></tr>
+  </table>
+  ${q.note ? `<div class="box" style="margin-top:14px"><b>Not:</b> ${L.esc(q.note)}</div>` : ''}
+  <div class="foot">Teklifimizi değerlendirdiğiniz için teşekkür ederiz.${s.business_instagram ? ` · Instagram: @${L.esc(String(s.business_instagram).replace(/^@/, ''))}` : ''}${s.business_phone ? ` · ${L.esc(s.business_phone)}` : ''}<br>Bu belge fiyat teklifidir, fatura yerine geçmez. Fiyatlar belirtilen tarihe kadar geçerlidir.</div>`;
+  return docHtml(`Teklif ${q.no}`, `<div style="padding:8px">${body}</div>`);
+};
 L.print.run = async (html, { pdf = false, filename = 'belge' } = {}) => {
   const r = await L.sys('sys.print', { html, pdf, filename });
   if (pdf && r) L.toast('PDF kaydedildi.', 'success');

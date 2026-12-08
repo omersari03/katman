@@ -40,6 +40,8 @@ const ICON_PATHS = {
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
   insta: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".8"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.1-.3-.3-.5-.7-.5-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.1-4-7.6-9-7.6z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+  layersplus: '<path d="m12 2 10 5-10 5L2 7z"/><path d="M2 12l10 5 10-5"/><path d="M19 17v6M16 20h6"/>',
   calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h8"/>',
 };
 L.icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ''}</svg>`;
@@ -80,7 +82,7 @@ L.imgUrl = (name) => (name ? L.state.info.imagesUrl + encodeURIComponent(name) :
 L.logoUrl = () => { const f = L.state.settings && L.state.settings.business_logo; return f ? L.imgUrl(f) : L.state.info.logoUrl; };
 
 L.STATUS_COLOR = {
-  alindi: 'var(--blue)', tasarim: 'var(--pink)', sirada: 'var(--indigo)', uretimde: 'var(--orange)', son_islem: 'var(--purple)',
+  alindi: 'var(--blue)', tasarim: 'var(--pink)', sirada: 'var(--indigo)', uretimde: 'var(--orange)', uretildi: '#65A30D', son_islem: 'var(--purple)',
   kalite: 'var(--teal)', paketlendi: 'var(--amber)', kargoda: 'var(--cyan)', teslim: 'var(--green)', beklemede: 'var(--slate)', iptal: 'var(--red)', iade: 'var(--wine)',
 };
 L.PAY_COLOR = { 'Ödenmedi': 'var(--red)', 'Kısmi ödendi': 'var(--orange)', 'Tamamı ödendi': 'var(--green)', 'Fazla ödeme': 'var(--purple)', 'İade bekliyor': 'var(--wine)', 'İade edildi': 'var(--slate)' };

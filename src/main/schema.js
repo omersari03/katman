@@ -425,6 +425,37 @@ const v7 = `
 ALTER TABLE products ADD COLUMN stl_parts TEXT;
 `;
 
+// v8: çok renkli / çok malzemeli ürünler. Ürünün ana filamentine ek olarak renk ve destek malzemeleri
+// (JSON dizi: filament_id, grams, role 'renk' | 'destek'). Sipariş satırı ve baskı işi, malzeme dağılımının
+// anlık görüntüsünü tutar (JSON dizi: filament_id, grams, role — adet başına, ana filament dahil).
+const v8 = `
+ALTER TABLE products ADD COLUMN materials TEXT;
+ALTER TABLE order_items ADD COLUMN materials TEXT;
+ALTER TABLE print_jobs ADD COLUMN materials TEXT;
+`;
+
+// v9: hazır ürün (raf) stoğu, tabla işi (birden çok iş tek baskıda), renk kombinasyonlu varyasyon,
+// stok için basılan işin varyasyonu
+const v9 = `
+CREATE TABLE product_stock_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  variant_id INTEGER REFERENCES product_variants(id),
+  kind TEXT NOT NULL,              -- uretim | satis | duzeltme | iade
+  qty INTEGER NOT NULL,            -- giriş pozitif, çıkış negatif
+  order_id INTEGER REFERENCES orders(id),
+  order_item_id INTEGER REFERENCES order_items(id),
+  job_id INTEGER REFERENCES print_jobs(id),
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_pstock_product ON product_stock_moves(product_id, variant_id);
+ALTER TABLE order_items ADD COLUMN from_stock_qty INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE print_jobs ADD COLUMN plate_id INTEGER;
+ALTER TABLE print_jobs ADD COLUMN variant_id INTEGER REFERENCES product_variants(id);
+ALTER TABLE product_variants ADD COLUMN materials TEXT;
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -433,6 +464,8 @@ const migrations = [
   { version: 5, sql: v5 },
   { version: 6, sql: v6 },
   { version: 7, sql: v7 },
+  { version: 8, sql: v8 },
+  { version: 9, sql: v9 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

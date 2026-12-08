@@ -134,10 +134,21 @@ function parseModelXml(xml, selfPath) {
   while ((m = objRe.exec(xml))) {
     const a = attrs(m[1]);
     const body = m[3] || '';
-    const obj = { id: a.id, verts: null, tris: null, components: [] };
+    const obj = { id: a.id, verts: null, tris: null, paint: null, components: [] };
     if (/<(?:\w+:)?mesh\b/.test(body)) {
       obj.verts = readTriples(body, 'vertex', ['x', 'y', 'z'], unit);
       obj.tris = readTriples(body, 'triangle', ['v1', 'v2', 'v3'], 1);
+      // Çok renkli boyama (Bambu Studio / Orca: paint_color, PrusaSlicer: slic3rpe:mmu_segmentation)
+      if (/(paint_color|mmu_segmentation)=/.test(body)) {
+        obj.paint = new Map();
+        const pRe = /<(?:\w+:)?triangle\b([^>]*)\/?>/g;
+        let tm, ti = 0;
+        while ((tm = pRe.exec(body))) {
+          const pm = /(?:paint_color|mmu_segmentation)="([0-9A-Fa-f]+)"/.exec(tm[1]);
+          if (pm) obj.paint.set(ti, pm[1]);
+          ti++;
+        }
+      }
     }
     const cRe = /<(?:\w+:)?component\b([^>]*)\/?>/g;
     let c;
@@ -145,6 +156,7 @@ function parseModelXml(xml, selfPath) {
       const t = attrs(c[1]);
       obj.components.push({ objectid: t.objectid, path: t.path || null, transform: parseTransform(t.transform) });
     }
+    obj.name = a.name || null;
     objects.set(String(a.id), obj);
   }
   const items = [];
@@ -176,7 +188,70 @@ function rootModelPath(zip) {
   throw new Error('3MF dosyasında 3B model bulunamadı.');
 }
 
-function parse3mf(buf) {
+// Boyama verisi (PrusaSlicer TriangleSelector biçimi): onaltılık dizi sondan başa okunur, her karakter
+// bir 4 bitlik grup. Grubun düşük 2 biti bölünen kenar sayısı (0 = yaprak). Yaprakta üst 2 bit durum
+// (3 ise sonraki grup + 3); bölünmüşte çocuklar sırayla gelir. Durum 0 = nesnenin kendi filamenti,
+// k = k. filament. Dönen değer: durum -> alan oranı (çocuklar eşit alan sayılır; yaklaşık).
+function decodePaint(hex) {
+  const nib = [];
+  for (let i = hex.length - 1; i >= 0; i--) nib.push(parseInt(hex[i], 16));
+  let p = 0;
+  const out = new Map();
+  const node = (w, depth) => {
+    if (p >= nib.length || depth > 24) return;
+    const code = nib[p++];
+    const sides = code & 3;
+    if (sides === 0) {
+      let st = code >> 2;
+      if (st === 3) st = (p < nib.length ? nib[p++] : 0) + 3;
+      out.set(st, (out.get(st) || 0) + w);
+      return;
+    }
+    const kids = sides + 1;
+    for (let c = 0; c < kids; c++) node(w / kids, depth + 1);
+  };
+  node(1, 0);
+  return out;
+}
+// Bambu Studio / Orca: Metadata/model_settings.config -> nesne ve parça filament numarası; project_settings -> filament renkleri
+function readBambuMeta(zip) {
+  const meta = { objects: new Map(), colors: [] };
+  const ms = zip.read('Metadata/model_settings.config');
+  if (ms) {
+    const xml = ms.toString('utf8');
+    const oRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/g;
+    let m;
+    while ((m = oRe.exec(xml))) {
+      const id = attrs(m[1]).id;
+      const inner = m[2];
+      const own = /<metadata\b[^>]*key="extruder"[^>]*value="(\d+)"/.exec(inner.replace(/<part\b[\s\S]*?<\/part>/g, ''));
+      const nm = /<metadata\b[^>]*key="name"[^>]*value="([^"]*)"/.exec(inner.replace(/<part\b[\s\S]*?<\/part>/g, ''));
+      const parts = new Map();
+      const names = new Map();
+      const pRe = /<part\b([^>]*)>([\s\S]*?)<\/part>/g;
+      let pm;
+      while ((pm = pRe.exec(inner))) {
+        const e = /<metadata\b[^>]*key="extruder"[^>]*value="(\d+)"/.exec(pm[2]);
+        const pid = String(attrs(pm[1]).id);
+        if (e && Number(e[1]) > 0) parts.set(pid, Number(e[1]));
+        const pn = /<metadata\b[^>]*key="name"[^>]*value="([^"]*)"/.exec(pm[2]);
+        if (pn) names.set(pid, pn[1]);
+      }
+      meta.objects.set(String(id), { ext: own ? Number(own[1]) : 0, parts, names, name: nm ? nm[1] : null });
+    }
+  }
+  const ps = zip.read('Metadata/project_settings.config');
+  if (ps) {
+    try {
+      const j = JSON.parse(ps.toString('utf8'));
+      const c = j.filament_colour || j.filament_color;
+      if (Array.isArray(c)) meta.colors = c.map((x) => String(x).slice(0, 7));
+    } catch (_) { /* ayar dosyası okunamazsa renksiz devam */ }
+  }
+  return meta;
+}
+
+function parse3mf(buf, { colors = false } = {}) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
   if (buf.length < 22 || buf.readUInt32LE(0) !== 0x04034b50) throw new Error('Dosya 3MF değil (ZIP arşivi değil) veya bozuk.');
   const zip = readZip(buf);
@@ -195,7 +270,13 @@ function parse3mf(buf) {
   let out = new Float32Array(9 * 1024);
   let len = 0;
   let tris = 0;
-  const emit = (modelPath, objectid, tf, depth) => {
+  // Renk bilgisi (colors: true): üçgen başına gövde no, filament no (0 = belirsiz) ve boyama
+  const meta = colors ? readBambuMeta(zip) : null;
+  let bodyOf = colors ? new Uint16Array(1024) : null;
+  let extOf = colors ? new Uint8Array(1024) : null;
+  const bodies = [];
+  const paint = []; // [üçgen no, Map(durum -> oran)]
+  const emit = (modelPath, objectid, tf, depth, ctx = {}) => {
     if (depth > 16) throw new Error('3MF dosyasında iç içe bileşenler çok derin (döngü olabilir).');
     const mdl = load(modelPath);
     const obj = mdl.objects.get(String(objectid));
@@ -208,6 +289,22 @@ function parse3mf(buf) {
         const bigger = new Float32Array(Math.max(out.length * 2, len + T.length * 3));
         bigger.set(out.subarray(0, len)); out = bigger;
       }
+      if (colors) {
+        const first = len / 9;
+        const cnt = T.length / 3;
+        if (bodyOf.length < first + cnt) {
+          const nb = new Uint16Array(Math.max(bodyOf.length * 2, first + cnt)); nb.set(bodyOf); bodyOf = nb;
+          const ne = new Uint8Array(Math.max(extOf.length * 2, first + cnt)); ne.set(extOf); extOf = ne;
+        }
+        const om = meta.objects.get(String(ctx.root));
+        const ext = om ? (om.parts.get(String(objectid)) || om.ext || 0) : 0;
+        const b = Math.min(bodies.length, 65535);
+        const nm = om ? (om.names.get(String(objectid)) || om.name) : null;
+        bodies.push({ name: nm || ctx.name || obj.name || `Nesne ${bodies.length + 1}`, ext });
+        bodyOf.fill(b, first, first + cnt);
+        extOf.fill(Math.min(ext, 255), first, first + cnt);
+        if (obj.paint) for (const [ti, hex] of obj.paint) paint.push([first + ti, decodePaint(hex)]);
+      }
       for (let i = 0; i < T.length; i++) {
         const k = T[i] * 3;
         if (!(k >= 0 && k + 2 < V.length)) throw new Error('3MF dosyasında geçersiz üçgen.');
@@ -217,12 +314,17 @@ function parse3mf(buf) {
         out[len++] = x * tf[2] + y * tf[5] + z * tf[8] + tf[11];
       }
     }
-    for (const c of obj.components) emit(c.path || mdl.path, c.objectid, mul(c.transform, tf), depth + 1);
+    for (const c of obj.components) emit(c.path || mdl.path, c.objectid, mul(c.transform, tf), depth + 1, { root: ctx.root, name: ctx.name });
   };
   const items = root.items.length ? root.items : [...root.objects.keys()].map((id) => ({ objectid: id, path: null, transform: IDENTITY }));
-  for (const it of items) emit(it.path || root.path, it.objectid, it.transform, 0);
+  for (const it of items) {
+    const o = root.objects.get(String(it.objectid));
+    emit(it.path || root.path, it.objectid, it.transform, 0, { root: it.objectid, name: o && o.name });
+  }
   if (!len) throw new Error('3MF dosyasında üçgen bulunamadı.');
-  return { triangles: len / 9, pos: out.slice(0, len) };
+  const res = { triangles: len / 9, pos: out.slice(0, len) };
+  if (colors) res.colors = { bodyOf: bodyOf.slice(0, len / 9), extOf: extOf.slice(0, len / 9), bodies, paint, filamentColors: meta.colors };
+  return res;
 }
 
-module.exports = { parse3mf };
+module.exports = { parse3mf, readZip, decodePaint };

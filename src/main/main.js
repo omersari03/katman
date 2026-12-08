@@ -252,6 +252,41 @@ function registerIpc() {
     shouldUseDark: nativeTheme.shouldUseDarkColors,
   }));
 
+  // ---- güncelleme: İndirilenler / Masaüstü / seçilen klasörde daha yeni kurulum dosyası var mı?
+  const verGt = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+  const productName = () => { try { const pj = require(path.join(app.getAppPath(), 'package.json')); return (pj.build && pj.build.productName) || pj.productName || app.getName(); } catch (_) { return app.getName(); } };
+  function findUpdate() {
+    const pn = productName().normalize('NFC').toLocaleLowerCase('tr-TR');
+    const dirs = [...new Set([readConfig().updateDir, app.getPath('downloads'), app.getPath('desktop')].filter(Boolean))];
+    let best = null;
+    for (const d of dirs) {
+      let names = [];
+      try { names = fs.readdirSync(d); } catch (_) { continue; }
+      for (const n of names) {
+        const m = /^(.*) Setup (\d+\.\d+\.\d+)\.exe$/i.exec(n.normalize('NFC'));
+        if (!m || m[1].toLocaleLowerCase('tr-TR') !== pn) continue;
+        if (verGt(m[2], app.getVersion()) && (!best || verGt(m[2], best.version))) best = { version: m[2], file: path.join(d, n), dir: d };
+      }
+    }
+    return best;
+  }
+  handle('sys.updateCheck', () => ({ current: app.getVersion(), update: findUpdate(), updateDir: readConfig().updateDir || null }));
+  handle('sys.updateInstall', async ({ file }) => {
+    const u = findUpdate();
+    if (!u || u.file !== file) throw new Error('Kurulum dosyası bulunamadı. Klasörü yeniden kontrol edin.');
+    await makeBackup('guncelleme');
+    const err = await shell.openPath(u.file);
+    if (err) throw new Error('Kurulum başlatılamadı: ' + err);
+    setTimeout(() => app.quit(), 1200);
+    return true;
+  });
+  handle('sys.chooseUpdateDir', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Güncelleme klasörü seç (kurulum dosyalarının bulunduğu yer)', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    writeConfig({ ...readConfig(), updateDir: r.filePaths[0] });
+    return r.filePaths[0];
+  });
+  handle('sys.resetUpdateDir', () => { const c = readConfig(); delete c.updateDir; writeConfig(c); return null; });
   handle('sys.chooseImage', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Ürün görseli seç', properties: ['openFile'], filters: [{ name: 'Görseller', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
@@ -266,13 +301,31 @@ function registerIpc() {
 
   // ------------------------------------------------ STL
   let meshCache = null; // { file, mesh }
-  const loadMesh = (file) => {
-    if (!/^[a-f0-9]{64}\.(stl|3mf)$/.test(String(file || ''))) throw new UserError('Geçersiz model dosyası.');
+  // STEP'in üçgenlere çevrilmiş hali "<dosya>.mesh" olarak saklanır: ürün her açıldığında
+  // (büyük dosyalarda dakikalar sürebilen) STEP okuması tekrarlanmaz. Silinirse yeniden üretilir.
+  const isStep = (f) => /\.(step|stp)$/i.test(String(f));
+  const meshCachePath = (file) => path.join(modelsDir(), file + '.mesh');
+  const readMeshCache = (file) => {
+    try {
+      const b = fs.readFileSync(meshCachePath(file));
+      if (b.length < 36 || b.length % 36) return null;
+      const pos = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+      return { triangles: pos.length / 9, pos };
+    } catch (_) { return null; }
+  };
+  const writeMeshCache = (file, mesh) => {
+    try { fs.writeFileSync(meshCachePath(file), Buffer.from(mesh.pos.buffer, mesh.pos.byteOffset, mesh.pos.byteLength)); } catch (e) { log('mesh önbelleği yazılamadı', file, e); }
+  };
+  const loadMesh = async (file) => {
+    if (!/^[a-f0-9]{64}\.(stl|3mf|step|stp)$/.test(String(file || ''))) throw new UserError('Geçersiz model dosyası.');
     if (meshCache && meshCache.file === file) return meshCache.mesh;
     const p = path.join(modelsDir(), file);
-    if (!fs.existsSync(p)) throw new UserError('Ürünün model dosyası (STL/3MF) veri klasöründe bulunamadı. Dosyayı yeniden yükleyin.');
-    let mesh;
-    try { mesh = stl.parseModel(fs.readFileSync(p), file); } catch (e) { throw new UserError(e.message); }
+    if (!fs.existsSync(p)) throw new UserError('Ürünün model dosyası (STL/3MF/STEP) veri klasöründe bulunamadı. Dosyayı yeniden yükleyin.');
+    let mesh = isStep(file) ? readMeshCache(file) : null;
+    if (!mesh) {
+      try { mesh = await stl.parseModelAsync(fs.readFileSync(p), file); } catch (e) { throw new UserError(e.message); }
+      if (isStep(file)) writeMeshCache(file, mesh);
+    }
     meshCache = { file, mesh };
     return mesh;
   };
@@ -282,19 +335,20 @@ function registerIpc() {
     try { analysis = stl.analyze(mesh, params); } catch (e) { throw new UserError(e.message); }
     return { file, analysis, mesh: stl.previewPositions(stl.rotate(mesh.pos, params.rotate)) };
   };
-  const importOneStl = (src, opts) => {
+  const importOneStl = async (src, opts) => {
     const base = typeof src === 'string' ? path.basename(src) : 'dosya';
     const ext = typeof src === 'string' ? path.extname(src).toLowerCase() : '';
-    if (ext !== '.stl' && ext !== '.3mf') throw new UserError(`${base}: yalnızca .stl veya .3mf dosyası yüklenebilir.`);
+    if (!stl.MODEL_EXTS.includes(ext)) throw new UserError(`${base}: yalnızca .stl, .3mf, .step veya .stp dosyası yüklenebilir.`);
     if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw new UserError(`${base}: dosya bulunamadı.`);
     if (fs.statSync(src).size > 400 * 1024 * 1024) throw new UserError(`${base}: model dosyası 400 MB'tan büyük olamaz.`);
     const buf = fs.readFileSync(src);
     let mesh;
-    try { mesh = stl.parseModel(buf, ext); } catch (e) { throw new UserError(`${base}: ${e.message}`); }
-    // Dosya içerik özetiyle ve kendi uzantısıyla saklanır (3MF dosyası olduğu gibi korunur)
+    try { mesh = await stl.parseModelAsync(buf, ext); } catch (e) { throw new UserError(`${base}: ${e.message}`); }
+    // Dosya içerik özetiyle ve kendi uzantısıyla saklanır (3MF/STEP dosyası olduğu gibi korunur)
     const file = crypto.createHash('sha256').update(buf).digest('hex') + ext;
     const dst = path.join(modelsDir(), file);
     if (!fs.existsSync(dst)) fs.copyFileSync(src, dst);
+    if (isStep(file)) writeMeshCache(file, mesh);
     meshCache = { file, mesh };
     return { ...stlResult(file, mesh, opts), name: base };
   };
@@ -302,23 +356,35 @@ function registerIpc() {
   handle('sys.stlImport', async (opts) => {
     let srcs = Array.isArray(opts.paths) ? opts.paths : (opts.path ? [opts.path] : null);
     if (!srcs) {
-      const r = await dialog.showOpenDialog(win, { title: 'STL veya 3MF dosyası seç (birden çok seçebilirsiniz)', properties: ['openFile', 'multiSelections'], filters: [{ name: '3B model (STL, 3MF)', extensions: ['stl', '3mf'] }] });
+      const r = await dialog.showOpenDialog(win, { title: 'STL, 3MF veya STEP dosyası seç (birden çok seçebilirsiniz)', properties: ['openFile', 'multiSelections'], filters: [{ name: '3B model (STL, 3MF, STEP)', extensions: ['stl', '3mf', 'step', 'stp'] }] });
       if (r.canceled || !r.filePaths.length) return null;
       srcs = r.filePaths;
     }
     if (srcs.length > 60) throw new UserError('Bir seferde en fazla 60 model dosyası eklenebilir.');
-    return srcs.map((src) => importOneStl(src, opts));
+    const out = [];
+    for (const src of srcs) out.push(await importOneStl(src, opts));
+    return out;
   });
-  handle('sys.stlAnalyze', (opts) => {
-    const mesh = loadMesh(opts && opts.file);
+  handle('sys.stlAnalyze', async (opts) => {
+    const mesh = await loadMesh(opts && opts.file);
     return stlResult(opts.file, mesh, opts);
+  });
+  // Renklendirme: modelin tamamı (döndürülmüş), gövde etiketleri ve 3MF'teki filament/boyama bilgisi
+  const COLOR_MAX_TRIANGLES = 1500000;
+  handle('sys.modelColors', async (opts) => {
+    const mesh = await loadMesh(opts && opts.file);
+    if (mesh.pos.length / 9 > COLOR_MAX_TRIANGLES) throw new UserError(`Model renklendirme için çok büyük (${Math.round(mesh.pos.length / 9).toLocaleString('tr-TR')} üçgen; en fazla 1,5 milyon). Parçaları ayrı dosyalar olarak ekleyin veya renk gramlarını elle girin.`);
+    const params = api['stl.params'](opts || {});
+    const cd = stl.colorData(mesh);
+    return { pos: stl.rotate(mesh.pos, params.rotate), ...cd };
   });
   // Kayıtlı STL'yi kullanıcının seçtiği yere orijinal adıyla kopyalar (programdaki dosya silinmez)
   handle('sys.stlExport', async ({ file, name }) => {
     const dirs = { modelsDir: modelsDir(), archiveDirs: [path.join(backupsDir(), MODEL_ARCHIVE), path.join(dataDir, BACKUPS, MODEL_ARCHIVE)] };
     stlStore.locateStl(file, dirs); // dosya yoksa pencere açılmadan söylenir
-    const ext = String(file).endsWith('.3mf') ? '3mf' : 'stl';
-    const r = await dialog.showSaveDialog(win, { title: ext === '3mf' ? '3MF dosyasını kaydet' : 'STL dosyasını kaydet', defaultPath: path.join(app.getPath('downloads'), stlStore.safeName(name, '.' + ext)), filters: [{ name: ext === '3mf' ? '3MF modeli' : 'STL modeli', extensions: [ext] }] });
+    const ext = path.extname(String(file)).slice(1).toLowerCase() || 'stl';
+    const label = { stl: 'STL', '3mf': '3MF', step: 'STEP', stp: 'STEP' }[ext] || 'Model';
+    const r = await dialog.showSaveDialog(win, { title: `${label} dosyasını kaydet`, defaultPath: path.join(app.getPath('downloads'), stlStore.safeName(name, '.' + ext)), filters: [{ name: `${label} modeli`, extensions: [ext] }] });
     if (r.canceled || !r.filePath) return null;
     const res = stlStore.exportStl(file, r.filePath, dirs);
     log('STL indirildi', file, '→', r.filePath, '(' + res.source + ')');

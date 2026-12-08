@@ -44,6 +44,7 @@ const STATUSES = [
   { key: 'tasarim', label: 'Tasarım / onay bekleniyor' },
   { key: 'sirada', label: 'Üretim sırasında' },
   { key: 'uretimde', label: 'Baskıda' },
+  { key: 'uretildi', label: 'Üretim tamamlandı' },
   { key: 'son_islem', label: 'Son işlemde' },
   { key: 'kalite', label: 'Kalite kontrolde' },
   { key: 'paketlendi', label: 'Paketlendi' },
@@ -65,6 +66,14 @@ function checkTransition(from, to) {
   if (from === 'teslim' && to !== 'iade') fail('Teslim edilmiş sipariş yalnızca "İade edildi" durumuna geçebilir.');
   if (to === 'iade' && !['teslim', 'kargoda'].includes(from)) fail('Yalnızca kargoya verilmiş veya teslim edilmiş sipariş iade edilebilir. Teslim öncesi için "İptal" kullanın.');
 }
+
+// Üretim hattı siparişin durumunu kendiliğinden ilerletir; yalnızca bu durumlardan (geri gitmez,
+// "Beklemede", kargo, teslim, iptal gibi elle seçilmiş durumlara dokunmaz).
+const AUTO_STATUS_FROM = {
+  sirada: ['alindi', 'tasarim'],
+  uretimde: ['alindi', 'tasarim', 'sirada'],
+  uretildi: ['alindi', 'tasarim', 'sirada', 'uretimde'],
+};
 
 // ---------------------------------------------------------------- servis fabrikası
 function createServices(db) {
@@ -123,12 +132,23 @@ function createServices(db) {
   function filamentsList({ includeInactive = false } = {}) {
     // Rezerve miktar fiziksel stoktan düşülmez; açık siparişlerin henüz üretilmemiş
     // adetlerinden hesaplanır. Sipariş iptal edilince kendiliğinden serbest kalır.
-    return db.all(`SELECT f.*,
+    const rows = db.all(`SELECT f.*,
         (SELECT COALESCE(SUM(-grams),0) FROM filament_movements m WHERE m.filament_id=f.id AND m.kind IN ('tuketim','fire') AND m.created_at >= ?) AS used_30d_g,
         (SELECT COALESCE(SUM((oi.qty - oi.produced_qty) * oi.weight_g),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id
-           WHERE oi.filament_id=f.id AND o.status NOT IN ('iptal','iade','teslim','kargoda')) AS reserved_g
-      FROM filaments f ${includeInactive ? '' : 'WHERE f.active = 1'} ORDER BY f.material, f.color, f.name`, [addDays(today(), -30)])
-      .map((f) => ({ ...f, available_g: Math.round((f.stock_g - f.reserved_g) * 10) / 10 }));
+           WHERE oi.filament_id=f.id AND oi.materials IS NULL AND o.status NOT IN ('iptal','iade','teslim','kargoda')) AS reserved_g
+      FROM filaments f ${includeInactive ? '' : 'WHERE f.active = 1'} ORDER BY f.material, f.color, f.name`, [addDays(today(), -30)]);
+    // Çok renkli ürünlerin rezervi her filamente kendi gramıyla dağıtılır
+    const extra = {};
+    for (const it of db.all(`SELECT oi.qty, oi.produced_qty, oi.materials FROM order_items oi JOIN orders o ON o.id=oi.order_id
+        WHERE oi.materials IS NOT NULL AND oi.qty > oi.produced_qty AND o.status NOT IN ('iptal','iade','teslim','kargoda')`)) {
+      for (const m of parseJson(it.materials, [])) {
+        if (m && m.filament_id) extra[m.filament_id] = (extra[m.filament_id] || 0) + (it.qty - it.produced_qty) * Number(m.grams || 0);
+      }
+    }
+    return rows.map((f) => {
+      const reserved = Math.round((f.reserved_g + (extra[f.id] || 0)) * 10) / 10;
+      return { ...f, reserved_g: reserved, available_g: Math.round((f.stock_g - reserved) * 10) / 10 };
+    });
   }
   function filamentSave(f) {
     return db.tx(() => {
@@ -158,13 +178,38 @@ function createServices(db) {
     db.run('UPDATE filaments SET stock_g = ROUND(stock_g + ?, 1), updated_at=? WHERE id=?', [g, nowTs(), filamentId]);
     return cost;
   }
-  function filamentMove({ filament_id, kind, grams, note }) {
+  // Çok malzemeli tüketim: toplam gramı, anlık görüntüdeki adet başı dağılıma göre filamentlere böler.
+  // Dağılım yoksa (tek renkli ürün) tamamı tek filamentten düşer. mainId verilirse ana filamentin yerine geçer.
+  function splitGrams(materialsJson, mainId, total) {
+    const mats = parseJson(materialsJson, null);
+    if (!Array.isArray(mats) || !mats.length) return mainId ? [{ filament_id: mainId, grams: total }] : [];
+    const list = mats.map((m) => ({ filament_id: (m.role === 'ana' && mainId) ? mainId : (m.filament_id || null), grams: Math.max(0, Number(m.grams) || 0) }));
+    const sum = list.reduce((a, m) => a + m.grams, 0);
+    if (sum <= 0) return mainId ? [{ filament_id: mainId, grams: total }] : [];
+    const merged = new Map();
+    for (const m of list) if (m.filament_id && m.grams > 0) merged.set(m.filament_id, (merged.get(m.filament_id) || 0) + m.grams);
+    const out = [...merged].map(([filament_id, g]) => ({ filament_id, grams: Math.round(((total * g) / sum) * 10) / 10 }));
+    return out.filter((m) => m.grams > 0);
+  }
+  function consumeMaterials(materialsJson, mainId, total, kind, orderId, itemId, note, jobId = null) {
+    for (const m of splitGrams(materialsJson, mainId, total)) moveFilament(m.filament_id, kind, -m.grams, orderId, itemId, note, jobId);
+  }
+  // Filament girişi satın alma ise (ödenen tutar girildiyse) finansa "Filament alımı" gideri yazılır;
+  // istenirse kilogram fiyatı bu alımın fiyatıyla güncellenir.
+  function filamentMove({ filament_id, kind, grams, note, paid_kurus, account_id, update_price, tx_date }) {
     return db.tx(() => {
       if (!['giris', 'duzeltme', 'fire'].includes(kind)) fail('Geçersiz stok hareketi.');
       let g = num(grams, 'Gram', { min: -1e9 });
       if (kind === 'giris' && g <= 0) fail('Giriş miktarı sıfırdan büyük olmalı.');
       if (kind === 'fire') g = -Math.abs(g);
       if (kind !== 'giris' && !str(note)) fail('Stok düzeltmesi ve fire kayıtlarında açıklama zorunludur.');
+      const f = db.get('SELECT * FROM filaments WHERE id=?', [filament_id]) || fail('Filament bulunamadı.');
+      const paid = kind === 'giris' && paid_kurus !== undefined && paid_kurus !== null && paid_kurus !== '' ? kurus(paid_kurus, 'Ödenen tutar') : 0;
+      if (paid > 0) {
+        transactionAdd({ kind: 'gider', category: 'Filament alımı', amount_kurus: paid, account_id, tx_date,
+          note: `${f.name}${f.color ? ' ' + f.color : ''} — ${Math.round(g)} g${str(note) ? ' · ' + str(note) : ''}` });
+        if (update_price) db.run('UPDATE filaments SET price_kg_kurus=?, updated_at=? WHERE id=?', [Math.round((paid * 1000) / g), nowTs(), f.id]);
+      }
       moveFilament(filament_id, kind, g, null, null, note);
       return db.get('SELECT * FROM filaments WHERE id=?', [filament_id]);
     });
@@ -172,12 +217,66 @@ function createServices(db) {
   const filamentMovements = (id) => db.all(`SELECT m.*, o.order_no FROM filament_movements m LEFT JOIN orders o ON o.id=m.order_id WHERE m.filament_id=? ORDER BY m.id DESC LIMIT 300`, [id]);
 
   // ------------------------------------------------------------ ürünler
+  // Ürünün ek renk/destek malzemeleri (ana filament hariç)
+  const MAX_MATERIALS = 16;
+  function extraMaterialsOf(p) {
+    const arr = Array.isArray(p.materials) ? p.materials : parseJson(p.materials, []);
+    return Array.isArray(arr) ? arr.filter((m) => m && m.filament_id && Number(m.grams) > 0) : [];
+  }
+  function materialsClean(arr, weight, support) {
+    if (arr === null || arr === undefined || arr === '') return [];
+    const list = typeof arr === 'string' ? parseJson(arr, null) : arr;
+    if (!Array.isArray(list)) fail('Renk / malzeme listesi geçersiz.');
+    const out = list.filter((m) => m && (m.filament_id || str(m.grams))).map((m, i) => {
+      const fid = Number(m.filament_id) || fail(`${i + 1}. ek renk/malzeme: filament seçin.`);
+      db.get('SELECT id FROM filaments WHERE id=?', [fid]) || fail(`${i + 1}. ek renk/malzeme: filament bulunamadı.`);
+      const grams = num(m.grams, `${i + 1}. ek renk/malzeme gramı`);
+      if (grams <= 0) fail(`${i + 1}. ek renk/malzeme: gram sıfırdan büyük olmalı.`);
+      return { filament_id: fid, grams: Math.round(grams * 10) / 10, role: m.role === 'destek' ? 'destek' : 'renk' };
+    });
+    if (out.length > MAX_MATERIALS) fail(`Bir ürüne en fazla ${MAX_MATERIALS} ek renk/malzeme eklenebilir.`);
+    const colorG = out.filter((m) => m.role === 'renk').reduce((a, m) => a + m.grams, 0);
+    const supG = out.filter((m) => m.role === 'destek').reduce((a, m) => a + m.grams, 0);
+    if (colorG > weight + 1e-9) fail(`Ek renklerin toplamı (${Math.round(colorG * 10) / 10} g) ürün ağırlığından (${weight} g) fazla olamaz. Ürün ağırlığı tüm renklerin toplamıdır.`);
+    if (supG > support + 1e-9) fail(`Destek malzemelerinin toplamı (${Math.round(supG * 10) / 10} g) destek ağırlığından (${support} g) fazla olamaz.`);
+    return out;
+  }
+  // Adet başı malzeme dağılımı: ana filament = ağırlık − ek renkler + destek − ek destekler + purge/fire
+  function materialSplit(p, mainId, variant = null) {
+    let extra = extraMaterialsOf(p);
+    // Renk kombinasyonlu varyasyon: ek malzemelerin filamenti sırasıyla değişir (boş = ürünün kendi filamenti)
+    const vm = variant ? parseJson(variant.materials, null) : null;
+    if (Array.isArray(vm)) extra = extra.map((m, i) => (vm[i] ? { ...m, filament_id: Number(vm[i]) } : m));
+    if (!extra.length) return null;
+    const colorG = extra.filter((m) => m.role !== 'destek').reduce((a, m) => a + Number(m.grams), 0);
+    const supG = extra.filter((m) => m.role === 'destek').reduce((a, m) => a + Number(m.grams), 0);
+    const mainG = Math.max(0, Number(p.weight_g || 0) - colorG) + Math.max(0, Number(p.support_g || 0) - supG) + Number(p.waste_g || 0);
+    const r1 = (x) => Math.round(x * 10) / 10;
+    return [{ filament_id: mainId || null, grams: r1(mainG), role: 'ana' }, ...extra.map((m) => ({ filament_id: Number(m.filament_id), grams: r1(Number(m.grams)), role: m.role === 'destek' ? 'destek' : 'renk' }))];
+  }
+  const filamentShort = (f) => (f ? [f.brand, f.material, f.feature, f.color].filter(Boolean).join(' ') || f.name : '—');
   function productCost(p, s, variant) {
     const filId = (variant && variant.filament_id) || p.filament_id;
     const fil = filId ? db.get('SELECT price_kg_kurus, name FROM filaments WHERE id=?', [filId]) : null;
-    const breakdown = computeUnitCost({ ...p, filament_price_kg_kurus: fil ? fil.price_kg_kurus : 0 }, s);
+    const split = materialSplit(p, filId, variant);
+    let price = fil ? fil.price_kg_kurus : 0;
+    let materials = null;
+    if (split) {
+      // Karışık kilogram fiyatı: her malzeme kendi fiyatıyla (toplam filament tutarı birebir korunur)
+      materials = split.map((m) => {
+        const f = m.filament_id ? db.get('SELECT * FROM filaments WHERE id=?', [m.filament_id]) : null;
+        return { ...m, name: f ? filamentShort(f) : 'Ana filament seçilmedi', color_hex: f ? f.color_hex : null, price_kg_kurus: f ? f.price_kg_kurus : 0,
+          cost_kurus: Math.round((m.grams / 1000) * (f ? f.price_kg_kurus : 0)) };
+      });
+      const grams = materials.reduce((a, m) => a + m.grams, 0);
+      price = grams > 0 ? materials.reduce((a, m) => a + m.grams * m.price_kg_kurus, 0) / grams : 0;
+    }
+    const breakdown = computeUnitCost({ ...p, filament_price_kg_kurus: price }, s);
+    if (materials) breakdown.materials = materials;
     const unitCost = p.cost_mode === 'manual' ? p.manual_cost_kurus : breakdown.total;
-    return { breakdown, unitCost, filament_id: filId || null, filament_name: fil ? fil.name : null, filament_price_kg_kurus: fil ? fil.price_kg_kurus : 0 };
+    const extraCount = split ? split.length - 1 : 0;
+    return { breakdown, unitCost, filament_id: filId || null, filament_name: fil ? fil.name + (extraCount ? ` + ${extraCount} malzeme` : '') : null,
+      filament_price_kg_kurus: Math.round(price), materials: split };
   }
   function enrichProduct(p, s) {
     const c = productCost(p, s);
@@ -192,11 +291,13 @@ function createServices(db) {
     if (category_id) { where.push('p.category_id = ?'); params.push(category_id); }
     if (str(search)) { where.push('(p.name LIKE ? OR p.code LIKE ? OR p.sku LIKE ?)'); const q = `%${str(search)}%`; params.push(q, q, q); }
     const rows = db.all(`SELECT p.*, c.name AS category_name,
-        (SELECT COALESCE(SUM(oi.qty),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.product_id=p.id AND o.status NOT IN ('iptal','iade')) AS sold_qty
+        (SELECT COALESCE(SUM(oi.qty),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.product_id=p.id AND o.status NOT IN ('iptal','iade')) AS sold_qty,
+        (SELECT COALESCE(SUM(m.qty),0) FROM product_stock_moves m WHERE m.product_id=p.id) AS stock_qty
       FROM products p LEFT JOIN categories c ON c.id=p.category_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.active DESC, p.name`, params);
     const variants = db.all('SELECT * FROM product_variants WHERE active = 1 ORDER BY id');
-    return rows.map((p) => ({ ...enrichProduct(p, s), variants: variants.filter((v) => v.product_id === p.id) }));
+    // Liste hafif kalsın: parça/renklendirme verisi yalnızca ürün açılınca (products.get) gelir
+    return rows.map((p) => ({ ...enrichProduct({ ...p, stl_parts: null }, s), variants: variants.filter((v) => v.product_id === p.id) }));
   }
   function productGet(id) {
     const s = settingsRaw();
@@ -204,7 +305,11 @@ function createServices(db) {
     return {
       ...enrichProduct(p, s),
       stl_parts: stlPartsOf(p),
-      variants: db.all('SELECT * FROM product_variants WHERE product_id=? AND active=1 ORDER BY id', [id]),
+      materials: extraMaterialsOf(p),
+      variants: db.all('SELECT * FROM product_variants WHERE product_id=? AND active=1 ORDER BY id', [id]).map((v) => ({ ...v, materials: parseJson(v.materials, null) })),
+      stock: productStock(id),
+      stock_moves: db.all(`SELECT m.*, v.name AS variant_name, o.order_no FROM product_stock_moves m LEFT JOIN product_variants v ON v.id=m.variant_id
+        LEFT JOIN orders o ON o.id=m.order_id WHERE m.product_id=? ORDER BY m.id DESC LIMIT 100`, [id]),
       cost_history: db.all('SELECT * FROM product_cost_history WHERE product_id=? ORDER BY id DESC LIMIT 50', [id]),
       sales: db.all(`SELECT o.id AS order_id, o.order_no, o.order_date, o.status, oi.qty, oi.variant_name, oi.line_total_kurus, oi.unit_cost_kurus
         FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.product_id=? ORDER BY o.id DESC LIMIT 100`, [id]),
@@ -213,7 +318,7 @@ function createServices(db) {
   // STL dosyası veri klasöründe içerik özetiyle adlandırılır (ör. 3f…a1.stl).
   function stlFileName(v) {
     const n = optStr(v);
-    if (n && !/^[a-f0-9]{64}\.(stl|3mf)$/.test(n)) fail('Geçersiz STL dosya adı.');
+    if (n && !/^[a-f0-9]{64}\.(stl|3mf|step|stp)$/.test(n)) fail('Geçersiz STL dosya adı.');
     return n;
   }
   function stlAnalysisJson(v) {
@@ -244,8 +349,22 @@ function createServices(db) {
       const qty = Math.round(Number(x.qty ?? 1));
       if (!Number.isFinite(qty) || qty < 1 || qty > 999) fail('STL parça adedi 1 ile 999 arasında olmalıdır.');
       const analysis = JSON.parse(stlAnalysisJson(x.analysis) || 'null') || fail('STL parçasının analizi eksik.');
-      return { file, name: optStr(x.name) || 'model.stl', qty, no_support: !!x.no_support, analysis };
+      return { file, name: optStr(x.name) || 'model.stl', qty, no_support: !!x.no_support, analysis, ...(x.color ? { color: partColorClean(x.color) } : {}) };
     });
+  }
+  // Parça renklendirmesi (renk yuvaları, gövde renkleri, yüzey boyaması RLE, yuva başına gram)
+  function partColorClean(c) {
+    if (!c || typeof c !== 'object') return null;
+    const slots = Array.isArray(c.slots) ? c.slots.slice(0, 32).map((s) => ({
+      filament_id: s && s.filament_id ? (db.get('SELECT id FROM filaments WHERE id=?', [Number(s.filament_id)]) || fail('Renklendirmedeki filament bulunamadı.')).id : null,
+      ext: Math.max(0, Math.min(255, Math.round(Number(s && s.ext) || 0))), hint: /^#[0-9A-Fa-f]{6}$/.test(String(s && s.hint)) ? s.hint : null,
+    })) : [];
+    if (!slots.length) return null;
+    const user = c.user === null || c.user === undefined ? null : String(c.user);
+    if (user && (user.length > 4 * 1024 * 1024 || !/^[0-9:,]+$/.test(user))) fail('Renklendirme verisi geçersiz veya çok büyük.');
+    const bodies = Array.isArray(c.bodies) ? c.bodies.slice(0, 256).map((b) => Math.max(0, Math.min(slots.length - 1, Math.round(Number(b) || 0)))) : [];
+    const grams = slots.map((_, i) => Math.max(0, Math.round((Number(c.grams && c.grams[i]) || 0) * 10) / 10));
+    return { v: 1, tris: Math.round(Number(c.tris) || 0), slots, bodies, user, cleared3mf: !!c.cleared3mf, grams };
   }
   // STL analizi için dilimleme parametreleri (ayarlar + filament yoğunluğu)
   function stlParams({ filament_id, rotate } = {}) {
@@ -261,13 +380,44 @@ function createServices(db) {
       rotate: rotate || 'none',
     };
   }
+  // Otomatik stok kodu: mevcut kodlar çoğunlukla sayıysa sıradaki sayı (00007); değilse kategori adının
+  // ilk 3 harfi (kategori yoksa ayarlardaki ön ek) + sıra no, ör. ANA-0007.
+  // Sıra, o ön ekle verilmiş en büyük numaradan devam eder; elle girilmiş kodlarla çakışmaz.
+  const SKU_MAP = { Ç: 'C', Ğ: 'G', İ: 'I', I: 'I', Ö: 'O', Ş: 'S', Ü: 'U', Â: 'A', Î: 'I', Û: 'U' };
+  function skuPrefix(categoryId) {
+    const s = settingsRaw();
+    const cat = categoryId ? db.value('SELECT name FROM categories WHERE id=?', [categoryId]) : null;
+    const from = (cat || s.sku_prefix || 'STK').toLocaleUpperCase('tr').replace(/[ÇĞİIÖŞÜÂÎÛ]/g, (c) => SKU_MAP[c] || c).replace(/[^A-Z0-9]/g, '');
+    return (from.slice(0, 3) || 'STK').padEnd(3, 'X');
+  }
+  function skuSuggest({ category_id = null, except_id = null } = {}) {
+    // İşletme stok kodlarını sayıyla veriyorsa (ör. 00001, 00002) aynı düzen sürdürülür: en büyük + 1, aynı hane sayısı
+    const skus = db.all("SELECT sku FROM products WHERE sku IS NOT NULL AND sku <> '' AND id IS NOT ?", [except_id || null]).map((r) => r.sku.trim());
+    const numeric = skus.filter((x) => /^\d{1,12}$/.test(x));
+    if (numeric.length && numeric.length * 2 >= skus.length) {
+      const width = Math.max(...numeric.map((x) => x.length));
+      const next = Math.max(...numeric.map(Number)) + 1;
+      return String(next).padStart(width, '0');
+    }
+    const pre = skuPrefix(category_id);
+    let max = 0;
+    for (const r of db.all('SELECT sku FROM products WHERE sku LIKE ? AND id IS NOT ?', [pre + '-%', except_id || null])) {
+      const m = /^[A-Z0-9]+-(\d+)$/.exec(r.sku || '');
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+    return `${pre}-${String(max + 1).padStart(4, '0')}`;
+  }
   function productSave(p) {
     return db.tx(() => {
       const s = settingsRaw();
       const name = str(p.name) || fail('Ürün adı zorunludur.');
       const costMode = p.cost_mode === 'manual' ? 'manual' : 'auto';
+      let sku = optStr(p.sku);
+      const oldSku = p.id ? db.value('SELECT sku FROM products WHERE id=?', [p.id]) : null;
+      if (sku && sku !== oldSku && db.get('SELECT id FROM products WHERE sku=? AND id IS NOT ?', [sku, p.id || null])) fail(`"${sku}" stok kodu başka bir üründe kullanılıyor.`);
+      if (!sku) sku = skuSuggest({ category_id: p.category_id || null, except_id: p.id || null });
       const fields = {
-        sku: optStr(p.sku), name, category_id: p.category_id || null, description: optStr(p.description), image: optStr(p.image),
+        sku, name, category_id: p.category_id || null, description: optStr(p.description), image: optStr(p.image),
         price_kurus: kurus(p.price_kurus, 'Satış fiyatı'), active: p.active === 0 ? 0 : 1, personalized: p.personalized ? 1 : 0,
         cost_mode: costMode, manual_cost_kurus: kurus(p.manual_cost_kurus, 'Manuel maliyet'), filament_id: p.filament_id || null,
         weight_g: num(p.weight_g, 'Ağırlık'), support_g: num(p.support_g, 'Destek ağırlığı'), waste_g: num(p.waste_g, 'Purge/fire'),
@@ -279,6 +429,8 @@ function createServices(db) {
         printer_id: p.printer_id ? (db.get('SELECT id FROM printers WHERE id=?', [Number(p.printer_id)]) || fail('Seçilen yazıcı bulunamadı.')).id : null,
         stl_file: stlFileName(p.stl_file), stl_name: optStr(p.stl_name), stl_analysis: stlAnalysisJson(p.stl_analysis), stl_parts: null,
       };
+      const mats = materialsClean(p.materials, fields.weight_g, fields.support_g);
+      fields.materials = mats.length ? JSON.stringify(mats) : null;
       // Parça listesi gönderildiyse o esastır; eski tek-STL alanları ilk parçayla doldurulur (eski sürümler de açabilsin).
       if (p.stl_parts !== undefined) {
         const parts = stlPartsClean(p.stl_parts);
@@ -304,11 +456,15 @@ function createServices(db) {
         const vname = str(v.name);
         if (!vname) continue;
         const price = v.price_kurus === null || v.price_kurus === undefined || v.price_kurus === '' ? null : kurus(v.price_kurus, 'Varyasyon fiyatı');
+        const vm = Array.isArray(v.materials) && v.materials.some(Boolean) ? JSON.stringify(v.materials.slice(0, MAX_MATERIALS).map((x) => {
+          if (!x) return null;
+          return (db.get('SELECT id FROM filaments WHERE id=?', [Number(x)]) || fail(` varyasyonu: filament bulunamadı.`)).id;
+        })) : null;
         if (v.id) {
-          db.run('UPDATE product_variants SET name=?, price_kurus=?, filament_id=? WHERE id=? AND product_id=?', [vname, price, v.filament_id || null, v.id, id]);
+          db.run('UPDATE product_variants SET name=?, price_kurus=?, filament_id=?, materials=? WHERE id=? AND product_id=?', [vname, price, v.filament_id || null, vm, v.id, id]);
           keep.push(v.id);
         } else {
-          keep.push(db.run('INSERT INTO product_variants(product_id, name, price_kurus, filament_id, created_at) VALUES (?,?,?,?,?)', [id, vname, price, v.filament_id || null, nowTs()]).lastId);
+          keep.push(db.run('INSERT INTO product_variants(product_id, name, price_kurus, filament_id, materials, created_at) VALUES (?,?,?,?,?,?)', [id, vname, price, v.filament_id || null, vm, nowTs()]).lastId);
         }
       }
       db.run(`UPDATE product_variants SET active=0 WHERE product_id=? ${keep.length ? `AND id NOT IN (${keep.map(() => '?').join(',')})` : ''}`, [id, ...keep]);
@@ -323,9 +479,53 @@ function createServices(db) {
       return productGet(id);
     });
   }
+  // ------------------------------------------------------------ hazır ürün (raf) stoğu
+  // Stok yalnızca hareketlerden hesaplanır: stok için baskı (+), siparişi stoktan karşılama (−), iptal (+), elle düzeltme
+  function productStock(productId) {
+    return db.all(`SELECT m.variant_id, v.name AS variant_name, SUM(m.qty) AS qty FROM product_stock_moves m LEFT JOIN product_variants v ON v.id=m.variant_id
+      WHERE m.product_id=? GROUP BY m.variant_id HAVING SUM(m.qty) <> 0 ORDER BY v.name`, [productId]);
+  }
+  const stockQty = (productId, variantId) => db.value('SELECT COALESCE(SUM(qty),0) FROM product_stock_moves WHERE product_id=? AND variant_id IS ?', [productId, variantId || null]);
+  function stockMoveInTx(productId, variantId, kind, qty, refs = {}, note = null) {
+    if (!Number.isInteger(qty) || qty === 0) fail('Adet geçersiz.');
+    const now = stockQty(productId, variantId);
+    if (now + qty < 0) fail(`Rafta yeterli ürün yok. Mevcut: ${now} adet.`);
+    db.run('INSERT INTO product_stock_moves(product_id, variant_id, kind, qty, order_id, order_item_id, job_id, note, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      [productId, variantId || null, kind, qty, refs.order_id || null, refs.order_item_id || null, refs.job_id || null, optStr(note), nowTs()]);
+    return now + qty;
+  }
+  function productStockMove({ product_id, variant_id = null, qty, note }) {
+    return db.tx(() => {
+      const p = db.get('SELECT id, name FROM products WHERE id=?', [product_id]) || fail('Ürün bulunamadı.');
+      if (variant_id) db.get('SELECT id FROM product_variants WHERE id=? AND product_id=?', [variant_id, p.id]) || fail('Varyasyon bulunamadı.');
+      const q = Math.round(Number(qty));
+      if (!str(note)) fail('Raf stoğu düzeltmesinde açıklama zorunludur.');
+      stockMoveInTx(p.id, variant_id, 'duzeltme', q, {}, note);
+      audit('raf_stok_duzelt', 'products', p.id, { variant_id, qty: q });
+      return productGet(p.id);
+    });
+  }
+  // Sipariş satırını raftaki üründen karşıla: üretilmiş sayılır, filament düşmez, raf stoğu azalır
+  function itemFromStock({ item_id, qty }) {
+    return db.tx(() => {
+      const it = db.get('SELECT * FROM order_items WHERE id=?', [item_id]) || fail('Sipariş satırı bulunamadı.');
+      if (!it.product_id) fail('Özel ürün satırı raftan karşılanamaz.');
+      const o = db.get('SELECT * FROM orders WHERE id=?', [it.order_id]);
+      if (['iptal', 'iade', 'kargoda', 'teslim'].includes(o.status)) fail('Bu siparişte raftan karşılama yapılamaz.');
+      const q = Number(qty);
+      const left = it.qty - it.produced_qty - lineQty(it.id);
+      if (!Number.isInteger(q) || q <= 0) fail('Adet geçersiz.');
+      if (q > left) fail(`Bu satırda en fazla ${left} adet raftan karşılanabilir (kalanı üretildi veya üretim hattında).`);
+      stockMoveInTx(it.product_id, it.variant_id, 'satis', -q, { order_id: o.id, order_item_id: it.id }, `${o.order_no} — raftan karşılandı`);
+      db.run('UPDATE order_items SET produced_qty = produced_qty + ?, from_stock_qty = from_stock_qty + ? WHERE id=?', [q, q, it.id]);
+      audit('raftan_karsila', 'order_items', it.id, { qty: q });
+      syncProducedStatus(o.id);
+      return orderGet(o.id);
+    });
+  }
   function productDuplicate(id) {
     const p = productGet(id);
-    return productSave({ ...p, id: null, name: p.name + ' (kopya)', variants: p.variants.map((v) => ({ ...v, id: null })) });
+    return productSave({ ...p, id: null, sku: null, name: p.name + ' (kopya)', variants: p.variants.map((v) => ({ ...v, id: null })) });
   }
   function productSetActive({ id, active }) {
     return db.tx(() => {
@@ -336,8 +536,9 @@ function createServices(db) {
   // Ürün kaydedilmeden önce formdaki değerlerle canlı maliyet önizlemesi
   function costPreview(p) {
     const s = settingsRaw();
-    const fil = p.filament_id ? db.get('SELECT price_kg_kurus FROM filaments WHERE id=?', [p.filament_id]) : null;
-    const breakdown = computeUnitCost({ ...p, filament_price_kg_kurus: fil ? fil.price_kg_kurus : 0 }, s);
+    // Önizlemede yarım girilmiş satırlar (filament veya gram eksik) yok sayılır
+    const draft = { ...p, materials: (Array.isArray(p.materials) ? p.materials : []).filter((m) => m && Number(m.filament_id) && Number(m.grams) > 0) };
+    const breakdown = productCost(draft, s).breakdown;
     const unitCost = p.cost_mode === 'manual' ? Number(p.manual_cost_kurus) || 0 : breakdown.total;
     return { breakdown, unit_cost_kurus: unitCost, analysis: priceAnalysis(unitCost, Number(p.price_kurus) || 0, s.commission_rate, s.target_margin) };
   }
@@ -485,7 +686,8 @@ function createServices(db) {
   function orderGet(id) {
     const o = db.get('SELECT o.*, c.instagram, c.first_name, c.last_name, c.email FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.id=?', [id]) || fail('Sipariş bulunamadı.');
     const items = db.all(`SELECT oi.*, p.code AS product_code, p.image AS product_image,
-        (SELECT COALESCE(SUM(j.qty),0) FROM print_jobs j WHERE j.order_item_id=oi.id AND j.status IN ('sirada','basiyor')) AS line_qty
+        (SELECT COALESCE(SUM(j.qty),0) FROM print_jobs j WHERE j.order_item_id=oi.id AND j.status IN ('sirada','basiyor')) AS line_qty,
+        (SELECT COALESCE(SUM(m.qty),0) FROM product_stock_moves m WHERE m.product_id=oi.product_id AND m.variant_id IS oi.variant_id) AS rack_qty
       FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.id`, [id])
       .map((i) => ({ ...i, cost_snapshot: parseJson(i.cost_snapshot, null) }));
     const payments = db.all('SELECT p.*, a.name AS account_name FROM payments p JOIN accounts a ON a.id=p.account_id WHERE p.order_id=? ORDER BY p.paid_at, p.id', [id]);
@@ -555,7 +757,7 @@ function createServices(db) {
         row = {
           product_id: p.id, variant_id: v ? v.id : null, name: p.name, variant_name: v ? v.name : null, qty,
           unit_price_kurus: unitPrice, unit_cost_kurus: c.unitCost,
-          weight_g: Number(p.weight_g) + Number(p.support_g) + Number(p.waste_g), print_minutes: p.print_minutes, filament_id: c.filament_id,
+          weight_g: Number(p.weight_g) + Number(p.support_g) + Number(p.waste_g), print_minutes: p.print_minutes, filament_id: c.filament_id, materials: c.materials ? JSON.stringify(c.materials) : null,
           // Anlık görüntü: sonradan fiyat/maliyet değişse bile bu sipariş etkilenmez.
           cost_snapshot: JSON.stringify({
             mode: p.cost_mode, list_price_kurus: listPrice, filament_name: c.filament_name, filament_price_kg_kurus: c.filament_price_kg_kurus,
@@ -568,7 +770,7 @@ function createServices(db) {
         row = {
           product_id: null, variant_id: null, name, variant_name: optStr(it.variant_name), qty,
           unit_price_kurus: kurus(it.unit_price_kurus, `${name} fiyatı`), unit_cost_kurus: kurus(it.unit_cost_kurus, `${name} maliyeti`),
-          weight_g: num(it.weight_g, 'Ağırlık'), print_minutes: Math.round(num(it.print_minutes, 'Süre')), filament_id: it.filament_id || null,
+          weight_g: num(it.weight_g, 'Ağırlık'), print_minutes: Math.round(num(it.print_minutes, 'Süre')), filament_id: it.filament_id || null, materials: null,
           cost_snapshot: JSON.stringify({ mode: 'ozel' }),
         };
       }
@@ -584,7 +786,37 @@ function createServices(db) {
     const items = buildItems(args.items, s);
     // Düzenlenen siparişte kendi oranı kullanılır
     const rate = args.commission_rate !== undefined && args.commission_rate !== null ? args.commission_rate : s.commission_rate;
-    return totalsFrom(items, args, rate);
+    return { ...totalsFrom(items, args, rate), shortages: shortagesFor(items, args.edit_order_id) };
+  }
+  // Sepetteki ürünlerin filament ihtiyacı (çok renkliyse her filamente kendi gramıyla)
+  function materialNeeds(items) {
+    const need = {};
+    for (const i of items) {
+      const left = i.qty - (i.produced_qty || 0);
+      if (left <= 0) continue;
+      const mats = i.materials ? parseJson(i.materials, null) : null;
+      if (Array.isArray(mats) && mats.length) {
+        for (const m of mats) if (m && m.filament_id) need[m.filament_id] = (need[m.filament_id] || 0) + left * Number(m.grams || 0);
+      } else if (i.filament_id && Number(i.weight_g) > 0) need[i.filament_id] = (need[i.filament_id] || 0) + left * Number(i.weight_g);
+    }
+    return need;
+  }
+  // Stok uyarısı: ihtiyaç > (stok − diğer açık siparişlerin rezervi). Düzenlenen siparişin kendi rezervi geri eklenir.
+  function shortagesFor(items, editOrderId) {
+    if (settingsRaw().stock_tracking !== '1') return [];
+    const need = materialNeeds(items);
+    if (!Object.keys(need).length) return [];
+    const own = editOrderId ? materialNeeds(db.all('SELECT * FROM order_items WHERE order_id=?', [editOrderId])) : {};
+    const r1 = (x) => Math.round(x * 10) / 10;
+    const fl = filamentsList({ includeInactive: true });
+    const out = [];
+    for (const [id, g] of Object.entries(need)) {
+      const f = fl.find((x) => x.id === Number(id));
+      if (!f) continue;
+      const avail = f.available_g + (own[id] || 0);
+      if (g > avail + 0.05) out.push({ filament_id: f.id, name: f.name, color: f.color, color_hex: f.color_hex, need_g: r1(g), available_g: r1(Math.max(0, avail)), missing_g: r1(g - Math.max(0, avail)) });
+    }
+    return out;
   }
   const commissionRate = (r) => { const x = Number(r); return Number.isFinite(x) && x > 0 && x < 100 ? x : 0; };
   function totalsFrom(items, args, rate = 0) {
@@ -668,9 +900,9 @@ function createServices(db) {
   function insertItems(id, items, ts) {
       for (const i of items) {
         db.run(`INSERT INTO order_items(order_id, product_id, variant_id, name, variant_name, qty, unit_price_kurus, discount_kurus, line_total_kurus,
-            unit_cost_kurus, weight_g, print_minutes, filament_id, cost_snapshot, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            unit_cost_kurus, weight_g, print_minutes, filament_id, cost_snapshot, note, created_at${i.materials ? ', materials' : ''}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${i.materials ? ',?' : ''})`,
         [id, i.product_id, i.variant_id, i.name, i.variant_name, i.qty, i.unit_price_kurus, i.discount_kurus, i.line_total_kurus,
-          i.unit_cost_kurus, i.weight_g, i.print_minutes, i.filament_id, i.cost_snapshot, i.note, ts]);
+          i.unit_cost_kurus, i.weight_g, i.print_minutes, i.filament_id, i.cost_snapshot, i.note, ts, ...(i.materials ? [i.materials] : [])]);
       }
   }
 
@@ -687,7 +919,7 @@ function createServices(db) {
         const prev = src && src.id ? old.find((x) => x.id === Number(src.id)) : null;
         // Aynı ürün/seçenek ise eski maliyet anlık görüntüsünü koru (adet/fiyat değişse bile birim maliyet aynı kalır)
         if (prev && row.product_id && prev.product_id === row.product_id && (prev.variant_id || null) === (row.variant_id || null)) {
-          return { ...row, unit_cost_kurus: prev.unit_cost_kurus, weight_g: prev.weight_g, print_minutes: prev.print_minutes, filament_id: prev.filament_id, cost_snapshot: prev.cost_snapshot };
+          return { ...row, unit_cost_kurus: prev.unit_cost_kurus, weight_g: prev.weight_g, print_minutes: prev.print_minutes, filament_id: prev.filament_id, materials: prev.materials, cost_snapshot: prev.cost_snapshot };
         }
         return row;
       });
@@ -771,7 +1003,13 @@ function createServices(db) {
       const extra = {};
       if (status === 'kargoda' && !o.shipped_at) extra.shipped_at = ts;
       if (status === 'teslim') extra.delivered_at = ts;
-      if (status === 'iptal') extra.cancelled_at = ts;
+      if (status === 'iptal') {
+        extra.cancelled_at = ts;
+        // Raftan karşılanmış ürünler gönderilmediği için rafa geri döner
+        for (const it of db.all('SELECT * FROM order_items WHERE order_id=? AND from_stock_qty > 0 AND product_id IS NOT NULL', [id])) {
+          stockMoveInTx(it.product_id, it.variant_id, 'iade', it.from_stock_qty, { order_id: id, order_item_id: it.id }, `${o.order_no} iptal edildi — rafa geri döndü`);
+        }
+      }
       const sets = ['status=?', 'updated_at=?', ...Object.keys(extra).map((k) => k + '=?')];
       db.run(`UPDATE orders SET ${sets.join(', ')} WHERE id=?`, [status, ts, ...Object.values(extra), id]);
       db.run('INSERT INTO order_status_history(order_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)', [id, o.status, status, optStr(note), ts]);
@@ -809,7 +1047,7 @@ function createServices(db) {
   }
   const lineQty = (itemId) => db.value(`SELECT COALESCE(SUM(qty),0) FROM print_jobs WHERE order_item_id=? AND status IN ('sirada','basiyor')`, [itemId]);
   // Üretilen adedi artırır ve gerçek tüketimi stoktan bir kez düşer (elle "Üretildi" ve hattaki "Bitir" ortak kullanır).
-  function produceInTx(it, q, grams, { deduct = true, filamentId = null, jobId = null, label = '' } = {}) {
+  function produceInTx(it, q, grams, { deduct = true, filamentId = null, jobId = null, label = '', materials } = {}) {
     const o = db.get('SELECT * FROM orders WHERE id=?', [it.order_id]);
     if (['iptal', 'iade'].includes(o.status)) fail('İptal/iade edilmiş siparişte üretim kaydedilemez.');
     if (!Number.isInteger(q) || q <= 0) fail('Üretilen adet geçersiz.');
@@ -817,10 +1055,27 @@ function createServices(db) {
     db.run('UPDATE order_items SET produced_qty = produced_qty + ? WHERE id=?', [q, it.id]);
     const g = grams === undefined || grams === null || grams === '' ? Math.round(it.weight_g * q * 10) / 10 : num(grams, 'Gram');
     const fil = filamentId || it.filament_id;
-    if (deduct && settingsRaw().stock_tracking === '1' && fil && g > 0) {
-      moveFilament(fil, 'tuketim', -g, o.id, it.id, `${o.order_no} — ${it.name} x${q}${label}`, jobId);
+    if (deduct && settingsRaw().stock_tracking === '1' && g > 0) {
+      // Çok renkli üründe gerçek gram, ürünün renk/destek dağılımına göre her filamentten düşer
+      consumeMaterials(materials === undefined ? it.materials : materials, fil, g, 'tuketim', o.id, it.id, `${o.order_no} — ${it.name} x${q}${label}`, jobId);
     }
+    syncProducedStatus(o.id);
     return g;
+  }
+  // Üretim hattından gelen otomatik durum değişikliği (yalnızca ileri; elle seçilmiş durumlara dokunmaz)
+  function autoStatus(orderId, to, note) {
+    const o = db.get('SELECT id, status FROM orders WHERE id=?', [orderId]);
+    if (!o || !(AUTO_STATUS_FROM[to] || []).includes(o.status)) return false;
+    const ts = nowTs();
+    db.run('UPDATE orders SET status=?, updated_at=? WHERE id=?', [to, ts, o.id]);
+    db.run('INSERT INTO order_status_history(order_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)', [o.id, o.status, to, note, ts]);
+    audit('siparis_durum_otomatik', 'orders', o.id, { from: o.status, to });
+    return true;
+  }
+  // Siparişin bütün ürünleri üretildiyse "Üretim tamamlandı"ya geçer
+  function syncProducedStatus(orderId) {
+    const left = db.value('SELECT COUNT(*) FROM order_items WHERE order_id=? AND produced_qty < qty', [orderId]);
+    if (left === 0) autoStatus(orderId, 'uretildi', 'Tüm ürünlerin üretimi bitti (otomatik)');
   }
   // Başarısız baskı: harcanan filament fire olarak stoktan düşer ve siparişin gerçek maliyetine yazılır.
   function itemWaste({ item_id, grams, reason }) {
@@ -829,9 +1084,9 @@ function createServices(db) {
       const g = num(grams, 'Fire gramı');
       if (g <= 0) fail('Fire miktarı sıfırdan büyük olmalı.');
       if (!str(reason)) fail('Fire nedeni zorunludur.');
-      if (!it.filament_id) fail('Bu satıra filament tanımlı değil; fireyi Filament sayfasından kaydedin.');
+      if (!splitGrams(it.materials, it.filament_id, g).length) fail('Bu satıra filament tanımlı değil; fireyi Filament sayfasından kaydedin.');
       const o = db.get('SELECT order_no FROM orders WHERE id=?', [it.order_id]);
-      moveFilament(it.filament_id, 'fire', -g, it.order_id, it.id, `${o.order_no} — ${it.name}: ${str(reason)}`);
+      consumeMaterials(it.materials, it.filament_id, g, 'fire', it.order_id, it.id, `${o.order_no} — ${it.name}: ${str(reason)}`);
       return orderGet(it.order_id);
     });
   }
@@ -1123,7 +1378,7 @@ function createServices(db) {
     return null;
   }
 
-  const production = require('./production').createProduction(db, { fail, str, optStr, num, nowTs, audit, settingsRaw, moveFilament, produceInTx });
+  const production = require('./production').createProduction(db, { fail, str, optStr, num, nowTs, audit, settingsRaw, moveFilament, produceInTx, consumeMaterials, splitGrams, materialSplit, autoStatus, parseJson, stockMoveInTx });
   const deletion = require('./deletion').createDeletion(db, { fail, audit });
   return {
     // salt okunur
@@ -1137,6 +1392,8 @@ function createServices(db) {
     'products.list': productsList,
     'products.get': productGet,
     'products.costPreview': costPreview,
+    'products.skuSuggest': skuSuggest,
+    'products.stock': productStock,
     'stl.params': stlParams,
     'customers.list': customersList,
     'customers.get': customerGet,
@@ -1170,6 +1427,8 @@ function createServices(db) {
     'orders.archive': orderArchive,
     'orders.produce': itemProduce,
     'orders.waste': itemWaste,
+    'orders.fromStock': itemFromStock,
+    'products.stockMove': productStockMove,
     'payments.add': paymentAdd,
     'payments.reverse': paymentReverse,
     'accounts.save': accountSave,

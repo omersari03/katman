@@ -64,6 +64,8 @@ Yazıcılarım'da her yazıcıya **Ortalama güç (W)** girin (baskı sırasınd
 
 **3MF dosyaları:** STL'nin yanında `.3mf` dosyası da eklenebilir (Bambu Studio, Orca, PrusaSlicer, Cura, Fusion 360 çıktıları). 3MF'teki bütün nesneler plakadaki yerleşimleriyle tek parça olarak okunur; aynı nesne plakada birden çok kez varsa her biri sayılır. Dosya olduğu gibi saklanır ve **3MF indir** ile geri alınabilir. Dilimleyici ayarları (dolgu, hız vb.) 3MF'ten okunmaz; hesap Ayarlar → Maliyet → STL analizi değerleriyle yapılır.
 
+**STEP dosyaları:** `.step` / `.stp` (SolidWorks, Fusion 360, Inventor, CATIA, FreeCAD vb. CAD çıktıları) da eklenebilir. STEP katı modeli OpenCascade (occt-import-js) ile üçgenlere çevrilir; birim (mm, cm, inç) otomatik milimetreye dönüştürülür. Okuma arka planda yapılır, program donmaz; çok büyük montajlarda ilk okuma bir dakikayı bulabilir, sonraki açılışlar kayıtlı ağ sayesinde hızlıdır. Dosya olduğu gibi saklanır ve **STEP indir** ile geri alınabilir. İçinde katı model bulunmayan (yalnızca dış dosyalara başvuran) montaj STEP'leri okunamaz; parçaları ayrı ayrı ekleyin.
+
 **Montaj ürünleri (birden çok parça):** Parçaları ayrı ürün olarak açmanıza gerek yok. STL seçerken birden çok dosyayı birlikte seçin (veya hepsini birlikte sürükleyin) ya da sonradan **Parça ekle (STL)** ile tek tek ekleyin. Her parçanın **Adet** kutusu vardır (ör. 4 ayak). Ürünün ağırlığı, desteği ve baskı süresi bütün parçaların adetle çarpılmış toplamıdır; ölçüler en büyük parçadan alınır (yazıcıya sığma kontrolü için). Parça ekleyince, çıkarınca veya adedini değiştirince STL'den gelen alanlar kendiliğinden güncellenir; elle değiştirdiğiniz alanlara (Manuel) dokunulmaz. Filamenti değiştirdiyseniz **Tümünü yeniden hesapla** ile bütün parçaları yeni malzemeye göre hesaplatın. Her parçanın yönü **Yeniden hesapla**, dosyası **STL indir** ile ayrı ayrı yönetilir.
 
 Açılan pencerede modeli fareyle döndürebilir, **baskı yönünü** değiştirebilirsiniz (destek ihtiyacı yöne göre değişir). Hangi değerlerin ürüne aktarılacağını işaretleyip **Ürüne aktar** deyin. Aktarılan alanların yanında **STL**, sonradan elle değiştirdiklerinizin yanında **Manuel** yazar. STL yüklemeden her şeyi elle girmeye devam edebilirsiniz.
@@ -75,6 +77,32 @@ Bu değerler **tahmindir**; dilimleyici (Cura, Bambu Studio, PrusaSlicer, Orca) 
 
 STL dosyaları veri klasöründeki `modeller` klasöründe saklanır ve yedeklere eklenir.
 
+### Çok renkli / çok malzemeli ürünler
+Tek baskıda birden çok renk çıkan ürünler (ör. kahve, beyaz ve sarıdan oluşan bir takım) tek ürün olarak girilir. Ürün formunda **Üretim bilgileri → Ek renkler ve destek malzemesi** bölümünden **Renk / malzeme ekle** ile her ek renk için filamenti ve gramını girin. Farklı malzemeden destek (ör. PVA) için satırın türünü **Destek malzemesi** yapın.
+
+- **Ürün ağırlığı** bütün renklerin toplamıdır; yukarıda seçilen **ana filament** kalan gramı alır (ağırlık − ek renkler + destek − destek malzemesi + purge). Formdaki özet satırı bu dağılımı gösterir.
+- Maliyet her filamentin kendi kilogram fiyatıyla hesaplanır ve maliyet kutusunda renk renk listelenir.
+- Sipariş verildiğinde dağılım siparişe kaydedilir; rezerv stok, "Üretildi", üretim hattında "Bitir" ve fire kayıtları her filamentten kendi payı kadar düşer.
+- Üretim hattı kartında tek filament yerine renkler ve destek malzemesi yazar.
+
+### Otomatik sipariş durumu ve stok kodu
+- Üretim hattına atanan sipariş **Üretim sırasında**, baskısı başlayan sipariş **Baskıda** durumuna geçer. Bütün ürünlerinin üretimi bitince (hatta "Bitir" veya siparişte "Üretildi") sipariş **Üretim tamamlandı** olur ve Üretim panosunda bu sütuna taşınır. Elle seçilmiş ileri durumlara ve "Beklemede"ye dokunulmaz; her otomatik değişiklik zaman çizelgesinde "(otomatik)" notuyla görünür.
+- Yeni ürünün **Stok kodu (SKU)** otomatik dolar. Mevcut kodlarınız sayıysa (00001, 00002…) sıradaki numara verilir; değilse kategori adının ilk üç harfi + sıra no (ör. ANA-0001). İsterseniz değiştirebilirsiniz; aynı kod iki üründe kullanılamaz.
+
+### Modelde renklendirme (Renk ver)
+Ürün formunda model parçasının yanındaki **Renk ver** ile dilimleyicideki gibi renk verilir: **Parçayı boya** (gövdeye tıkla), **Fırça**, **Akıllı doldur** (aynı yüzeydeki komşu üçgenler), **Silgi**. Her renk stoktaki bir filamente bağlanır ve tahmini gramı gösterilir. Bambu Studio / Orca / PrusaSlicer'da boyanmış veya parçalara filament atanmış 3MF dosyalarında bu bilgiler kendiliğinden gelir. Kaydedince gramlar "Ek renkler" listesine yazılır. Gram tahmini dilimleyici kadar kesin değildir; gerekirse elle düzeltin.
+
+### Raf (hazır ürün) stoğu
+Üretim hattında **Elle iş ekle → Stok için baskı** bitince ürün rafa girer. Siparişte ürün satırındaki **Raftan ver** ile sipariş raftan karşılanır (filament tekrar düşmez). İptal edilen siparişte raftan verilen ürünler rafa döner. Sayım farkı için ürün formu → **Raf stoğu** sekmesi.
+
+### Tabla (birden çok iş tek baskıda)
+Üretim hattında aynı yazıcıdaki sıradaki işlerin kutucuklarını işaretleyip **Seçilenlerden tabla yap**. Tabla birlikte başlar ve biter; "Tablayı bitir"de toplam gram ve süreyi girin, işlere tahmini paylarına göre bölünür.
+
+### Teklif, stok uyarısı, filament alımı, güncelleme
+- **Ürünler → Teklif hazırla**: müşteriye geçerlilik tarihli fiyat teklifi (PDF / yazdır); **Siparişe dönüştür** ile sepete aktarılır.
+- Yeni siparişte sepetteki ürünler için filament yetmeyecekse uyarı çıkar.
+- **Filament ve stok → Stok girişi**nde "Ödenen tutar" girilirse Finans'a "Filament alımı" gideri yazılır.
+- Yeni kurulum dosyasını İndirilenler'e veya Masaüstü'ne koyun: program açılışta bulur, üst çubukta **Güncelleme var** düğmesi çıkar (Ayarlar → Veri ve yedekleme → Program güncelleme).
 ### Rakamlar ne anlatıyor?
 
 - **Ciro**: sipariş tutarları (sipariş tarihine göre). İptal ve iade edilen siparişler dahil değildir.
