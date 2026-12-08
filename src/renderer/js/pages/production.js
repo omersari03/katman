@@ -246,7 +246,7 @@ L.manualJob = async (printers, filaments, done) => {
       { name: 'qty', label: 'Adet', type: 'number', value: 1, col: 'c4' },
       { name: 'grams_per', label: 'Tahmini gram / adet', type: 'number', suffix: 'g', col: 'c4' },
       { name: 'minutes_per', label: 'Tahmini süre / adet', type: 'number', suffix: 'dk', col: 'c4' },
-      { name: 'filament_id', label: 'Filament', type: 'select', options: [['', '— Üründen / yok —'], ...filaments.filter((f) => f.active).map((f) => [f.id, f.name])] },
+      { name: 'filament_id', label: 'Filament', type: 'select', options: [['', '— Üründen / yok —'], ...filaments.filter((f) => f.active).sort(L.filamentSort).map((f) => L.filamentOption(f))] },
       { name: 'note', label: 'Not' },
     ],
     onSubmit: async (v) => {
@@ -342,7 +342,7 @@ L.printerForm = async (p, done) => {
       { name: 'max_chamber_c', label: 'Maks. oda', type: 'number', suffix: '°C', value: v.max_chamber_c ?? '', col: 'c3' },
       { name: 'power_w', label: 'Ortalama güç', type: 'number', suffix: 'W', value: v.power_w ?? '', col: 'c4', help: 'Baskı sırasındaki ortalama çekiş (adaptörün en yüksek gücü değil). Ürün kartında bu yazıcı seçilince "Yazıcı gücü" bundan dolar.' },
       { name: 'nozzle_mm', label: 'Nozzle çapı', type: 'number', suffix: 'mm', value: v.nozzle_mm ?? '0.4', col: 'c4' },
-      { name: 'filament_id', label: 'Takılı filament', type: 'select', options: [['', '— Takılı değil —'], ...filaments.filter((f) => f.active || f.id === v.filament_id).map((f) => [f.id, f.name])], value: v.filament_id || '', col: 'c4' },
+      { name: 'filament_id', label: 'Takılı filament', type: 'select', options: [['', '— Takılı değil —'], ...filaments.filter((f) => f.active || f.id === v.filament_id).sort(L.filamentSort).map((f) => L.filamentOption(f))], value: v.filament_id || '', col: 'c4' },
       { name: 'status', label: 'Durum', type: 'select', options: Object.entries(L.PRINTER_LABEL), value: v.status || 'bosta', col: 'c4' },
       { name: 'note', label: 'Not', value: v.note || '' },
       ...(p ? [{ name: 'active', label: 'Kullanımda (pasif yazıcı üretim hattında görünmez)', type: 'check', value: p.active !== 0 }] : []),
@@ -394,7 +394,7 @@ L.pages.yazicilar = async (view) => {
 L.pages['yazici-katalogu'] = async (view) => {
   const st = L.state.catSearch || (L.state.catSearch = { q: '' });
   view.innerHTML = `
-  <div class="page-head"><div><h1>Yazıcı kataloğu</h1><div class="sub">Model teknik bilgileri. Boş alanlar bilinmeyen değerlerdir; tahmin edilmez.</div></div>
+  <div class="page-head"><div><h1>Yazıcı kataloğu</h1><div class="sub">Model teknik bilgileri. Boş alanlar bilinmeyen değerlerdir. Güç W: baskı sırasındaki ortalama çekiş; ölçüm mü, üretici değeri mi, tahmin mi olduğu Not sütununda yazar.</div></div>
     <div class="actions"><button class="btn" id="catImport">${L.icon('download')} CSV'den içe aktar</button><button class="btn primary" id="catAdd">${L.icon('plus')} Model ekle</button></div></div>
   <div class="card" style="padding:14px 16px;margin-bottom:14px"><input type="search" id="catQ" placeholder="Marka, model veya not ile ara…" value="${L.esc(st.q)}" style="max-width:380px"></div>
   <div id="catT"></div>`;

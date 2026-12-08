@@ -109,6 +109,9 @@ Tek baskıda birden çok renk çıkan ürünler (ör. kahve, beyaz ve sarıdan o
 ### Ürün görselleri siparişlerde ve üretim hattında
 Sipariş listesinde, sipariş panosunda ve sipariş ayrıntısında siparişteki ürünlerin görselleri küçük resim olarak görünür (fazlası "+N"). Üretim hattında bekleyen ürün ve yazıcı sırasındaki iş kartlarında ürün görseli vardır. Görseli olmayan ya da dosyası bulunamayan üründe boş kutu simgesi çıkar.
 
+### Yazıcı gücü (W) ve filament seçimi
+Yazıcı kataloğundaki her modelin **Güç W** değeri, baskı sırasındaki **ortalama** çekiştir (adaptörün en yüksek değeri değil). Değerin üretici ortalaması mı, bağımsız ölçüm mü yoksa tahmin mi olduğu ve kaynağı **Not** sütununda yazar. Katalogdan eklenen yazıcı bu gücü alır; kendi girdiğiniz değerler değişmez. Stok hareketi ve elle iş ekleme pencerelerinde filament tür · marka · renk ve stokla listelenir; seçilen filamentin rengi altında görünür.
+
 ### Rakamlar ne anlatıyor?
 
 - **Ciro**: sipariş tutarları (sipariş tarihine göre). İptal ve iade edilen siparişler dahil değildir.

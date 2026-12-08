@@ -57,7 +57,7 @@ L.filamentMove = async (rows, preset, after) => {
     title: 'Stok hareketi',
     intro: '<p class="muted small" style="margin-top:0">Giriş: yeni makara/satın alma. Düzeltme: sayım farkı (eksi değer girebilirsiniz). Fire: siparişe bağlı olmayan başarısız baskı. Düzeltme ve firede açıklama zorunludur.</p>',
     fields: [
-      { name: 'filament_id', label: 'Filament', type: 'select', options: rows.filter((r) => r.active).map((r) => [r.id, `${r.name} — ${L.grams(r.stock_g)}`]), value: preset || '' },
+      { name: 'filament_id', label: 'Filament', type: 'select', options: rows.filter((r) => r.active || r.id === preset).sort(L.filamentSort).map((r) => L.filamentOption(r)), value: preset || '' },
       { name: 'kind', label: 'Hareket türü', type: 'select', options: [['giris', 'Stok girişi'], ['duzeltme', 'Stok düzeltmesi / sayım farkı'], ['fire', 'Fire / hurda']], col: 'c6' },
       { name: 'grams', label: 'Miktar', type: 'number', suffix: 'g', col: 'c6', placeholder: '1000' },
       { name: 'note', label: 'Açıklama' },
@@ -73,6 +73,7 @@ L.filamentMove = async (rows, preset, after) => {
       if (after) after();
     },
   });
+  L.filamentSelectInfo(m.root, 'filament_id', rows);
   // Satın alma alanları yalnızca "Stok girişi"nde görünür
   const kindSel = L.$('[name=kind]', m.root);
   const buyFields = ['paid_kurus', 'account_id', 'update_price'].map((n) => L.$(`[name=${n}]`, m.root).closest('.field, .check, label'));

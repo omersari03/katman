@@ -197,7 +197,7 @@ test('Yazıcı gücü: katalogdan dolar, elle değiştirilir; ürüne yazıcı b
   const r = parseCatalogCsv('marka;model;guc_w\nA;B;150\nC;D;\n');
   assert.equal(r.rows[0].power_w, 150);
   assert.equal(r.rows[1].power_w, null);
-  assert.equal(api['printerCatalog.list']({ search: 'A1 mini' })[0].power_w, null); // paketteki katalogda güç yok, tahmin edilmez
+  assert.equal(api['printerCatalog.list']({ search: 'A1 mini' })[0].power_w, 80); // 0.14'ten beri paketteki katalogda kaynaklı ortalama güç var
 });
 
 test('Sürüm 5 güncellemesi: öncesinde yedek alınır, yazıcılar ve ürünler korunur, güç boş gelir', async () => {

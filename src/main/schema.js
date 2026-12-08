@@ -456,6 +456,28 @@ ALTER TABLE print_jobs ADD COLUMN variant_id INTEGER REFERENCES product_variants
 ALTER TABLE product_variants ADD COLUMN materials TEXT;
 `;
 
+// v10: katalogdaki yazıcıların ortalama baskı gücü (W). Programla gelen katalog dosyasından doldurulur;
+// kullanıcının girdiği güç değerine dokunulmaz, kullanıcının düzenlemediği kayıtların notuna gücün kaynağı eklenir.
+// Kataloğa bağlı, gücü boş yazıcılar katalog değerini alır.
+function seedV10(db) {
+  const fs = require('fs');
+  const path = require('path');
+  const { parseCatalogCsv } = require('./catalog');
+  const file = path.join(__dirname, '../../assets/yazici-katalogu.csv');
+  if (!fs.existsSync(file)) return;
+  const { rows } = parseCatalogCsv(fs.readFileSync(file, 'utf8'));
+  for (const r of rows) {
+    if (!r.power_w) continue;
+    db.db.run(`INSERT OR IGNORE INTO printer_catalog(brand, model, bed_x_mm, bed_y_mm, bed_z_mm, enclosure, max_nozzle_c, max_bed_c, max_chamber_c, power_w, note, source_type, source_url, origin, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'csv',datetime('now','localtime'),datetime('now','localtime'))`,
+    [r.brand, r.model, r.bed_x_mm, r.bed_y_mm, r.bed_z_mm, r.enclosure, r.max_nozzle_c, r.max_bed_c, r.max_chamber_c, r.power_w, r.note, r.source_type, r.source_url]);
+    db.db.run(`UPDATE printer_catalog SET note=CASE WHEN edited=0 THEN ? ELSE note END, power_w=?, updated_at=datetime('now','localtime')
+      WHERE brand=? COLLATE NOCASE AND model=? COLLATE NOCASE AND power_w IS NULL`, [r.note, r.power_w, r.brand, r.model]);
+  }
+  db.db.run(`UPDATE printers SET power_w=(SELECT c.power_w FROM printer_catalog c WHERE c.id=printers.catalog_id)
+    WHERE power_w IS NULL AND catalog_id IS NOT NULL`);
+}
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -466,6 +488,7 @@ const migrations = [
   { version: 7, sql: v7 },
   { version: 8, sql: v8 },
   { version: 9, sql: v9 },
+  { version: 10, sql: '', seed: seedV10 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

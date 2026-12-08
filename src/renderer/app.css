@@ -407,3 +407,7 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .who.with-img{display:flex;align-items:center;gap:10px}
 .who.with-img > span{min-width:0}
 .kcard .items.order-prods{flex-direction:column;align-items:flex-start;gap:6px}
+
+/* seçilen filament bilgisi */
+.fil-sel-info{display:flex;align-items:center;gap:12px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.fil-sel-info .swatch.lg{width:30px;height:30px;flex:0 0 30px;border-radius:50%;border:1px solid var(--line-strong)}

@@ -1,5 +1,11 @@
 # İlerleme raporu
 
+## Sürüm 0.14.0 — Katalogda yazıcı gücü, filament seçiminde renk/tür (08.12.2026)
+- `assets/yazici-katalogu.csv`: 52 modele `guc_w` (PLA baskı ortalaması). 26'sı üretici ortalaması veya bağımsız ölçüm, 26'sı ölçüm bulunamadığı için tahmini; notta kaynak yazar.
+- Veritabanı v10 (veri güncellemesi): katalogda boş güçler dolar (kullanıcı değeri korunur, düzenlenmemiş kayıtların notu güncellenir); kataloğa bağlı, gücü boş yazıcılar katalog değerini alır.
+- `L.filamentOption` / `L.filamentSelectInfo`: stok hareketi, elle iş ekleme ve takılı filament listelerinde tür · marka · özellik · renk; stok hareketinde seçilen filamentin renk kutusu ve ayrıntısı.
+- Testler: `tests/v014.test.js` (3). Toplam 92/92.
+
 ## Sürüm 0.13.0 — Siparişlerde ve üretim hattında ürün görselleri (08.12.2026)
 - `orders.list` artık `item_images` döndürür (siparişteki ürünlerin farklı görselleri, `|` ile); üretim işleri `product_image` taşır.
 - `L.prodImg` / `L.prodThumbs` (core.js): küçük resim ve üst üste binen küçük resim grubu; dosyası bulunamayan görselde yer tutucu.

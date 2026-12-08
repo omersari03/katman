@@ -64,7 +64,26 @@ L.filamentInStock = (f) => !!f.active && Number(f.stock_g) > 0;
 L.filamentLabel = (f) => [f.brand, f.material, f.feature, f.color].filter(Boolean).join(' · ') || f.name;
 L.filamentSort = (a, b) => [a.material, a.brand, a.feature, a.color, a.name].map((x) => x || '').join('|')
   .localeCompare([b.material, b.brand, b.feature, b.color, b.name].map((x) => x || '').join('|'), 'tr');
-
+// Açılır listede filament: tür · marka · özellik · renk — stok
+L.filamentOption = (f, { stock = true } = {}) => [f.id, `${L.filamentLabel(f)}${stock ? ` — ${L.grams(f.stock_g)}` : ''}${f.active ? '' : ' (pasif)'}`];
+// Seçilen filamentin renk kutusu ve ayrıntısı; select değişince güncellenir
+L.filamentSelectInfo = (root, name, filaments) => {
+  const sel = L.$(`[name=${name}]`, root);
+  if (!sel) return;
+  const box = document.createElement('div');
+  box.className = 'fil-sel-info c12';
+  (sel.closest('.field') || sel).after(box);
+  const draw = () => {
+    const f = filaments.find((x) => String(x.id) === sel.value);
+    box.hidden = !f;
+    if (!f) return;
+    box.innerHTML = `<span class="swatch lg" style="background:${L.esc(f.color_hex || '#ddd')}"></span>
+      <div><b>${L.esc(f.color || f.name)}</b> <span class="muted">· ${L.esc([f.material, f.brand, f.feature].filter(Boolean).join(' · ') || '—')}</span>
+      <div class="small muted">${L.esc(f.name)} · stok ${L.grams(f.stock_g)}${f.reserved_g ? ` (rezerve ${L.grams(f.reserved_g)})` : ''} · ${L.money(f.price_kg_kurus)}/kg</div></div>`;
+  };
+  sel.addEventListener('change', draw);
+  draw();
+};
 L.filamentPicker = (filaments, selectedId) => {
   const NONE = '__yok__'; // özelliği girilmemiş filamentler
   const sel0 = filaments.find((f) => f.id === selectedId) || null;
