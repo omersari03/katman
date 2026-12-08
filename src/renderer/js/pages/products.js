@@ -164,7 +164,7 @@ L.editProduct = async (id, after) => {
           </div></div>
           ${L.fieldHtml({ name: 'description', label: 'Açıklama', type: 'textarea', value: p.description || '' })}
         </div>
-        <div class="section-title">3D model (STL)</div>
+        <div class="section-title">3D model (STL / 3MF)</div>
         <div id="stlBox"></div>
         <div class="section-title">Üretim bilgileri</div>
         <div class="form-grid">
@@ -327,7 +327,7 @@ L.STL_ROTATIONS = [['none', 'Dosyadaki gibi'], ['x90', 'X ekseninde 90°'], ['x-
 
 // STL sonucunu gösterir; kullanıcı hangi değerlerin ürüne yazılacağını seçer.
 // res: { file, name, analysis, mesh }. Promise -> { analysis, mesh, apply: {...}, image } | null
-L.stlDialog = (res, { filamentId, color, hasImage }) => new Promise((resolve) => {
+L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false }) => new Promise((resolve) => {
   let cur = res;
   let done = false;
   const opt = { highlight: true };
@@ -348,7 +348,7 @@ L.stlDialog = (res, { filamentId, color, hasImage }) => new Promise((resolve) =>
     ${a.warnings.map((w) => `<div class="note-box mt-s">${L.esc(w)}</div>`).join('')}`;
   };
   const m = L.modal({
-    title: `STL analizi — ${L.esc(res.name || 'model')}`, size: 'xwide',
+    title: `Model analizi — ${L.esc(res.name || 'model')}`, size: 'xwide',
     onClose: () => { if (!done) resolve(null); },
     body: `<div class="grid g-2-1">
       <div>
@@ -362,9 +362,10 @@ L.stlDialog = (res, { filamentId, color, hasImage }) => new Promise((resolve) =>
       <div>
         <div id="stlMetrics"></div>
         <div class="section-title">Ürüne aktarılacaklar</div>
+        ${note ? `<div class="info-box small" style="margin-bottom:8px">${note}</div>` : ''}
         <div class="stl-apply"><label class="check"><input type="checkbox" data-ap="dims" checked> Ölçüler (genişlik, derinlik, yükseklik)</label>
         <label class="check"><input type="checkbox" data-ap="weight" checked> Ürün ağırlığı</label>
-        <label class="check"><input type="checkbox" data-ap="support" checked> Destek ağırlığı <span class="muted small">(desteksiz basacaksanız kaldırın; 0 yazılır)</span></label>
+        <label class="check"><input type="checkbox" data-ap="support" ${noSupport ? '' : 'checked'}> Destek ağırlığı <span class="muted small">(desteksiz basılacaksa kaldırın)</span></label>
         <label class="check"><input type="checkbox" data-ap="time" checked> Baskı süresi</label>
         <label class="check"><input type="checkbox" data-ap="image" ${hasImage ? '' : 'checked'}> Modelden ürün görseli oluştur${hasImage ? ' <span class="muted small">(mevcut görselin yerine geçer)</span>' : ''}</label></div>
         <button class="btn sm mt" id="stlCal">${L.icon('calc')} Dilimleyici sonucuyla kalibre et</button>
@@ -422,14 +423,36 @@ L.stlDialog = (res, { filamentId, color, hasImage }) => new Promise((resolve) =>
   show();
 });
 
-// Ürün formundaki STL kutusu
+// Ürün formundaki STL kutusu — montaj ürünleri için birden çok parça.
+// Ürün değerleri parçaların toplamıdır: ağırlık, destek ve süre (adetle çarpılarak) toplanır;
+// ölçüler en büyük parçadan alınır (yazıcıya sığma kontrolü için önemli olan budur).
 L.stlSection = (root, p, ctx) => {
-  const st = { file: p.stl_file || null, name: p.stl_name || null, analysis: null, mesh: null };
-  try { st.analysis = p.stl_analysis ? JSON.parse(p.stl_analysis) : null; } catch (_) { st.analysis = null; }
+  const parts = (Array.isArray(p.stl_parts) ? p.stl_parts : []).filter((x) => x && x.file && x.analysis)
+    .map((x) => ({ file: x.file, name: x.name || 'model.stl', qty: Math.max(1, Number(x.qty) || 1), no_support: !!x.no_support, analysis: x.analysis, mesh: null }));
   const box = L.$('#stlBox', root);
   const fil = () => ctx.filaments.find((f) => String(f.id) === String(L.$('[name=filament_id]', root).value)) || null;
   const color = () => (fil() && fil().color_hex) || '#D4A657';
   const FIELDS = { width_mm: 'dims', depth_mm: 'dims', height_mm: 'dims', weight_g: 'weight', support_g: 'support', print_h: 'time', print_m: 'time' };
+  const r1 = (x) => Math.round(x * 10) / 10;
+
+  const totals = () => {
+    if (!parts.length) return null;
+    const t = { width_mm: 0, depth_mm: 0, height_mm: 0, part_g: 0, support_g: 0, print_minutes: 0, volume_cm3: 0, pieces: 0 };
+    for (const x of parts) {
+      const a = x.analysis;
+      t.width_mm = Math.max(t.width_mm, a.width_mm); t.depth_mm = Math.max(t.depth_mm, a.depth_mm); t.height_mm = Math.max(t.height_mm, a.height_mm);
+      t.part_g += a.part_g * x.qty; t.support_g += (x.no_support ? 0 : a.support_g) * x.qty;
+      t.print_minutes += a.print_minutes * x.qty; t.volume_cm3 += a.volume_cm3 * x.qty; t.pieces += x.qty;
+    }
+    return { ...t, part_g: r1(t.part_g), support_g: r1(t.support_g), print_minutes: Math.round(t.print_minutes), volume_cm3: Math.round(t.volume_cm3 * 100) / 100 };
+  };
+  const expected = (t) => (t ? {
+    width_mm: t.width_mm, depth_mm: t.depth_mm, height_mm: t.height_mm, weight_g: t.part_g, support_g: t.support_g,
+    print_h: Math.floor(t.print_minutes / 60), print_m: t.print_minutes % 60,
+  } : null);
+  const valOf = (k) => String(L.$(`[name=${k}]`, root).value).trim();
+  const numOf = (k) => Number(valOf(k).replace(',', '.'));
+  const setVal = (k, v) => { L.$(`[name=${k}]`, root).value = String(v).replace('.', ','); };
 
   // Alan etiketine "STL" veya "Manuel" işareti
   const tag = (name, kind) => {
@@ -438,113 +461,173 @@ L.stlSection = (root, p, ctx) => {
     span.querySelector('.src-tag')?.remove();
     if (kind) span.insertAdjacentHTML('beforeend', ` <em class="src-tag ${kind}">${kind === 'auto' ? 'STL' : 'Manuel'}</em>`);
   };
-  const expected = (a) => ({
-    width_mm: a.width_mm, depth_mm: a.depth_mm, height_mm: a.height_mm, weight_g: a.part_g, support_g: a.support_g,
-    print_h: Math.floor(a.print_minutes / 60), print_m: a.print_minutes % 60,
-  });
   const refreshTags = () => {
-    if (!st.analysis) { Object.keys(FIELDS).forEach((k) => tag(k, null)); return; }
-    const e = expected(st.analysis);
+    const e = expected(totals());
+    for (const k of Object.keys(FIELDS)) tag(k, e ? (Math.abs(numOf(k) - e[k]) < 0.051 ? 'auto' : 'manual') : null);
+  };
+  Object.keys(FIELDS).forEach((k) => L.$(`[name=${k}]`, root).addEventListener('input', () => { if (parts.length) refreshTags(); }));
+
+  // Parça eklenince/çıkınca/adet değişince: STL'den gelen (veya boş) alanlar yeni toplamla güncellenir,
+  // elle değiştirilmiş alanlara dokunulmaz.
+  const syncFields = (prevE, only = null) => {
+    const e = expected(totals());
+    if (!e) return;
     for (const k of Object.keys(FIELDS)) {
-      const v = Number(String(L.$(`[name=${k}]`, root).value).replace(',', '.'));
-      tag(k, Math.abs(v - e[k]) < 0.051 ? 'auto' : 'manual');
+      if (only) { if (only[FIELDS[k]]) setVal(k, e[k]); continue; }
+      const v = valOf(k);
+      const wasAuto = v === '' || (prevE ? Math.abs(numOf(k) - prevE[k]) < 0.051 : Number(numOf(k)) === 0);
+      if (wasAuto) setVal(k, e[k]);
     }
   };
-  Object.keys(FIELDS).forEach((k) => L.$(`[name=${k}]`, root).addEventListener('input', () => { if (st.analysis) refreshTags(); }));
+  const changed = () => { draw(); refreshTags(); ctx.changed(); };
 
+  const rotName = (a) => (L.STL_ROTATIONS.find((r) => r[0] === (a.params.rotate || 'none')) || [])[1] || '';
   const draw = () => {
-    if (!st.file || !st.analysis) {
-      box.innerHTML = `<div class="stl-drop" id="stlDrop">${L.icon('box')}<div><b>STL dosyası yükleyin veya buraya sürükleyin</b>
-        <div class="muted small">Ölçüler, gramaj, destek ihtiyacı, baskı süresi ve ürün görseli modelden otomatik hesaplanır. İsterseniz değerleri elle de girebilirsiniz.</div></div>
-        <button class="btn sm" id="stlPick">STL seç</button></div>`;
+    const t = totals();
+    const fm = fil();
+    if (!parts.length) {
+      box.innerHTML = `<div class="stl-drop" id="stlDrop">${L.icon('box')}<div><b>STL veya 3MF dosyası yükleyin ya da buraya sürükleyin</b>
+        <div class="muted small">Montaj ürünlerinde bütün parçaları birlikte seçebilir veya sürükleyebilirsiniz. 3MF dosyasındaki bütün nesneler plakadaki yerleşimiyle tek parça olarak okunur. Ölçüler, gramaj, destek ihtiyacı, baskı süresi ve ürün görseli modelden otomatik hesaplanır; değerleri elle de girebilirsiniz.</div></div>
+        <button class="btn sm" id="stlPick">STL / 3MF seç</button></div>`;
       L.$('#stlPick', box).onclick = (e) => { e.preventDefault(); importStl(); };
       L.$('#stlDrop', box).onclick = (e) => { if (e.target === e.currentTarget) importStl(); };
     } else {
-      const a = st.analysis;
-      const fm = fil();
-      const stale = fm && a.params.density && Math.abs(L.stlDensity(fm.material) - a.params.density) > 0.005;
-      box.innerHTML = `<div class="stl-card">
-        <canvas id="stlMini" width="220" height="160"></canvas>
-        <div style="flex:1;min-width:0">
-          <div class="row"><b class="ellipsis" title="${L.esc(st.name || 'model.stl')}">${L.esc(st.name || 'model.stl')}</b><span class="spacer"></span>
-            <button class="btn sm" id="stlOpen">${L.icon('refresh')} Yeniden hesapla</button>
-            <button class="btn sm" id="stlNew">STL değiştir</button>
-            <button class="btn sm" id="stlDown" title="STL dosyasını bilgisayarınızda istediğiniz yere kaydedin">${L.icon('download')} STL indir</button>
-            <button class="btn sm ghost icon" id="stlDel" title="STL bağlantısını kaldır">${L.icon('x')}</button></div>
-          <div class="stl-chips">
-            <span><em>Ölçü</em>${L.num(a.width_mm, 1)} × ${L.num(a.depth_mm, 1)} × ${L.num(a.height_mm, 1)} mm</span>
-            <span><em>Ağırlık</em>${L.num(a.part_g, 1)} g</span>
-            <span><em>Destek</em>${a.needs_support ? L.num(a.support_g, 1) + ' g' : 'yok'}</span>
-            <span><em>Süre</em>${L.minutes(a.print_minutes)}</span>
-            <span><em>Hacim</em>${L.num(a.volume_cm3, 2)} cm³</span>
-            <span><em>Yön</em>${L.esc((L.STL_ROTATIONS.find((r) => r[0] === (a.params.rotate || 'none')) || [])[1] || '')}</span>
-          </div>
-          ${stale ? `<div class="note-box mt-s">Analiz ${L.esc(a.params.material)} için yapıldı, seçili filament ${L.esc(fm.material)}. Gramajı güncellemek için "Yeniden hesapla".</div>` : ''}
-          ${a.warnings && a.warnings.length ? `<div class="muted small mt-s stl-warn">${L.icon('alert')} ${L.esc(a.warnings[0])}</div>` : ''}
-        </div></div>`;
-      L.$('#stlOpen', box).onclick = (e) => { e.preventDefault(); reopen(); };
-      L.$('#stlNew', box).onclick = (e) => { e.preventDefault(); importStl(); };
-      L.$('#stlDown', box).onclick = async (e) => {
+      box.innerHTML = `<div class="stl-parts">
+        ${parts.map((x, i) => {
+          const a = x.analysis;
+          const stale = fm && a.params.density && Math.abs(L.stlDensity(fm.material) - a.params.density) > 0.005;
+          return `<div class="stl-card stl-part" data-pi="${i}">
+          <canvas data-mini="${i}" width="170" height="120"></canvas>
+          <div style="flex:1;min-width:0">
+            <div class="row"><b class="ellipsis" title="${L.esc(x.name)}">${parts.length > 1 ? `<span class="muted">${i + 1}.</span> ` : ''}${L.esc(x.name)}</b><span class="spacer"></span>
+              <label class="stl-qty" title="Bu parçadan üründe kaç adet var">Adet <input type="number" min="1" max="999" step="1" data-pq="${i}" value="${x.qty}"></label>
+              <button class="btn sm" data-pre="${i}" title="Baskı yönünü değiştir, yeniden hesapla">${L.icon('refresh')} Yeniden hesapla</button>
+              <button class="btn sm" data-pdown="${i}" title="Model dosyasını bilgisayarınızda istediğiniz yere kaydedin">${L.icon('download')} ${/\.3mf$/i.test(x.file) ? '3MF' : 'STL'} indir</button>
+              <button class="btn sm ghost icon" data-pdel="${i}" title="Bu parçayı kaldır">${L.icon('x')}</button></div>
+            <div class="stl-chips">
+              <span><em>Ölçü</em>${L.num(a.width_mm, 1)} × ${L.num(a.depth_mm, 1)} × ${L.num(a.height_mm, 1)} mm</span>
+              <span><em>Ağırlık</em>${L.num(a.part_g, 1)} g</span>
+              <span><em>Destek</em>${x.no_support ? 'desteksiz' : a.needs_support ? L.num(a.support_g, 1) + ' g' : 'yok'}</span>
+              <span><em>Süre</em>${L.minutes(a.print_minutes)}</span>
+              <span><em>Yön</em>${L.esc(rotName(a))}</span>
+            </div>
+            ${stale && parts.length === 1 ? `<div class="note-box mt-s">Analiz ${L.esc(a.params.material)} için yapıldı, seçili filament ${L.esc(fm.material)}. Gramajı güncellemek için "Yeniden hesapla".</div>` : ''}
+            ${a.warnings && a.warnings.length ? `<div class="muted small mt-s stl-warn">${L.icon('alert')} ${L.esc(a.warnings[0])}</div>` : ''}
+          </div></div>`;
+        }).join('')}
+        ${parts.length > 1 && fm && parts.some((x) => x.analysis.params.density && Math.abs(L.stlDensity(fm.material) - x.analysis.params.density) > 0.005)
+          ? `<div class="note-box row">Parçaların analizi farklı bir malzeme için yapıldı, seçili filament ${L.esc(fm.material)}.<span class="spacer"></span><button class="btn sm" id="stlReAll">${L.icon('refresh')} Tümünü yeniden hesapla</button></div>` : ''}
+        <div class="stl-total row">
+          <div><b>${parts.length > 1 ? `Toplam: ${parts.length} parça (${t.pieces} adet baskı)` : 'Tek parça'}</b>
+            <div class="stl-chips"><span><em>Ağırlık</em>${L.num(t.part_g, 1)} g</span><span><em>Destek</em>${L.num(t.support_g, 1)} g</span><span><em>Süre</em>${L.minutes(t.print_minutes)}</span><span><em>En büyük parça</em>${L.num(t.width_mm, 1)} × ${L.num(t.depth_mm, 1)} × ${L.num(t.height_mm, 1)} mm</span></div></div>
+          <span class="spacer"></span>
+          <button class="btn sm" id="stlAdd">${L.icon('plus')} Parça ekle (STL / 3MF)</button>
+        </div>
+      </div>`;
+      L.$('#stlAdd', box).onclick = (e) => { e.preventDefault(); importStl(); };
+      const reAll = L.$('#stlReAll', box);
+      if (reAll) reAll.onclick = async (e) => {
         e.preventDefault();
-        const r = await L.sys('sys.stlExport', { file: st.file, name: st.name });
-        if (r) L.toast(r.source === 'arsiv' ? 'STL kaydedildi (dosya yedek arşivinden alındı).' : 'STL kaydedildi.', 'success');
+        reAll.disabled = true;
+        const prevE = expected(totals());
+        for (const x of parts) {
+          const r = await L.sys('sys.stlAnalyze', { file: x.file, filament_id: fil()?.id || null, rotate: x.analysis.params.rotate });
+          x.analysis = r.analysis; x.mesh = r.mesh;
+        }
+        syncFields(prevE); changed();
+        L.toast('Bütün parçalar seçili filamente göre yeniden hesaplandı.', 'success');
       };
-      L.$('#stlDel', box).onclick = async (e) => {
+      L.$$('[data-pq]', box).forEach((inp) => { inp.onchange = () => {
+        const i = Number(inp.dataset.pq);
+        const q = Math.round(Number(inp.value));
+        if (!(q >= 1 && q <= 999)) { L.toast('Adet 1 ile 999 arasında olmalı.', 'error'); inp.value = parts[i].qty; return; }
+        const prevE = expected(totals());
+        parts[i].qty = q; syncFields(prevE); changed();
+      }; });
+      L.$$('[data-pre]', box).forEach((b) => { b.onclick = (e) => { e.preventDefault(); reopen(Number(b.dataset.pre)); }; });
+      L.$$('[data-pdown]', box).forEach((b) => { b.onclick = async (e) => {
         e.preventDefault();
-        if (!await L.confirm('STL bağlantısı üründen kaldırılsın mı?', { detail: 'Ürüne yazılmış gramaj, süre ve ölçüler olduğu gibi kalır.' })) return;
-        st.file = st.name = st.analysis = st.mesh = null; draw(); refreshTags(); ctx.changed();
-      };
-      drawMini();
+        const x = parts[Number(b.dataset.pdown)];
+        const r = await L.sys('sys.stlExport', { file: x.file, name: x.name });
+        if (r) L.toast(r.source === 'arsiv' ? 'Model dosyası kaydedildi (yedek arşivinden alındı).' : 'Model dosyası kaydedildi.', 'success');
+      }; });
+      L.$$('[data-pdel]', box).forEach((b) => { b.onclick = async (e) => {
+        e.preventDefault();
+        const i = Number(b.dataset.pdel);
+        const last = parts.length === 1;
+        if (!await L.confirm(`"${parts[i].name}" parçası üründen kaldırılsın mı?`, { detail: last ? 'Ürüne yazılmış gramaj, süre ve ölçüler olduğu gibi kalır.' : 'STL\'den gelen gramaj, süre ve ölçüler kalan parçalara göre güncellenir; elle değiştirdiğiniz alanlara dokunulmaz.' })) return;
+        const prevE = expected(totals());
+        parts.splice(i, 1);
+        if (parts.length) syncFields(prevE);
+        changed();
+      }; });
+      drawMinis();
     }
-    // sürükle-bırak
+    // sürükle-bırak (birden çok dosya olabilir)
     box.ondragover = (e) => { e.preventDefault(); box.classList.add('drag'); };
     box.ondragleave = () => box.classList.remove('drag');
     box.ondrop = (e) => {
       e.preventDefault(); box.classList.remove('drag');
-      const f = e.dataTransfer.files[0];
-      if (!f) return;
-      if (!/\.stl$/i.test(f.name)) { L.toast('Yalnızca .stl dosyası yüklenebilir.', 'error'); return; }
-      importStl(window.lume.pathForFile(f));
+      const files = [...e.dataTransfer.files];
+      if (!files.length) return;
+      const bad = files.filter((f) => !/\.(stl|3mf)$/i.test(f.name));
+      if (bad.length) { L.toast(`Yalnızca .stl veya .3mf dosyası yüklenebilir (${bad.map((f) => f.name).join(', ')}).`, 'error'); return; }
+      importStl(files.map((f) => window.lume.pathForFile(f)));
     };
   };
-  const drawMini = async () => {
-    const cv = L.$('#stlMini', box);
-    if (!cv) return;
-    if (!st.mesh) {
-      try { const r = await L.sys('sys.stlAnalyze', { file: st.file, filament_id: fil()?.id || null, rotate: st.analysis.params.rotate }, { quiet: true }); st.mesh = r.mesh; } catch (err) {
-        cv.replaceWith(Object.assign(document.createElement('div'), { className: 'stl-missing muted small', textContent: 'STL dosyası veri klasöründe bulunamadı.' }));
-        return;
+  const drawMinis = async () => {
+    for (let i = 0; i < parts.length; i++) {
+      const x = parts[i];
+      const cv = L.$(`[data-mini="${i}"]`, box);
+      if (!cv) continue;
+      if (!x.mesh) {
+        try { const r = await L.sys('sys.stlAnalyze', { file: x.file, filament_id: fil()?.id || null, rotate: x.analysis.params.rotate }, { quiet: true }); x.mesh = r.mesh; } catch (err) {
+          const c2 = L.$(`[data-mini="${i}"]`, box);
+          if (c2) c2.replaceWith(Object.assign(document.createElement('div'), { className: 'stl-missing muted small', textContent: 'Model dosyası veri klasöründe bulunamadı.' }));
+          continue;
+        }
       }
+      const c3 = L.$(`[data-mini="${i}"]`, box); // bu arada yeniden çizilmiş olabilir
+      if (c3) L.stl.draw(c3, x.mesh, { color: color(), inverted: x.analysis.inverted });
     }
-    L.stl.draw(cv, st.mesh, { color: color(), inverted: st.analysis.inverted });
   };
 
-  const run = async (res) => {
-    if (!res) return;
-    const out = await L.stlDialog(res, { filamentId: fil()?.id || null, color: color(), hasImage: !!ctx.getImage() });
+  // Tek parça: analiz penceresi açılır (yön, kalibrasyon, aktarılacaklar). index verilirse o parça güncellenir.
+  const run = async (res, index = null) => {
+    const multi = parts.length + (index === null ? 1 : 0) > 1;
+    const out = await L.stlDialog(res, {
+      filamentId: fil()?.id || null, color: color(), hasImage: !!ctx.getImage(),
+      noSupport: index !== null ? parts[index].no_support : false,
+      note: multi ? 'Bu ürün birden çok parçadan oluşuyor: işaretli değerler <b>bütün parçaların toplamı</b> olarak yazılır (ölçüler en büyük parçadan).' : '',
+    });
     if (!out) return;
-    const a = out.analysis;
-    const set = (k, v) => { L.$(`[name=${k}]`, root).value = String(v).replace('.', ','); };
-    if (out.apply.dims) { set('width_mm', a.width_mm); set('depth_mm', a.depth_mm); set('height_mm', a.height_mm); }
-    if (out.apply.weight) set('weight_g', a.part_g);
-    set('support_g', out.apply.support ? a.support_g : 0);
-    if (out.apply.time) { set('print_h', Math.floor(a.print_minutes / 60)); set('print_m', a.print_minutes % 60); }
+    const prevE = expected(totals());
+    const part = { file: out.file, name: out.name || res.name || 'model.stl', qty: index !== null ? parts[index].qty : 1, no_support: !out.apply.support, analysis: out.analysis, mesh: out.mesh };
+    if (index !== null) parts[index] = part; else parts.push(part);
+    syncFields(prevE, { dims: out.apply.dims, weight: out.apply.weight, support: true, time: out.apply.time });
     if (out.image) ctx.setImage(out.image);
-    st.file = out.file; st.name = out.name; st.analysis = a; st.mesh = out.mesh;
-    draw(); refreshTags(); ctx.changed();
-    L.toast('STL değerleri ürüne aktarıldı. Kaydetmeyi unutmayın.', 'success');
+    changed();
+    L.toast(multi ? 'Parça eklendi, toplam değerler ürüne aktarıldı. Kaydetmeyi unutmayın.' : 'STL değerleri ürüne aktarıldı. Kaydetmeyi unutmayın.', 'success');
   };
-  const importStl = async (filePath) => {
-    L.toast('STL dosyası analiz ediliyor…', 'info', 2000);
-    const res = await L.sys('sys.stlImport', { path: filePath || null, filament_id: fil()?.id || null });
-    await run(res);
+  const importStl = async (paths) => {
+    L.toast('Model dosyası analiz ediliyor…', 'info', 2000);
+    const res = await L.sys('sys.stlImport', { paths: paths || null, filament_id: fil()?.id || null });
+    if (!res || !res.length) return;
+    if (res.length === 1) { await run(res[0]); return; }
+    // Birden çok dosya: hepsi varsayılan yönle eklenir; yönü değiştirmek için parçada "Yeniden hesapla".
+    const prevE = expected(totals());
+    for (const r of res) parts.push({ file: r.file, name: r.name, qty: 1, no_support: false, analysis: r.analysis, mesh: r.mesh });
+    syncFields(prevE);
+    changed();
+    L.toast(`${res.length} parça eklendi; toplam değerler ürüne aktarıldı. Kaydetmeyi unutmayın.`, 'success');
   };
-  const reopen = async () => {
-    const r = await L.sys('sys.stlAnalyze', { file: st.file, filament_id: fil()?.id || null, rotate: st.analysis.params.rotate });
-    await run({ ...r, name: st.name });
+  const reopen = async (i) => {
+    const x = parts[i];
+    const r = await L.sys('sys.stlAnalyze', { file: x.file, filament_id: fil()?.id || null, rotate: x.analysis.params.rotate });
+    await run({ ...r, name: x.name }, i);
   };
-  L.$('[name=filament_id]', root).addEventListener('change', () => { if (st.file) draw(); });
+  L.$('[name=filament_id]', root).addEventListener('change', () => { if (parts.length) draw(); });
   draw();
   refreshTags();
-  return { get: () => ({ stl_file: st.file, stl_name: st.name, stl_analysis: st.analysis ? JSON.stringify(st.analysis) : null }) };
+  return { get: () => ({ stl_parts: parts.map(({ file, name, qty, no_support, analysis }) => ({ file, name, qty, no_support, analysis })) }) };
 };

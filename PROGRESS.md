@@ -1,5 +1,19 @@
 # İlerleme raporu
 
+## Sürüm 0.8.0 — 3MF dosyası desteği (08.12.2026)
+- `src/main/threemf.js`: ek kütüphanesiz 3MF okuyucu (ZIP + ZIP64, deflate; XML'den nesneler, bileşenler/p:path, dönüşüm matrisleri, birimler; build item'lar plakadaki yerleşimiyle, kopyalar dahil). Büyük dosyalar için hızlı yol ve tipli dizi.
+- Model dosyaları içerik özeti + kendi uzantısıyla saklanır (`<sha256>.stl` / `.3mf`); içe aktarma, analiz, indirme (3MF indir), parça listesi ve sürükle-bırak 3MF'i kabul eder. Veritabanı değişmedi.
+- STL analizi: hacim modelin merkezine göre hesaplanır (kapalı modelde sonuç aynı; açık ve orijinden uzak modelde hata küçük), hacim sınır kutusunu aşamaz.
+- Testler 68/68 (yeni: tek nesne, Bambu tipi bileşen + iki kopya, birim, bozuk dosyalar, saklama/indirme adı, açık model hacmi).
+- Bu bilgisayardaki 17 gerçek 3MF dosyası okundu (Bambu/Anycubic/Fusion 360; en büyüğü 2,3 milyon üçgen ≈5 sn). Arayüzde 2 adet 3MF + 1 STL birlikte ve tek 3MF analiz penceresiyle eklendi; toplamlar tutuyor.
+
+## Sürüm 0.7.0 — Montaj ürünleri: bir ürüne birden çok STL parçası (08.12.2026)
+- Veritabanı v7: `products.stl_parts` (JSON: file, name, qty, no_support, analysis). Eski `stl_file/stl_name/stl_analysis` ilk parçayı tutmaya devam eder; yalnızca eski alanları dolu ürünler tek parça olarak okunur.
+- STL seçme penceresinde çoklu seçim ve çoklu sürükle-bırak; **Parça ekle (STL)**; parça başına **Adet**, Yeniden hesapla, STL indir, kaldır. Birden çok dosya birlikte eklenince analiz penceresi açılmaz, parçalar varsayılan yönle eklenir.
+- Ürün değerleri: ağırlık/destek/süre = Σ parça × adet (desteksiz işaretli parçanın desteği 0); ölçüler = her eksende en büyük parça. Parça/adet değişince yalnızca STL'den gelen veya boş alanlar güncellenir, elle değiştirilenlere dokunulmaz.
+- Filament malzemesi değişince tek uyarı + **Tümünü yeniden hesapla**.
+- Testler 62/62 (yeni: çok parçalı kayıt, kopyalama, boşaltma, geçersiz girdi, eski kayıt). Arayüzde denendi: 3 parça birlikte ekleme, adet 4, kaydet/yeniden aç, tümünü yeniden hesapla (PETG), parça silme — veritabanındaki toplamlar elle hesapla tutuyor.
+
 ## Sürüm 0.6.0 — Ürün formunda filament seçimi: tür → marka → özellik → renk (08.12.2026)
 - Filamente isteğe bağlı **Özellik** alanı eklendi (Mat, Silk, Parlak…). Veritabanı v6 (`filaments.feature`); güncellemeden önce otomatik yedek alınır.
 - Ürün formunda tek açılır liste yerine: **Filament türü**, **Marka**, **Özellik** seçimi ve renk kutucukları (renk, marka/özellik, kalan stok). Yalnızca aktif ve stoğu olan filamentler listelenir; ürüne önceden bağlı olan filament bitmişse "stokta yok" olarak görünür. Varyasyon listesi de aynı kurala ve "marka · tür · özellik · renk" adına geçti.

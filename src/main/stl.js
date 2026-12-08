@@ -19,6 +19,11 @@ const DEFAULT_PARAMS = {
 };
 
 // ------------------------------------------------------------------ okuma
+// Uzantıya göre STL veya 3MF okur (dosya adı veya ".stl"/".3mf" verilebilir).
+function parseModel(buf, nameOrExt) {
+  if (/\.3mf$/i.test(String(nameOrExt || ''))) return require('./threemf').parse3mf(buf);
+  return parseStl(buf);
+}
 function parseStl(buf) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
   if (buf.length < 15) throw new Error('Dosya STL değil veya boş.');
@@ -90,16 +95,19 @@ function analyze(mesh, params = {}) {
     if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
   }
 
-  // Yüzey, hacim (işaretli dörtyüzlü toplamı) ve birim normaller
+  // Yüzey, hacim (işaretli dörtyüzlü toplamı) ve birim normaller.
+  // Hacim modelin merkezine göre hesaplanır: kapalı modelde sonuç aynıdır; açık kenarlı ve
+  // orijinden uzakta duran modellerde (ör. Fusion 360 3MF) hata çok daha küçük kalır.
+  const ox = (minX + maxX) / 2, oy = (minY + maxY) / 2, oz = (minZ + maxZ) / 2;
   const nz = new Float32Array(n);
   const area = new Float32Array(n);
   let signedVol = 0;
   let totalArea = 0;
   for (let t = 0; t < n; t++) {
     const o = t * 9;
-    const ax = pos[o], ay = pos[o + 1], az = pos[o + 2];
-    const bx = pos[o + 3], by = pos[o + 4], bz = pos[o + 5];
-    const cx = pos[o + 6], cy = pos[o + 7], cz = pos[o + 8];
+    const ax = pos[o] - ox, ay = pos[o + 1] - oy, az = pos[o + 2] - oz;
+    const bx = pos[o + 3] - ox, by = pos[o + 4] - oy, bz = pos[o + 5] - oz;
+    const cx = pos[o + 6] - ox, cy = pos[o + 7] - oy, cz = pos[o + 8] - oz;
     const ux = bx - ax, uy = by - ay, uz = bz - az;
     const vx = cx - ax, vy = cy - ay, vz = cz - az;
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nzz = ux * vy - uy * vx;
@@ -111,7 +119,8 @@ function analyze(mesh, params = {}) {
   }
   const inverted = signedVol < 0;
   if (inverted) for (let t = 0; t < n; t++) nz[t] = -nz[t];
-  const volume = Math.abs(signedVol); // mm³
+  // mm³ — açık modelde hesap taşabilir; hacim hiçbir zaman sınır kutusunu aşamaz
+  const volume = Math.min(Math.abs(signedVol), (maxX - minX) * (maxY - minY) * (maxZ - minZ));
 
   const watertight = n <= 400000 ? isClosed(pos) : null;
 
@@ -275,4 +284,4 @@ function previewPositions(pos, max = 1500000) {
   return out;
 }
 
-module.exports = { parseStl, analyze, rotate, densityFor, previewPositions, DEFAULT_PARAMS, ROTATIONS };
+module.exports = { parseStl, parseModel, analyze, rotate, densityFor, previewPositions, DEFAULT_PARAMS, ROTATIONS };

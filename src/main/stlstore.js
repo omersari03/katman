@@ -7,13 +7,13 @@ const path = require('path');
 const crypto = require('crypto');
 const { UserError } = require('./services');
 
-const FILE_RE = /^[a-f0-9]{64}\.stl$/;
+const FILE_RE = /^[a-f0-9]{64}\.(stl|3mf)$/;
 
 /** Kullanıcıya önerilecek güvenli dosya adı (orijinal ad korunur, yalnızca Windows'ta geçersiz karakterler değişir). */
-function safeName(name) {
+function safeName(name, ext = '.stl') {
   let n = path.basename(String(name || '')).replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').trim();
-  if (!n || n === '.stl') n = 'model.stl';
-  if (!/\.stl$/i.test(n)) n += '.stl';
+  if (!n || n.toLowerCase() === ext) n = 'model' + ext;
+  if (!n.toLowerCase().endsWith(ext)) n += ext;
   return n;
 }
 

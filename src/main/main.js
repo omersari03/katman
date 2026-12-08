@@ -267,11 +267,12 @@ function registerIpc() {
   // ------------------------------------------------ STL
   let meshCache = null; // { file, mesh }
   const loadMesh = (file) => {
-    if (!/^[a-f0-9]{64}\.stl$/.test(String(file || ''))) throw new UserError('Geçersiz STL dosyası.');
+    if (!/^[a-f0-9]{64}\.(stl|3mf)$/.test(String(file || ''))) throw new UserError('Geçersiz model dosyası.');
     if (meshCache && meshCache.file === file) return meshCache.mesh;
     const p = path.join(modelsDir(), file);
-    if (!fs.existsSync(p)) throw new UserError('Ürünün STL dosyası veri klasöründe bulunamadı. STL dosyasını yeniden yükleyin.');
-    const mesh = stl.parseStl(fs.readFileSync(p));
+    if (!fs.existsSync(p)) throw new UserError('Ürünün model dosyası (STL/3MF) veri klasöründe bulunamadı. Dosyayı yeniden yükleyin.');
+    let mesh;
+    try { mesh = stl.parseModel(fs.readFileSync(p), file); } catch (e) { throw new UserError(e.message); }
     meshCache = { file, mesh };
     return mesh;
   };
@@ -281,24 +282,32 @@ function registerIpc() {
     try { analysis = stl.analyze(mesh, params); } catch (e) { throw new UserError(e.message); }
     return { file, analysis, mesh: stl.previewPositions(stl.rotate(mesh.pos, params.rotate)) };
   };
-  handle('sys.stlImport', async (opts) => {
-    let src = opts.path;
-    if (!src) {
-      const r = await dialog.showOpenDialog(win, { title: 'STL dosyası seç', properties: ['openFile'], filters: [{ name: 'STL modeli', extensions: ['stl'] }] });
-      if (r.canceled || !r.filePaths[0]) return null;
-      src = r.filePaths[0];
-    }
-    if (typeof src !== 'string' || path.extname(src).toLowerCase() !== '.stl') throw new UserError('Yalnızca .stl dosyası yüklenebilir.');
-    if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw new UserError('STL dosyası bulunamadı.');
-    if (fs.statSync(src).size > 400 * 1024 * 1024) throw new UserError('STL dosyası 400 MB\'tan büyük olamaz.');
+  const importOneStl = (src, opts) => {
+    const base = typeof src === 'string' ? path.basename(src) : 'dosya';
+    const ext = typeof src === 'string' ? path.extname(src).toLowerCase() : '';
+    if (ext !== '.stl' && ext !== '.3mf') throw new UserError(`${base}: yalnızca .stl veya .3mf dosyası yüklenebilir.`);
+    if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw new UserError(`${base}: dosya bulunamadı.`);
+    if (fs.statSync(src).size > 400 * 1024 * 1024) throw new UserError(`${base}: model dosyası 400 MB'tan büyük olamaz.`);
     const buf = fs.readFileSync(src);
     let mesh;
-    try { mesh = stl.parseStl(buf); } catch (e) { throw new UserError(e.message); }
-    const file = crypto.createHash('sha256').update(buf).digest('hex') + '.stl';
+    try { mesh = stl.parseModel(buf, ext); } catch (e) { throw new UserError(`${base}: ${e.message}`); }
+    // Dosya içerik özetiyle ve kendi uzantısıyla saklanır (3MF dosyası olduğu gibi korunur)
+    const file = crypto.createHash('sha256').update(buf).digest('hex') + ext;
     const dst = path.join(modelsDir(), file);
     if (!fs.existsSync(dst)) fs.copyFileSync(src, dst);
     meshCache = { file, mesh };
-    return { ...stlResult(file, mesh, opts), name: path.basename(src) };
+    return { ...stlResult(file, mesh, opts), name: base };
+  };
+  // Bir veya birden çok STL (montaj parçaları). Her zaman dizi döner; vazgeçilirse null.
+  handle('sys.stlImport', async (opts) => {
+    let srcs = Array.isArray(opts.paths) ? opts.paths : (opts.path ? [opts.path] : null);
+    if (!srcs) {
+      const r = await dialog.showOpenDialog(win, { title: 'STL veya 3MF dosyası seç (birden çok seçebilirsiniz)', properties: ['openFile', 'multiSelections'], filters: [{ name: '3B model (STL, 3MF)', extensions: ['stl', '3mf'] }] });
+      if (r.canceled || !r.filePaths.length) return null;
+      srcs = r.filePaths;
+    }
+    if (srcs.length > 60) throw new UserError('Bir seferde en fazla 60 model dosyası eklenebilir.');
+    return srcs.map((src) => importOneStl(src, opts));
   });
   handle('sys.stlAnalyze', (opts) => {
     const mesh = loadMesh(opts && opts.file);
@@ -308,7 +317,8 @@ function registerIpc() {
   handle('sys.stlExport', async ({ file, name }) => {
     const dirs = { modelsDir: modelsDir(), archiveDirs: [path.join(backupsDir(), MODEL_ARCHIVE), path.join(dataDir, BACKUPS, MODEL_ARCHIVE)] };
     stlStore.locateStl(file, dirs); // dosya yoksa pencere açılmadan söylenir
-    const r = await dialog.showSaveDialog(win, { title: 'STL dosyasını kaydet', defaultPath: path.join(app.getPath('downloads'), stlStore.safeName(name)), filters: [{ name: 'STL modeli', extensions: ['stl'] }] });
+    const ext = String(file).endsWith('.3mf') ? '3mf' : 'stl';
+    const r = await dialog.showSaveDialog(win, { title: ext === '3mf' ? '3MF dosyasını kaydet' : 'STL dosyasını kaydet', defaultPath: path.join(app.getPath('downloads'), stlStore.safeName(name, '.' + ext)), filters: [{ name: ext === '3mf' ? '3MF modeli' : 'STL modeli', extensions: [ext] }] });
     if (r.canceled || !r.filePath) return null;
     const res = stlStore.exportStl(file, r.filePath, dirs);
     log('STL indirildi', file, '→', r.filePath, '(' + res.source + ')');

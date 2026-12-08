@@ -203,6 +203,7 @@ function createServices(db) {
     const p = db.get('SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?', [id]) || fail('Ürün bulunamadı.');
     return {
       ...enrichProduct(p, s),
+      stl_parts: stlPartsOf(p),
       variants: db.all('SELECT * FROM product_variants WHERE product_id=? AND active=1 ORDER BY id', [id]),
       cost_history: db.all('SELECT * FROM product_cost_history WHERE product_id=? ORDER BY id DESC LIMIT 50', [id]),
       sales: db.all(`SELECT o.id AS order_id, o.order_no, o.order_date, o.status, oi.qty, oi.variant_name, oi.line_total_kurus, oi.unit_cost_kurus
@@ -212,7 +213,7 @@ function createServices(db) {
   // STL dosyası veri klasöründe içerik özetiyle adlandırılır (ör. 3f…a1.stl).
   function stlFileName(v) {
     const n = optStr(v);
-    if (n && !/^[a-f0-9]{64}\.stl$/.test(n)) fail('Geçersiz STL dosya adı.');
+    if (n && !/^[a-f0-9]{64}\.(stl|3mf)$/.test(n)) fail('Geçersiz STL dosya adı.');
     return n;
   }
   function stlAnalysisJson(v) {
@@ -221,6 +222,30 @@ function createServices(db) {
     if (j.length > 20000) fail('STL analiz verisi çok büyük.');
     JSON.parse(j);
     return j;
+  }
+  // Montaj ürünleri: ürünün STL parçaları. Eski kayıtlarda yalnızca stl_file vardır; tek parça sayılır.
+  const MAX_STL_PARTS = 60;
+  function stlPartsOf(p) {
+    if (p.stl_parts) {
+      try { const arr = JSON.parse(p.stl_parts); if (Array.isArray(arr)) return arr; } catch (_) { /* bozuksa eski alana düş */ }
+    }
+    if (!p.stl_file) return [];
+    let analysis = null;
+    try { analysis = p.stl_analysis ? JSON.parse(p.stl_analysis) : null; } catch (_) { analysis = null; }
+    return analysis ? [{ file: p.stl_file, name: p.stl_name || 'model.stl', qty: 1, no_support: false, analysis }] : [];
+  }
+  function stlPartsClean(parts) {
+    if (parts === null || parts === undefined || parts === '') return [];
+    const arr = typeof parts === 'string' ? JSON.parse(parts) : parts;
+    if (!Array.isArray(arr)) fail('STL parça listesi geçersiz.');
+    if (arr.length > MAX_STL_PARTS) fail(`Bir ürüne en fazla ${MAX_STL_PARTS} STL parçası eklenebilir.`);
+    return arr.map((x) => {
+      const file = stlFileName(x && x.file) || fail('STL parçasının dosyası eksik.');
+      const qty = Math.round(Number(x.qty ?? 1));
+      if (!Number.isFinite(qty) || qty < 1 || qty > 999) fail('STL parça adedi 1 ile 999 arasında olmalıdır.');
+      const analysis = JSON.parse(stlAnalysisJson(x.analysis) || 'null') || fail('STL parçasının analizi eksik.');
+      return { file, name: optStr(x.name) || 'model.stl', qty, no_support: !!x.no_support, analysis };
+    });
   }
   // STL analizi için dilimleme parametreleri (ayarlar + filament yoğunluğu)
   function stlParams({ filament_id, rotate } = {}) {
@@ -252,8 +277,17 @@ function createServices(db) {
         width_mm: num(p.width_mm, 'Genişlik', { allowNull: true }), height_mm: num(p.height_mm, 'Yükseklik', { allowNull: true }),
         depth_mm: num(p.depth_mm, 'Derinlik', { allowNull: true }), notes: optStr(p.notes), updated_at: nowTs(),
         printer_id: p.printer_id ? (db.get('SELECT id FROM printers WHERE id=?', [Number(p.printer_id)]) || fail('Seçilen yazıcı bulunamadı.')).id : null,
-        stl_file: stlFileName(p.stl_file), stl_name: optStr(p.stl_name), stl_analysis: stlAnalysisJson(p.stl_analysis),
+        stl_file: stlFileName(p.stl_file), stl_name: optStr(p.stl_name), stl_analysis: stlAnalysisJson(p.stl_analysis), stl_parts: null,
       };
+      // Parça listesi gönderildiyse o esastır; eski tek-STL alanları ilk parçayla doldurulur (eski sürümler de açabilsin).
+      if (p.stl_parts !== undefined) {
+        const parts = stlPartsClean(p.stl_parts);
+        const first = parts[0] || null;
+        fields.stl_parts = parts.length ? JSON.stringify(parts) : null;
+        fields.stl_file = first ? first.file : null;
+        fields.stl_name = first ? first.name : null;
+        fields.stl_analysis = first ? JSON.stringify(first.analysis) : null;
+      }
       const keys = Object.keys(fields);
       let id = p.id;
       if (id) {

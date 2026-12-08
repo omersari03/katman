@@ -271,3 +271,31 @@ test('Filament özelliği (Mat, Silk…) kaydedilir, güncellenir ve boş bırak
   const listed = api['filaments.list']().find((f) => f.id === a.id);
   assert.equal(listed.stock_g, 1000);
 });
+
+test('Montaj ürünü: birden çok STL parçası adetleriyle kaydedilir; eski tek STL kaydı tek parça olarak okunur', async () => {
+  const { db, api } = await fresh();
+  const A = (g, min) => ({ width_mm: 50, depth_mm: 40, height_mm: 30, part_g: g, support_g: 2, print_minutes: min, volume_cm3: 10, params: { rotate: 'none' }, warnings: [] });
+  const f1 = 'a'.repeat(64) + '.stl', f2 = 'b'.repeat(64) + '.stl';
+  const p = api['products.save']({ name: 'Lamba', price_kurus: TL(300), weight_g: 0, support_g: 0, waste_g: 0, print_minutes: 0,
+    stl_parts: [{ file: f1, name: 'govde.stl', qty: 1, analysis: A(80, 120) }, { file: f2, name: 'ayak.stl', qty: 4, no_support: true, analysis: A(10, 20) }] });
+  assert.equal(p.stl_parts.length, 2);
+  assert.deepEqual(p.stl_parts.map((x) => [x.name, x.qty, x.no_support]), [['govde.stl', 1, false], ['ayak.stl', 4, true]]);
+  assert.equal(p.stl_file, f1); // eski sürümler ilk parçayı görür
+  // kopyalama parçaları da taşır
+  const c = api['products.duplicate'](p.id);
+  assert.equal(api['products.get'](c.id).stl_parts.length, 2);
+  // parça listesi boşaltılınca STL bağlantısı tamamen kalkar
+  const e = api['products.save']({ ...p, stl_parts: [] });
+  assert.equal(e.stl_parts.length, 0);
+  assert.equal(e.stl_file, null);
+  // geçersiz girdiler
+  assert.throws(() => api['products.save']({ ...p, stl_parts: [{ file: '../x.stl', analysis: A(1, 1) }] }), /Geçersiz STL/);
+  assert.throws(() => api['products.save']({ ...p, stl_parts: [{ file: f1, qty: 0, analysis: A(1, 1) }] }), /adedi/);
+  // eski kayıt: yalnızca stl_file/stl_analysis dolu
+  const old = api['products.save']({ name: 'Eski', price_kurus: TL(10), weight_g: 0, support_g: 0, waste_g: 0, print_minutes: 0, stl_file: f2, stl_name: 'eski.stl', stl_analysis: JSON.stringify(A(5, 5)) });
+  const g = api['products.get'](old.id);
+  assert.equal(g.stl_parts.length, 1);
+  assert.equal(g.stl_parts[0].name, 'eski.stl');
+  assert.equal(g.stl_parts[0].qty, 1);
+  assert.ok(db);
+});

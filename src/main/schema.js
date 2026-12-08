@@ -419,6 +419,12 @@ const v6 = `
 ALTER TABLE filaments ADD COLUMN feature TEXT;
 `;
 
+// v7: montaj ürünleri için ürün başına birden çok STL parçası (JSON dizi: file, name, qty, no_support, analysis).
+// Eski tek STL sütunları (stl_file, stl_name, stl_analysis) ilk parçayı tutmaya devam eder.
+const v7 = `
+ALTER TABLE products ADD COLUMN stl_parts TEXT;
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -426,6 +432,7 @@ const migrations = [
   { version: 4, sql: v4, seed: seedV4 },
   { version: 5, sql: v5 },
   { version: 6, sql: v6 },
+  { version: 7, sql: v7 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

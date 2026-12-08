@@ -62,6 +62,10 @@ Yazıcılarım'da her yazıcıya **Ortalama güç (W)** girin (baskı sırasınd
 - **Baskı süresi**: basılacak malzeme miktarından ve katman sayısından.
 - **Ürün görseli**: modelin görüntüsü oluşturulup ürün görseli yapılır.
 
+**3MF dosyaları:** STL'nin yanında `.3mf` dosyası da eklenebilir (Bambu Studio, Orca, PrusaSlicer, Cura, Fusion 360 çıktıları). 3MF'teki bütün nesneler plakadaki yerleşimleriyle tek parça olarak okunur; aynı nesne plakada birden çok kez varsa her biri sayılır. Dosya olduğu gibi saklanır ve **3MF indir** ile geri alınabilir. Dilimleyici ayarları (dolgu, hız vb.) 3MF'ten okunmaz; hesap Ayarlar → Maliyet → STL analizi değerleriyle yapılır.
+
+**Montaj ürünleri (birden çok parça):** Parçaları ayrı ürün olarak açmanıza gerek yok. STL seçerken birden çok dosyayı birlikte seçin (veya hepsini birlikte sürükleyin) ya da sonradan **Parça ekle (STL)** ile tek tek ekleyin. Her parçanın **Adet** kutusu vardır (ör. 4 ayak). Ürünün ağırlığı, desteği ve baskı süresi bütün parçaların adetle çarpılmış toplamıdır; ölçüler en büyük parçadan alınır (yazıcıya sığma kontrolü için). Parça ekleyince, çıkarınca veya adedini değiştirince STL'den gelen alanlar kendiliğinden güncellenir; elle değiştirdiğiniz alanlara (Manuel) dokunulmaz. Filamenti değiştirdiyseniz **Tümünü yeniden hesapla** ile bütün parçaları yeni malzemeye göre hesaplatın. Her parçanın yönü **Yeniden hesapla**, dosyası **STL indir** ile ayrı ayrı yönetilir.
+
 Açılan pencerede modeli fareyle döndürebilir, **baskı yönünü** değiştirebilirsiniz (destek ihtiyacı yöne göre değişir). Hangi değerlerin ürüne aktarılacağını işaretleyip **Ürüne aktar** deyin. Aktarılan alanların yanında **STL**, sonradan elle değiştirdiklerinizin yanında **Manuel** yazar. STL yüklemeden her şeyi elle girmeye devam edebilirsiniz.
 
 Bu değerler **tahmindir**; dilimleyici (Cura, Bambu Studio, PrusaSlicer, Orca) yerine geçmez. Doğruluğu artırmak için:
