@@ -21,7 +21,7 @@ L.pages.uretim = async (view) => {
     <div class="kcol line-pending" id="pendingCol"><div class="kcol-head"><b>Atanmayı bekleyenler</b><b class="muted">${data.pending.reduce((a, p) => a + p.remaining, 0)} adet</b></div>
       <div class="kcol-body">${data.pending.length ? data.pending.map((it) => `<div class="kcard" draggable="true" data-item="${it.item_id}" style="--c:${it.priority === 'acil' ? 'var(--red)' : 'var(--gold)'}">
         <div class="top"><span>${L.esc(it.order_no)}</span><span>${it.due_date ? L.date(it.due_date) : ''}</span></div>
-        <div class="who">${L.esc(it.name)}${it.variant_name ? ` <span class="muted small">· ${L.esc(it.variant_name)}</span>` : ''}${it.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</div>
+        <div class="who with-img">${L.prodImg(it.product_image, 'lg')}<span>${L.esc(it.name)}${it.variant_name ? ` <span class="muted small">· ${L.esc(it.variant_name)}</span>` : ''}${it.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span></div>
         <div class="items">${L.esc(it.ship_name || '')} · ${L.esc(L.statusLabel(it.order_status))}<br>${L.num(it.weight_g, 1)} g · ${L.minutes(it.print_minutes)} / adet${it.filament_name ? ' · ' + L.esc(it.filament_name) : ''}</div>
         <div class="bottom"><b>Kalan ${it.remaining} / ${it.qty} adet</b><button class="btn sm" data-assign="${it.item_id}">Ata</button></div></div>`).join('')
         : '<div class="muted small" style="text-align:center;padding:18px">Atanmayı bekleyen ürün yok.</div>'}</div></div>
@@ -189,7 +189,7 @@ function jobCard(j, inPlate = false) {
   const run = j.status === 'basiyor';
   return `<div class="kcard jcard ${run ? 'running' : ''} ${inPlate ? 'in-plate' : ''}" data-job="${j.id}" data-status="${j.status}" draggable="${run || inPlate ? 'false' : 'true'}" style="--c:${run ? 'var(--blue)' : JOB_COLOR[j.kind]}">
     <div class="top"><span>${!run && !inPlate ? `<input type="checkbox" data-sel="${j.id}" title="Tabla için seç" style="width:auto;margin:0 6px 0 0;vertical-align:-2px">` : ''}${j.order_no ? `<a href="#" data-order="${j.order_id}">${L.esc(j.order_no)}</a>` : L.esc(j.kind_label)}</span><span>${run && !inPlate ? '<b style="color:var(--blue)">BASIYOR</b>' : j.due_date ? L.date(j.due_date) : ''}</span></div>
-    <div class="who">${L.esc(j.title)} <span class="muted">× ${j.qty}</span>${j.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</div>
+    <div class="who with-img">${L.prodImg(j.product_image, inPlate ? '' : 'lg')}<span>${L.esc(j.title)} <span class="muted">× ${j.qty}</span>${j.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span></div>
     <div class="items">${j.ship_name ? L.esc(j.ship_name) + ' · ' : ''}${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${j.filament_name ? ' · ' + L.esc(j.filament_name) : ''}${run && j.started_at ? `<br>Başladı: ${L.dateTime(j.started_at)}` : ''}${j.fire_grams ? `<br><span class="neg">Fire: ${L.grams(j.fire_grams)}</span>` : ''}</div>
     ${j.warnings.map((w) => `<div class="job-warn">${L.icon('alert')} ${L.esc(w)}</div>`).join('')}
     <div class="job-actions">${inPlate ? (run ? '' : `<button class="btn sm ghost" data-act="unplate" data-job="${j.id}">Tabladan çıkar</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`) : run

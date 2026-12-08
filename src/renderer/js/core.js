@@ -302,3 +302,24 @@ L.render = async () => {
   }
 };
 document.addEventListener('click', (e) => { if (e.target.closest('[data-retry]')) L.render(); });
+
+// Ürün görseli küçük resimleri (sipariş listesi, pano, üretim hattı)
+L.prodImg = (img, cls = '') => (img
+  ? `<img class="pthumb ${cls}" src="${L.imgUrl(img)}" alt="" loading="lazy">`
+  : `<span class="pthumb noimg ${cls}">${L.icon('box')}</span>`);
+// "a.png|b.png" veya dizi → üst üste binen küçük resimler; fazlası "+N"
+L.prodThumbs = (images, { max = 4, cls = '' } = {}) => {
+  const list = (Array.isArray(images) ? images : String(images || '').split('|')).filter(Boolean);
+  if (!list.length) return `<span class="pthumbs ${cls}">${L.prodImg(null)}</span>`;
+  const more = list.length - max;
+  return `<span class="pthumbs ${cls}">${list.slice(0, more > 0 ? max - 1 : max).map((x) => L.prodImg(x)).join('')}${more > 0 ? `<span class="pthumb more">+${more + 1}</span>` : ''}</span>`;
+};
+// Görsel dosyası silinmiş / taşınmışsa kırık resim yerine boş kutu gösterilir
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.classList.contains('pthumb')) return;
+  if (img.dataset.broken) return;
+  img.dataset.broken = '1';
+  img.classList.add('noimg');
+  img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 40 40" fill="none" stroke="#B39C87" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>');
+}, true);

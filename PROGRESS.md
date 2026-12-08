@@ -1,5 +1,10 @@
 # İlerleme raporu
 
+## Sürüm 0.13.0 — Siparişlerde ve üretim hattında ürün görselleri (08.12.2026)
+- `orders.list` artık `item_images` döndürür (siparişteki ürünlerin farklı görselleri, `|` ile); üretim işleri `product_image` taşır.
+- `L.prodImg` / `L.prodThumbs` (core.js): küçük resim ve üst üste binen küçük resim grubu; dosyası bulunamayan görselde yer tutucu.
+- Sipariş listesi, sipariş panosu, sipariş ayrıntısı ürün tablosu, üretim hattı bekleyenler ve iş kartları.
+
 ## Sürüm 0.12.0 — Dilimlenmiş dosyadan (G-code / .gcode.3mf) ürün bilgisi doldurma (08.12.2026)
 - `src/main/gcode.js`: Orca tabanlı (Anycubic Slicer Next, OrcaSlicer, Bambu Studio), PrusaSlicer ve Cura G-code yorumlarından süre, filament başına gram / renk / tür / ad, destek filamenti, tabladaki adet, katman / dolgu / nozul, yükseklik ve PNG önizleme; .gcode.3mf'te `slice_info.config` + `plate_N.gcode` + `plate_N.png` (çok plakalı). Büyük G-code'un yalnızca baş ve son 3 MB'ı okunur.
 - `sys.slicedImport`: dosya seçimi ve okuma; önizleme data URL olarak döner.

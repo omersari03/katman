@@ -182,7 +182,7 @@ function createProduction(db, ctx) {
     return db.all(`SELECT j.*, pr.name AS printer_name, pr.bed_x_mm, pr.bed_y_mm, pr.bed_z_mm, pr.filament_id AS printer_filament_id, pr.status AS printer_status,
         f.name AS filament_name, f.material AS filament_material,
         oi.order_id, oi.variant_name, oi.qty AS item_qty, oi.produced_qty AS item_produced, o.order_no, o.ship_name, o.due_date, o.priority, o.status AS order_status,
-        COALESCE(oi.product_id, j.product_id) AS dims_product_id, pd.width_mm, pd.depth_mm, pd.height_mm,
+        COALESCE(oi.product_id, j.product_id) AS dims_product_id, pd.width_mm, pd.depth_mm, pd.height_mm, pd.image AS product_image,
         (SELECT COALESCE(SUM(-m.grams),0) FROM filament_movements m WHERE m.job_id=j.id AND m.kind='fire') AS fire_grams
       FROM print_jobs j JOIN printers pr ON pr.id=j.printer_id
         LEFT JOIN filaments f ON f.id=j.filament_id

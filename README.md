@@ -106,6 +106,9 @@ Tek baskıda birden çok renk çıkan ürünler (ör. kahve, beyaz ve sarıdan o
 ### Dilimlenmiş dosyadan doldurma (G-code, isteğe bağlı)
 Ürün formu → Üretim bilgileri → **Dilimlenmiş dosyadan doldur (G-code)**. Dilimleyiciden (Anycubic Slicer Next, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura) aldığınız **.gcode** veya **.gcode.3mf** dosyasını seçin. Dilimleyicinin kesin baskı süresi, her filamentin gramı, rengi / türü, destek filamenti, tabladaki adet ve önizleme resmi okunur. Her filament stoktaki en yakın filamente eşlenir (tür + renk); rolünü (ana / ek renk / destek) kontrol edip **Ürüne aktar** deyin. Süre ve gramlar tabladaki adede bölünerek ürün başına yazılır. Kullanmak zorunlu değildir; değerleri elle girmeye devam edebilirsiniz.
 
+### Ürün görselleri siparişlerde ve üretim hattında
+Sipariş listesinde, sipariş panosunda ve sipariş ayrıntısında siparişteki ürünlerin görselleri küçük resim olarak görünür (fazlası "+N"). Üretim hattında bekleyen ürün ve yazıcı sırasındaki iş kartlarında ürün görseli vardır. Görseli olmayan ya da dosyası bulunamayan üründe boş kutu simgesi çıkar.
+
 ### Rakamlar ne anlatıyor?
 
 - **Ciro**: sipariş tutarları (sipariş tarihine göre). İptal ve iade edilen siparişler dahil değildir.

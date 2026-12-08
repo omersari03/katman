@@ -674,7 +674,9 @@ function createServices(db) {
     }
     const rows = db.all(`SELECT o.*, c.instagram, c.first_name, c.last_name,
         (SELECT COALESCE(SUM(qty),0) FROM order_items oi WHERE oi.order_id=o.id) AS item_count,
-        (SELECT GROUP_CONCAT(name || CASE WHEN variant_name IS NOT NULL THEN ' (' || variant_name || ')' ELSE '' END || ' x' || qty, ', ') FROM order_items oi WHERE oi.order_id=o.id) AS item_summary
+        (SELECT GROUP_CONCAT(name || CASE WHEN variant_name IS NOT NULL THEN ' (' || variant_name || ')' ELSE '' END || ' x' || qty, ', ') FROM order_items oi WHERE oi.order_id=o.id) AS item_summary,
+        (SELECT GROUP_CONCAT(img, '|') FROM (SELECT p.image AS img FROM order_items oi JOIN products p ON p.id=oi.product_id
+          WHERE oi.order_id=o.id AND p.image IS NOT NULL AND p.image<>'' GROUP BY p.image ORDER BY MIN(oi.id))) AS item_images
       FROM orders o LEFT JOIN customers c ON c.id=o.customer_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY o.order_date DESC, o.id DESC LIMIT 2000`, params);
     const t = today();

@@ -389,3 +389,21 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .sliced-fils{display:flex;flex-direction:column;gap:6px}
 .sliced-thumb{border:1px solid var(--line);border-radius:12px;background:#1d1f24;padding:8px;margin-bottom:10px;text-align:center}
 .sliced-thumb img{max-width:100%;max-height:260px;object-fit:contain}
+
+/* ürün görseli küçük resimleri */
+.pthumb{width:34px;height:34px;flex:0 0 34px;border-radius:8px;object-fit:cover;background:var(--surface-2);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;font-weight:600}
+.pthumb svg{width:16px;height:16px}
+.pthumb.noimg{object-fit:contain}
+.pthumb.lg{width:46px;height:46px;flex-basis:46px;border-radius:10px}
+.pthumb.lg svg{width:20px;height:20px}
+.pthumbs{display:inline-flex;flex:0 0 auto}
+.pthumbs .pthumb{box-shadow:0 0 0 2px var(--surface)}
+.pthumbs .pthumb + .pthumb{margin-left:-10px}
+.pthumbs.lg .pthumb{width:42px;height:42px;flex-basis:42px}
+.pthumbs.lg .pthumb + .pthumb{margin-left:-12px}
+.order-prods{display:flex;align-items:center;gap:10px;min-width:0}
+.order-prods > span:last-child{min-width:0}
+.kcard .items.order-prods{margin-top:6px}
+.who.with-img{display:flex;align-items:center;gap:10px}
+.who.with-img > span{min-width:0}
+.kcard .items.order-prods{flex-direction:column;align-items:flex-start;gap:6px}
