@@ -1,0 +1,52 @@
+# Bağımlılıklar ve derleme çıktıları / dependencies and build output
+node_modules/
+dist/
+out/
+
+# GERÇEK VERİ ASLA DEPOYA GİRMEZ / real business data never goes into the repository
+# (veritabanı, yedekler, görseller, STL modelleri, dışa aktarılan raporlar)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+yedekler/
+gorseller/
+modeller/
+modeller-arsivi/
+Katman Veri/
+
+# Yalnızca bu bilgisayarda kalan özel dosyalar (ör. işletme logosu)
+ozel/
+.program-ayarlari/
+*.xlsx
+*.xls
+*.pdf
+*.stl
+*.3mf
+
+# Deneme modu verisi (örnek veri DENEME-BASLAT.cmd ile yeniden üretilir)
+deneme/
+
+# Kök dizindeki çalışma kopyası; programla gelen katalog assets/ içindedir
+/yazici-katalogu.csv
+
+# Gizli bilgiler / secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+
+# Günlükler ve sistem dosyaları / logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editör ve yapay zekâ aracı ayarları / editor and tool settings
+.vscode/
+.idea/
+.claude/

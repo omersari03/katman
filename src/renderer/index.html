@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Katman</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img id="brandLogo" alt="Logo">
+        <div class="txt"><div class="t1" id="brandName">KATMAN</div><div class="t2">3D BASKI</div></div>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-foot">
+        <button class="btn ghost icon" id="collapseBtn" title="Menüyü daralt/genişlet"></button>
+        <button class="btn ghost icon" id="themeBtn" title="Tema değiştir"></button>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="globalSearch" placeholder="Sipariş no, müşteri, telefon, @instagram veya ürün ara…" autocomplete="off">
+          <span class="kbd">Ctrl K</span>
+          <div class="search-results" id="searchResults" hidden></div>
+        </div>
+        <div class="top-actions" id="topActions"></div>
+      </header>
+      <main class="view" id="view"></main>
+    </div>
+  </div>
+  <div class="toasts" id="toasts"></div>
+
+  <script src="js/core.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/print.js"></script>
+  <script src="js/stlview.js"></script>
+  <script src="js/pages/dashboard.js"></script>
+  <script src="js/pages/neworder.js"></script>
+  <script src="js/pages/orders.js"></script>
+  <script src="js/pages/products.js"></script>
+  <script src="js/pages/customers.js"></script>
+  <script src="js/pages/stock.js"></script>
+  <script src="js/pages/finance.js"></script>
+  <script src="js/pages/reports.js"></script>
+  <script src="js/pages/settings.js"></script>
+  <script src="js/pages/production.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

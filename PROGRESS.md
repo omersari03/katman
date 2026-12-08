@@ -1,0 +1,131 @@
+# İlerleme raporu
+
+## Ad değişikliği ve GitHub hazırlığı (08.12.2026)
+- Program adı **Katman** oldu; yeni katman logosu (`assets/logo.svg`, PNG'ler `scripts/render-logo.js` ile üretilir). Instagram adı kaldırıldı. Sipariş öneki varsayılanı `SP`.
+- Ayarlar → İşletme → **Logo seç**: işletme kendi logosunu seçebilir (kenar çubuğu, sipariş özeti, raporlar). Eski logo yalnızca bu bilgisayarda `ozel/` klasöründe (depoya girmez).
+- Uyumluluk için iç adlar korundu: `lume.db`, `lume-…` yedek adı, `LUME_*` ortam değişkenleri, appId, eski veri klasörü `Lume Studio Veri` ve eski ayar klasörü (varsa onlar kullanılır; mevcut kurulum verisini bulur).
+- README (TR/EN), MIT LICENSE, CONTRIBUTING, .gitignore yazıldı. Depoya giden dosyalarda veritabanı, müşteri/sipariş verisi, şifre, kişisel e-posta taranıp bulunmadı.
+- GitHub'a tek temiz kayıtla (eski geçmiş yerelde `gecmis-yerel` dalında) **gizli** depo olarak yüklendi. Herkese açma kullanıcı onayı bekliyor.
+- Testler 60/60. Yeni kurulum dosyası bu değişikliklerle henüz üretilmedi.
+
+## Sürüm 0.4.0 kurulum dosyası (08.12.2026)
+`dist/Katman Setup 0.4.0.exe` (≈138 MB, imzasız) — 0.3.0 + kalıcı silme ve yazıcı gücü. Testler 60/60.
+Paketlenmiş program örnek veriyle açıldı: sürüm 0.4.0, eski veri güncellemeden önce yedeklendi, katalogda 52 model, filament silmede `silme-oncesi` yedeği alındı, konsolda hata yok.
+Denenmeyen: kurulum sihirbazı ve temiz Windows'ta kurulum (Test 20).
+
+## Ek — Kalıcı silme ve yazıcı gücü (08.12.2026) · kullanıcı onayladı
+Durum: kod tamam, otomatik testler geçti, örnek veriyle arayüzde denendi. Veritabanı sürüm 5 (güncelleme öncesi otomatik yedek).
+1. **Kalıcı sil** düğmesi: filament (detay penceresi), müşteri (müşteri kartı), sipariş (detay altı), ürün (ürün formu), yazıcı (yazıcı detayı), katalog modeli (katalog formu).
+2. Kural: kullanılmış kayıt silinmez; pencere nedenleri madde madde ve alternatifi gösterir ("Pasife al", "Kullanımdan kaldır", "İptal edildi + arşiv").
+   - Filament: yalnızca açılış stoğu/düzeltme hareketi varsa silinir (hareketleriyle). Üründe/seçenekte, siparişte, yazıcıda, üretim işinde, tüketim/fire hareketinde kullanıldıysa silinmez.
+   - Müşteri: siparişi yoksa (arşivdekiler dahil).
+   - Sipariş: ödeme (iptal edilmiş dahil), kargo ücreti, üretim, filament hareketi, üretim hattı işi yoksa; satırları ve durum geçmişiyle silinir. Sipariş numarası tekrar kullanılmaz.
+   - Ürün: siparişte veya üretim işinde kullanılmadıysa (seçenekleri ve maliyet geçmişiyle).
+   - Yazıcı: hiç üretim işi yoksa; ürünlerdeki yazıcı bağı kaldırılır, ürünün güç değeri korunur.
+   - Katalog modeli: bağlı yazıcı yoksa.
+3. Her silmede açık onay ("geri alınamaz"), silmeden hemen önce doğrulanan yedek (`yedekler/lume-…-silme-oncesi`; yedek doğrulanamazsa silinmez) ve denetim kaydı. Engel kontrolü hem arayüzde hem serviste yapılır.
+4. Finans kayıtlarına (gelir/gider/ödeme) silme eklenmedi; mevcut "İptal" kullanılır.
+5. **Yazıcı gücü**: Yazıcılarım ve Yazıcı kataloğunda "Ortalama güç (W)". Katalogdan model seçilince dolar; paketteki katalogda güç bilgisi yok, boş gelir (tahmin yok). CSV'de isteğe bağlı `guc_w` sütunu okunur. Ürün formunda "Yazıcı" seçimi: seçilince "Yazıcı gücü" o yazıcının gücüyle dolar (değiştirilebilir), seçim üründe saklanır. Güç girilmemiş yazıcıda uyarı verir, alanı değiştirmez. Eski siparişlerin maliyeti değişmez.
+
+### Testler (`npm test`): 60 / 60 başarılı
+Yeni `tests/deletion.test.js` (8 test): filament silme ve engelleri, müşteri, yanlış sipariş (kasa/stok/rezerv/numara), ödemeli-iptal ödemeli/üretimli/fireli/kargolu/hattaki siparişin silinmemesi, ürün-yazıcı-katalog, yazıcı gücü (katalogdan dolma, elle değer, doğrulama, elektrik maliyeti 95 W × 5 sa × 2 TL = 0,95 TL), CSV `guc_w`, v4→v5 güncellemesi ve yedek.
+Arayüzde örnek veriyle denendi: yeni filamentin silinmesi (onay penceresi, liste ve bildirim), müşteri silme ve siparişi olan müşteride engel penceresi, yanlış sipariş silme ve ödemeli siparişte engel, katalog modeli silme, ürün formunda yazıcı seçince gücün 110 W dolması ve elektrik maliyetinin güncellenmesi. Her silmede `silme-oncesi` yedeği oluştu. Konsolda hata yok.
+Denenmeyen: yazıcı detayındaki "Kalıcı sil" ekranda tıklanmadı (servis testi var); kurulum dosyası bu ek için üretilmedi.
+
+## Sürüm 0.3.0 kurulum dosyası (08.12.2026)
+`dist/Katman Setup 0.3.0.exe` (≈138 MB, imzasız) — Aşama 1, STL indir ve Aşama 2'yi içerir. Testler 52/52.
+Paketlenmiş program (`dist/win-unpacked`) örnek veriyle açıldı: sürüm 2 verisi güncellemeden önce yedeklendi, katalogda 52 model yüklendi, yazıcı eklenip üretim hattı göründü, manuel yedek doğrulandı, konsolda hata yok.
+Denenmeyen: kurulum sihirbazının kendisi ve temiz bir Windows'ta kurulum (Test 20). İmza olmadığı için Windows "bilinmeyen yayıncı" uyarısı verebilir.
+
+## Aşama 2 — Üretim hattı (08.12.2026) · kullanıcı onayladı
+Durum: kod tamam, otomatik testler geçti, örnek veriyle arayüzde denendi, kullanıcı onayladı. Veritabanı sürüm 4 (güncelleme öncesi otomatik yedek örnek veride doğrulandı).
+1. **Yazıcı kataloğu** (Üretim → Yazıcı kataloğu): `assets/yazici-katalogu.csv` (52 model) ilk açılışta yüklenir; CSV'de boş olan değerler boş kalır, tahmin edilmez. Kayıtlar düzenlenebilir, yeni model eklenebilir. "CSV'den içe aktar" yalnızca katalogda olmayan modelleri ekler (düzenlenmiş kayıtların üzerine yazmaz); hatalı satırlar satır numarasıyla gösterilir.
+2. **Yazıcılarım**: katalogdan model seçince teknik bilgiler dolar (değiştirilebilir) ya da tamamen elle girilir. Ad, nozzle çapı, takılı filament, not, durum (Boşta / Basıyor / Bakımda / Arızalı).
+3. **Üretim hattı**: solda atanmayı bekleyen sipariş ürünleri (kalan adet = sipariş adedi − üretilen − hatta olan), her yazıcı için bir sütun. Atama yalnızca elle: sürükle-bırak veya "Ata" (adet seçilerek bölünebilir). İşler "Böl" ile ikiye ayrılır, "Taşı" veya sürükleyerek başka yazıcıya geçer, ↑/↓ ile sırası değişir, × ile sıradan çıkar. Otomatik atama yok.
+4. **Elle iş**: siparişe bağlı olmayan stok/deneme baskısı (ürün seçilirse gram/süre/filament üründen gelir).
+5. **Başlat / Bitir / Fire**: Başlat yazıcıyı "Basıyor" yapar (yazıcı başına tek çalışan iş; Bakımda/Arızalı yazıcıda başlatılamaz). Bitir gerçek gram ve süreyi alır; siparişte mevcut "Üretildi" kaydını yapar, filament stoktan **bir kez** düşer (hareket işe bağlanır, tekrar bitirilemez). Fire mevcut fire kaydını yapar, iş başa döner, yazıcı boşa çıkar. Siparişteki elle "Üretildi" hatta olan adetleri aşamaz.
+6. **Yazıcı detayı**: yazıcı başlığına tıklayınca durum düğmeleri, şu an basılan, sıradaki işler (toplam süre), geçmiş (gerçek ve tahmini gram/süre), fire kayıtları, teknik bilgiler.
+7. **Sığma uyarısı**: ürün ölçüsü yazıcının baskı alanına sığmıyorsa kartta kırmızı uyarı (X/Y 90° döndürme hesaba katılır). Engellemez. Ölçü yoksa "ölçü yok" denir. Takılı filament farklıysa ve sipariş iptal edildiyse de uyarı çıkar.
+8. Ürün maliyet hesabı değişmedi. Sipariş durumları otomatik değişmez.
+
+### Testler (`npm test`): 52 / 52 başarılı
+Yeni `tests/production.test.js` (11 test): CSV okuma (BOM, `;`, tırnak, boş alan, sayı hatası), katalog yüklemesinde 52 satırın birebir aktarılması ve boşların boş kalması, düzenleme/ekleme/yeniden içe aktarmada üzerine yazmama, yazıcı kaydı ve katalogdan doldurma, atama/bölme/silme ve hatta olan adet sınırı, sıralama ve taşıma, başlat/bitir ile filamentin tek düşmesi ve tekrar bitirilememesi, fire, elle iş, sığma hesabı, iptal edilen sipariş, v3→v4 güncellemesinde veri korunması ve yedek.
+Arayüzde örnek veriyle denendi (`deneme/ornek-veri` kopyası): katalog ekranı, katalogdan yazıcı ekleme (alanlar doldu), yazıcı listesi, sürükleyerek ve "Ata" ile atama (adet bölme), farklı filament uyarısı, başlat → bitir (152,5 g / 95 dk geçmişte göründü), başlat → fire (iş sıraya döndü, kartta "Fire: 35 g"), elle iş ekleme, yazıcı detayı, siparişte "Hatta: 4", sığmayan ürün uyarısı (200×150×220 mm → 180 mm alan). Konsolda program hatası yok.
+Denenmeyen: gerçek fareyle sürükleme (olaylar programla tetiklendi); CSV içe aktarmanın dosya seçme penceresi (içe aktarma mantığı testte denendi); kurulum dosyası bu aşama için oluşturulmadı.
+
+## Aşama 1 — Düzeltmeler (08.12.2026) · kullanıcı onayladı
+Durum: kod tamam, otomatik testler geçti, örnek veriyle arayüzde denendi, kullanıcı onayladı.
+1. Kargoya ödenen tutar seçilen kasa/bankadan düşer, kârda tek sayılır (sipariş maliyetinde). Siparişe bağlı kargo gideri Finans'tan iptal edilemez; siparişten düzeltilir.
+2. Elektrik, Makine bakımı (ve Satış komisyonu) giderleri kasadan düşer, kâra ikinci kez girmez. Ayarlar → Listeler'den değiştirilebilir.
+3. İade/iptal edilen siparişlerin kargo ve harcanan filament zararı Finans ve Genel özet raporunda "İade/iptal zararı" satırında; sipariş detayında ve sipariş listesi raporunda negatif kâr olarak görünür.
+4. Komisyon sipariş oluşurken toplam tutar üzerinden hesaplanıp siparişe yazılır; sipariş, sepet, özet ve ürün kârından düşer. Eski siparişlerde 0.
+5. Üretime başlamamış siparişte "Ürünleri düzenle" (ürün ekle/çıkar, adet, fiyat, indirim, kargo/ek ücret). Fazla ödeme uyarısı, zaman çizelgesi kaydı.
+6. Panoda "Kargoya verildi"ye taşıma kargo penceresi açar (vazgeçilirse kart yerinde kalır); "Teslim edildi" onay ister.
+7. (Ek) Ürün formundaki STL kutusunda "STL indir": kaydetme penceresi orijinal adla açılır, dosya kopyalanır (programdaki silinmez). Sıra: `modeller` → yedekteki `modeller-arsivi` (ayarlı yedek klasörü ve varsayılan `yedekler`). İçerik parmak iziyle (sha256) doğrulanır; bozuk kopya verilmez. Hiçbir yerde yoksa açık mesaj. Kod: `src/main/stlstore.js`, IPC `sys.stlExport`.
+- Veritabanı sürüm 3; güncelleme öncesi otomatik yedek alınıyor (örnek veride doğrulandı).
+- Deneme modu: `DENEME-BASLAT.cmd` örnek veriyle ayrı klasörde açar (ayrı ayarlar, ekranda kırmızı "DENEME MODU" yazısı); `DENEME-SIFIRLA.cmd` deneme verisini sıfırlar. Gerçek veriye dokunmaz.
+
+### Testler (`npm test`): 41 / 41 başarılı
+Ek: `tests/stlstore.test.js` (5 test): modeller'den kopyalama ve kaynağın korunması, arşivden alma, hiçbir yerde yok mesajı, bozuk kopyanın reddi ve sağlam arşiv kopyasına geçiş, yol enjeksiyonu / ad temizleme / kaynağın üzerine yazmama.
+STL indir arayüzde: düğme görünüyor; dosya hiçbir yerde yokken mesaj doğru. Windows kaydetme penceresi otomatik testte sürülemediği için başarılı kaydetme elle denenmeli.
+Yeni `tests/stage1.test.js` (7 test, beklenen değerler elle hesaplandı): kargo/kasa/kâr ve düzeltme, elektrik-bakım çift sayımı, güncellemede kullanıcı ayarının korunması + yedek, iade/iptal zararı (fire tekrar sayılmadan), komisyon (eski sipariş, sepet, rapor, elle gider), ürün düzenleme ve kilitlenme koşulları, kargoya vermenin tek işlem olması.
+Arayüzde örnek veriyle denendi: düzenleme sayfası ve kaydetme, panodan kargoya taşıma penceresi ve kayıt, teslim onayı ve vazgeçme, iade sonrası Finans ve sipariş detayında zarar, Genel özet raporu. Konsolda hata yok.
+Denenmeyen: gerçek fareyle sürükleme (olaylar programla tetiklendi); kurulum dosyası bu aşama için oluşturulmadı.
+Not: örnek veride daha önce girilmiş "Elektrik" gideri artık kârdan düşmüyor (istenen davranış); gerçek verinizde de geçmiş elektrik/bakım giderleri için kâr rakamı bu kadar yükselir.
+
+---
+
+## Sürüm 0.2.0 (08.12.2026) — STL'den otomatik hesap
+- Ürün formunda STL yükleme (dosya seçme veya sürükle-bırak). İkili ve ASCII STL.
+- Otomatik: ölçüler, hacim, yüzey, ürün ağırlığı (filament yoğunluğuna göre), destek ihtiyacı ve ağırlığı, baskı süresi, katman sayısı, ürün görseli.
+- Döndürülebilir 3D önizleme, destek gereken yüzeylerin vurgulanması, baskı yönü seçimi ve yeniden analiz.
+- Aktarılacak değerler seçilebilir; alanlarda "STL" / "Manuel" işareti. Elle giriş tamamen opsiyonel olarak duruyor.
+- Dilimleyici sonucuyla kalibrasyon (gramaj ve süre katsayısı). Ayarlar → Maliyet'te dilimleme varsayımları.
+- Uyarılar: açık (kapalı olmayan) model, ters normaller, şüpheli birim (çok küçük/büyük model).
+- STL dosyaları `modeller/` klasöründe, yedeklerde ortak `modeller-arsivi`nde (tekrar kopyalanmaz).
+- **Veri güvenliği**: program güncellemesi veritabanı yapısını değiştirmeden önce otomatik yedek alır.
+
+### Testler (`npm test`): 29 / 29 başarılı
+Yeni: 20 mm küp (bağımsız elle hesap), ASCII/ikili eşitliği, mantar şeklinde destek ve ters çevirme, dolgu/yoğunluk/kalibrasyon, ters normal/açık model/bozuk dosya, STL alanlarının ürün kaydında saklanması ve yol enjeksiyonunun reddi, v1→v2 şema güncellemesinde veri korunması ve öncesinde yedek kancası.
+
+Elle doğrulananlar (gerçek uygulamada, 0.1.0 örnek verisiyle): 0.1.0 veritabanı açılınca güncelleme öncesi yedeği alındı ve veriler korundu; test STL'si yüklendi, analiz penceresi, döndürme/ters çevirme, kalibrasyon (20 g / 50 dk girildi, tahmin 19,9 g / 50 dk oldu), ürüne aktarma, STL/Manuel işaretleri, otomatik ürün görseli, kaydetme ve yeniden açma, ayarlar ekranı. Konsolda hata yok. 640 bin üçgenli modelin analizi ≈ 0,5 sn.
+
+Denenmeyen: sürükle-bırak ile yükleme otomatik testte çalıştırılamadı (dosya seçme yolu denendi); elle denenmeli.
+
+Bilinen sınırlar: tahminler dilimleyiciyle birebir aynı değildir (kalibrasyon önerilir). Destek hesabı ağaç (tree) destek değil normal destek varsayar. Model otomatik yatırılmaz; yön elle seçilir. Çok parçalı 3MF dosyaları desteklenmez.
+
+---
+
+## Sürüm 0.1.0
+
+## Çalışan modüller
+- **Yönetim paneli**: bugün, son 7 gün, ay ve yıl cirosu, bekleyen tahsilat, brüt ve işletme kârı, kasa/banka, 30 günlük satış grafiği, sipariş durum dağılımı, geciken ve yaklaşan teslimler, en çok satanlar, kritik stok, hızlı işlemler. Tüm rakamlar veritabanından hesaplanır.
+- **Yeni sipariş (sepet)**: katalog arama, kategori filtresi, varyasyon seçimi, adet, siparişe özel fiyat, satır ve sipariş indirimi, kargo ve ek ücret, katalog dışı ürün, kayıtlı müşteri tanıma, başlangıç durumu, öncelik, teslim tarihi, kapora. Canlı toplam ve işletmeye özel kâr kutusu.
+- **Siparişler**: filtreli liste (durum, ödeme, tarih, geciken, arşiv), sütun gizleme, sıralama, sayfalama, sürükle-bırak kanban panosu. Sipariş detayında durum değiştirme, kısmi üretim, fire, tahsilat, iade, ödeme iptali (iz bırakarak), alıcı ve kargo düzenleme, zaman çizelgesi, kopyalama, arşivleme.
+- **Belgeler**: sipariş özeti (yazdır/PDF, maliyet bilgisi içermez), 10×15 kargo etiketi, üretim föyü.
+- **Ürünler**: otomatik veya manuel maliyet, canlı maliyet dökümü, marj, başabaş ve önerilen fiyat, varyasyonlar (fiyat ve filament farkı), görsel, kopyalama, pasife alma, satış ve fiyat/maliyet geçmişi, kategoriler.
+- **Filament ve stok**: fiziksel, rezerve ve kullanılabilir stok, stok değeri, hareket geçmişi, giriş/düzeltme/fire, minimum stok uyarısı.
+- **Müşteriler**: kart, istatistikler (sipariş, toplam, tahsilat, açık borç), sipariş ve ödeme geçmişi.
+- **Finans**: birden fazla kasa/banka hesabı ve bakiyeler, gelir, gider, transfer, sermaye, sahip çekimi, kâr/zarar ve nakit akışı tablosu, gider dağılımı.
+- **Raporlar**: 10 rapor türü (özet, günlük, sipariş, ürün kârlılığı, varyasyon, müşteri, tahsilat, alacak, gelir-gider, filament) ve yıllık grafik. Excel, PDF ve CSV çıktısı.
+- **Ayarlar**: işletme bilgileri, maliyet parametreleri ve makine maliyeti hesaplayıcı, düzenlenebilir listeler, açık/koyu/sistem teması, veri klasörü (bulut paylaşımı), yedekleme ve geri yükleme.
+
+## Testler (`npm test`): 22 / 22 başarılı
+Taslaktaki zorunlu senaryolar: 1 (kalıcılık), 2 (sipariş toplamı), 3 (kısmi ödeme), 4 (filament maliyeti 49,50 ₺), 5 (elektrik 1,80 ₺), 6/7 (rezerv ve gerçek tüketim), 8 (fire), 9 (geçmiş maliyet korunur), 10 (iptal ve iade), 11 (kısmi üretim), 13 (transfer), 14 (çift kayıt), 15 (rapor doğrulaması), 17 (Excel/CSV Türkçe), 18 (yedek ayrı ortamda açılır).
+Ek testler: durum geçişleri, adres anlık görüntüsü, negatif stok, transaction geri alma, PDF içeriği.
+
+Elle doğrulananlar (gerçek uygulamada, örnek veriyle): 14 ekranın görüntüsü (açık ve koyu tema), arayüzden tıklanarak sipariş oluşturma, sipariş özeti/kargo etiketi/rapor PDF'leri (Türkçe karakterler doğru), otomatik ve manuel yedek ile doğrulaması. Konsolda hata yok.
+
+## Bu sürümde olmayanlar (sonraki adımlar)
+| Özellik | Not |
+|---|---|
+| Kullanıcı girişi ve roller (Test 19) | Tek kullanıcılı. Personel hesabı gerekirse eklenecek. |
+| 3D yazıcı kartları, iş emri ve tabla planlama (Test 16) | Makine maliyeti şimdilik ayarlardaki saatlik ücretle hesaplanıyor. |
+| Tedarikçi ve satın alma modülü | Filament alımı gider olarak ve stok girişi olarak ayrı ayrı giriliyor. |
+| Kalite kontrol formu | Fire kaydı ve nedenleri var, kontrol listesi yok. |
+| Tasarım dosyası, revizyon ve müşteri onayı takibi | "Tasarım / onay bekleniyor" durumu var. |
+| Takvim görünümü ve bildirim merkezi | Panelde geciken ve yaklaşan teslimler, kritik stok gösteriliyor. |
+| Kısmi kargo (bir siparişte birden çok paket) | Sipariş başına tek kargo kaydı. |
+| KDV hesabı | Fatura kesilmediği için fiyatlar tek tutar olarak tutuluyor. |
+| Excel'den ürün içe aktarma | — |
+| Temiz Windows'ta kurulum testi (Test 20) | Kurulum dosyası üretildi; temiz bir test makinesinde denenmedi (0.2.0 için de geçerli). |

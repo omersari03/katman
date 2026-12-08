@@ -1,0 +1,300 @@
+'use strict';
+// Siparişler: liste + kanban panosu + sipariş detayı.
+const KANBAN_KEYS = ['alindi', 'tasarim', 'sirada', 'uretimde', 'son_islem', 'kalite', 'paketlendi', 'kargoda', 'teslim'];
+
+L.pages.siparisler = async (view, params) => {
+  const mode = params[0] === 'kanban' ? 'kanban' : 'liste';
+  const f = L.state.orderFilters || (L.state.orderFilters = { search: '', status: 'acik', payment: '', from: '', to: '', late: false, includeArchived: false });
+  if (params[0] === 'odeme-acik') { f.payment = 'acik'; f.status = ''; }
+  view.innerHTML = `
+  <div class="page-head"><div><h1>Siparişler</h1><div class="sub">Tüm siparişleriniz, durumları ve ödemeleri</div></div>
+    <div class="actions"><div class="seg"><button data-m="liste" class="${mode === 'liste' ? 'on' : ''}">${L.icon('list')} Liste</button><button data-m="kanban" class="${mode === 'kanban' ? 'on' : ''}">${L.icon('board')} Pano</button></div>
+    <button class="btn primary" id="newOrder">${L.icon('plus')} Yeni sipariş</button></div></div>
+  <div id="ordersBody"></div>`;
+  L.$$('[data-m]', view).forEach((b) => { b.onclick = () => L.go(b.dataset.m === 'kanban' ? '#/siparisler/kanban' : '#/siparisler'); });
+  L.$('#newOrder', view).onclick = () => L.go('#/yeni-siparis');
+  const body = L.$('#ordersBody', view);
+  if (mode === 'kanban') return drawKanban(body);
+
+  body.innerHTML = `<div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="filters" style="margin:0">
+    <label class="field" style="flex:1;min-width:220px"><span>Ara</span><input type="search" id="fSearch" placeholder="Sipariş no, alıcı, telefon, @instagram, ürün, takip no" value="${L.esc(f.search)}"></label>
+    <label class="field"><span>Durum</span><select id="fStatus"><option value="">Tümü</option><option value="acik">Açık (teslim edilmemiş)</option>${L.state.statuses.map((s) => `<option value="${s.key}">${L.esc(s.label)}</option>`).join('')}</select></label>
+    <label class="field"><span>Ödeme</span><select id="fPay"><option value="">Tümü</option><option value="acik">Alacağı olanlar</option>${Object.keys(L.PAY_COLOR).map((p) => `<option>${p}</option>`).join('')}</select></label>
+    <label class="field"><span>Başlangıç</span><input type="date" id="fFrom" value="${f.from}"></label>
+    <label class="field"><span>Bitiş</span><input type="date" id="fTo" value="${f.to}"></label>
+    <label class="check" style="padding-bottom:9px"><input type="checkbox" id="fLate" ${f.late ? 'checked' : ''}> Gecikenler</label>
+    <label class="check" style="padding-bottom:9px"><input type="checkbox" id="fArch" ${f.includeArchived ? 'checked' : ''}> Arşiv dahil</label>
+  </div></div><div id="oTable"></div>`;
+  L.$('#fStatus', body).value = f.status;
+  L.$('#fPay', body).value = f.payment;
+  const load = async () => {
+    const rows = await L.call('orders.list', f);
+    const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+    L.table(L.$('#oTable', body), {
+      id: 'orders', rows, onRow: (o) => L.openOrder(o.id), empty: 'Bu filtrelere uyan sipariş yok.',
+      footer: { order_no: `${rows.length} sipariş`, total_kurus: L.money(sum('total_kurus')), balance_kurus: L.money(sum('balance_kurus')) },
+      columns: [
+        { key: 'order_no', label: 'Sipariş', render: (o) => `<b>${L.esc(o.order_no)}</b>${o.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}${o.archived ? ' <span class="muted small">(arşiv)</span>' : ''}` },
+        { key: 'order_date', label: 'Tarih', render: (o) => L.date(o.order_date) },
+        { key: 'ship_name', label: 'Alıcı', render: (o) => `${L.esc(o.ship_name)}${o.instagram ? `<div class="muted small">@${L.esc(o.instagram)}</div>` : ''}` },
+        { key: 'item_summary', label: 'Ürünler', render: (o) => `<span class="small">${L.esc((o.item_summary || '').slice(0, 80))}${(o.item_summary || '').length > 80 ? '…' : ''}</span>` },
+        { key: 'status', label: 'Durum', render: (o) => L.statusPill(o.status), sort: (o) => L.state.statuses.findIndex((s) => s.key === o.status) },
+        { key: 'payment_status', label: 'Ödeme', render: (o) => L.payPill(o.payment_status) },
+        { key: 'total_kurus', label: 'Tutar', cls: 'n', render: (o) => L.money(o.total_kurus) },
+        { key: 'balance_kurus', label: 'Kalan', cls: 'n', render: (o) => (o.balance_kurus ? `<b class="neg">${L.money(o.balance_kurus)}</b>` : '<span class="muted">—</span>') },
+        { key: 'due_date', label: 'Teslim', render: (o) => (o.due_date ? `<span class="${o.is_late ? 'neg' : ''}">${L.date(o.due_date)}${o.is_late ? ' ⚠' : ''}</span>` : '<span class="muted">—</span>') },
+      ],
+    });
+  };
+  const upd = (k, v) => { f[k] = v; load(); };
+  L.$('#fSearch', body).oninput = L.debounce((e) => upd('search', e.target.value), 250);
+  L.$('#fStatus', body).onchange = (e) => upd('status', e.target.value);
+  L.$('#fPay', body).onchange = (e) => upd('payment', e.target.value);
+  L.$('#fFrom', body).onchange = (e) => upd('from', e.target.value);
+  L.$('#fTo', body).onchange = (e) => upd('to', e.target.value);
+  L.$('#fLate', body).onchange = (e) => upd('late', e.target.checked);
+  L.$('#fArch', body).onchange = (e) => upd('includeArchived', e.target.checked);
+  await load();
+};
+
+async function drawKanban(body) {
+  const rows = (await L.call('orders.list', {})).filter((o) => o.status !== 'iptal' && o.status !== 'iade');
+  const recentDone = L.addDays(L.today(), -14);
+  const cols = [...KANBAN_KEYS, 'beklemede'];
+  body.innerHTML = `<p class="muted small" style="margin-top:-6px">Kartları sürükleyip bırakarak sipariş durumunu değiştirin. Teslim edilenler sütununda son 14 gün gösterilir.</p>
+  <div class="kanban">${cols.map((k) => {
+    const list = rows.filter((o) => o.status === k && (k !== 'teslim' || (o.delivered_at || o.order_date).slice(0, 10) >= recentDone));
+    return `<div class="kcol" data-col="${k}"><div class="kcol-head">${L.statusPill(k)}<b class="muted">${list.length}</b></div><div class="kcol-body">
+      ${list.map((o) => `<div class="kcard" draggable="true" data-id="${o.id}" style="--c:${L.STATUS_COLOR[k]}">
+        <div class="top"><span>${L.esc(o.order_no)}</span><span>${o.due_date ? `<span class="${o.is_late ? 'neg' : ''}">${L.date(o.due_date)}</span>` : ''}</span></div>
+        <div class="who">${L.esc(o.ship_name)}${o.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</div>
+        <div class="items">${L.esc((o.item_summary || '').slice(0, 90))}</div>
+        <div class="bottom"><b>${L.money(o.total_kurus)}</b>${L.payPill(o.payment_status)}</div></div>`).join('') || '<div class="muted small" style="text-align:center;padding:14px">—</div>'}
+    </div></div>`;
+  }).join('')}</div>`;
+  let dragId = null;
+  L.$$('.kcard', body).forEach((c) => {
+    c.ondragstart = (e) => { dragId = Number(c.dataset.id); e.dataTransfer.effectAllowed = 'move'; };
+    c.onclick = () => L.openOrder(Number(c.dataset.id), () => drawKanban(body));
+  });
+  L.$$('.kcol', body).forEach((col) => {
+    col.ondragover = (e) => { e.preventDefault(); col.classList.add('over'); };
+    col.ondragleave = () => col.classList.remove('over');
+    col.ondrop = async (e) => {
+      e.preventDefault();
+      col.classList.remove('over');
+      const o = rows.find((x) => x.id === dragId);
+      const to = col.dataset.col;
+      if (!o || o.status === to) return;
+      // Kargoya verirken kargo bilgisi sorulur; vazgeçilirse kart yerinde kalır
+      if (to === 'kargoda') {
+        L.shipOrder(o, { note: 'Panodan taşındı', onDone: () => drawKanban(body) });
+        return;
+      }
+      if (to === 'teslim' && !(await L.confirm(`${o.order_no} (${o.ship_name}) siparişi "Teslim edildi" olarak işaretlensin mi? Teslim edilen sipariş yalnızca "İade edildi" durumuna geçebilir.`))) return;
+      try {
+        await L.call('orders.setStatus', { id: o.id, status: to, note: 'Panodan taşındı' });
+        L.toast(`${o.order_no}: ${L.statusLabel(to)}`, 'success', 1800);
+      } finally { drawKanban(body); }
+    };
+  });
+}
+
+// Kargoya verme penceresi (sipariş detayı ve pano ortak kullanır).
+// Kargo bilgisi, kargoya ödenen tutar ve ödendiği kasa/banka ile durum tek işlemde kaydedilir.
+L.shipOrder = async (o, { note = '', onDone } = {}) => {
+  const accounts = (await L.call('accounts.list')).filter((a) => a.active);
+  L.form({
+    title: `${o.order_no} — Kargoya ver`, submit: 'Kargoya verildi olarak kaydet',
+    intro: '<p class="muted small" style="margin-top:0">Kargoya ödediğiniz tutar seçtiğiniz kasa/bankadan düşer ve bu siparişin kârından bir kez düşülür. Aynı tutarı ayrıca gider olarak girmeyin.</p>',
+    fields: [
+      { name: 'cargo_company', label: 'Kargo firması', type: 'select', options: ['', ...L.state.settings.cargo_companies], value: o.cargo_company || '', col: 'c6' },
+      { name: 'tracking_no', label: 'Takip numarası', value: o.tracking_no || '', col: 'c6' },
+      { name: 'shipping_cost_kurus', label: 'Kargoya ödenen tutar', type: 'money', value: o.shipping_cost_kurus || '', col: 'c6', help: 'Ücretsiz / elden teslimde boş bırakın.' },
+      { name: 'shipping_account_id', label: 'Ödendiği kasa / banka', type: 'select', options: [['', '— Seçin —'], ...accounts.map((a) => [a.id, a.name])], value: o.shipping_account_id || '', col: 'c6' },
+      { name: 'note', label: 'Açıklama (isteğe bağlı)', value: note },
+    ],
+    onSubmit: async (v) => {
+      if (v.shipping_cost_kurus > 0 && !v.shipping_account_id) { L.toast('Kargo ücretini ödediğiniz kasa/banka hesabını seçin.', 'error'); return false; }
+      const res = await L.call('orders.ship', { id: o.id, cargo_company: v.cargo_company, tracking_no: v.tracking_no, shipping_cost_kurus: v.shipping_cost_kurus || 0, shipping_account_id: v.shipping_account_id ? Number(v.shipping_account_id) : null, note: v.note });
+      L.toast(`${o.order_no}: Kargoya verildi`, 'success');
+      if (onDone) onDone(res);
+      return true;
+    },
+  });
+};
+
+// ---------------------------------------------------------------- sipariş detayı
+L.openOrder = async (id, onChange) => {
+  const after = onChange || (() => { if (/^#\/?(siparisler|panel|$)/.test(location.hash) || !location.hash) L.render(); });
+  let o = await L.call('orders.get', id);
+  const accounts = await L.call('accounts.list');
+  const m = L.modal({ title: o.order_no, size: 'xwide', body: '<div id="od"></div>', onClose: after });
+  const root = m.root;
+  const reload = async (fresh) => { o = fresh || (await L.call('orders.get', id)); draw(); };
+
+  const draw = () => {
+    root.querySelector('.modal-head h2').innerHTML = `${L.esc(o.order_no)} <span style="font-size:14px">${L.statusPill(o.status)} ${L.payPill(o.payment_status)}${o.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span>`;
+    const p = o.profit;
+    L.$('#od', root).innerHTML = `
+    <div class="status-steps">${L.state.statuses.map((s) => `<button style="--c:${L.STATUS_COLOR[s.key]}" class="${s.key === o.status ? 'cur' : ''}" data-st="${s.key}" ${o.status === 'iptal' || o.status === 'iade' || (o.status === 'teslim' && s.key !== 'iade' && s.key !== 'teslim') ? 'disabled' : ''}>${L.esc(s.label)}</button>`).join('')}</div>
+    <div class="grid g-2-1 mt">
+      <div>
+        <div class="card" style="padding:14px"><h3>Ürünler <small>Üretim: ${o.items.reduce((a, i) => a + i.produced_qty, 0)} / ${o.items.reduce((a, i) => a + i.qty, 0)} adet</small>${o.editable_items ? ` <button class="btn ghost sm" id="editItems" title="Üretime başlanmadığı için ürün, adet ve fiyat değiştirilebilir">${L.icon('edit')} Ürünleri düzenle</button>` : ''}</h3>
+          <div class="table-wrap"><table class="t"><thead><tr><th>Ürün</th><th class="n">Adet</th><th class="n">Birim</th><th class="n">Tutar</th><th class="n">Birim maliyet</th><th>Üretim</th><th></th></tr></thead><tbody>
+          ${o.items.map((i) => `<tr><td><b>${L.esc(i.name)}</b>${i.variant_name ? ` <span class="muted">· ${L.esc(i.variant_name)}</span>` : ''}${i.note ? `<div class="small muted">${L.esc(i.note)}</div>` : ''}</td>
+            <td class="n">${i.qty}</td><td class="n">${L.money(i.unit_price_kurus)}</td><td class="n">${L.money(i.line_total_kurus)}${i.discount_kurus ? `<div class="small muted">-${L.money(i.discount_kurus)} ind.</div>` : ''}</td>
+            <td class="n">${L.money(i.unit_cost_kurus)}</td>
+            <td><div class="meter" title="${i.produced_qty}/${i.qty}"><i style="width:${(i.produced_qty / i.qty) * 100}%;background:${i.produced_qty >= i.qty ? 'var(--green)' : 'var(--orange)'}"></i></div><span class="small muted">${i.produced_qty}/${i.qty}</span>${i.line_qty ? `<div class="small" style="color:var(--blue)" title="Üretim hattında yazıcı sırasında">Hatta: ${i.line_qty}</div>` : ''}</td>
+            <td class="nowrap">${i.produced_qty < i.qty && !['iptal', 'iade'].includes(o.status) ? `<button class="btn sm" data-prod="${i.id}">Üretildi</button>` : ''} ${i.filament_id && !['iptal', 'iade'].includes(o.status) ? `<button class="btn sm ghost" data-waste="${i.id}" title="Başarısız baskı / fire">Fire</button>` : ''}</td></tr>`).join('')}
+          </tbody></table></div>
+          <div class="grid g2 mt">
+            <div><div class="sum-row"><span class="muted">Ara toplam</span><span>${L.money(o.items_subtotal_kurus)}</span></div>
+              ${o.order_discount_kurus ? `<div class="sum-row"><span class="muted">Sipariş indirimi</span><span>-${L.money(o.order_discount_kurus)}</span></div>` : ''}
+              ${o.shipping_kurus ? `<div class="sum-row"><span class="muted">Kargo ücreti</span><span>${L.money(o.shipping_kurus)}</span></div>` : ''}
+              ${o.extra_kurus ? `<div class="sum-row"><span class="muted">${L.esc(o.extra_label || 'Ek ücret')}</span><span>${L.money(o.extra_kurus)}</span></div>` : ''}
+              <div class="sum-row total"><span>Toplam</span><span>${L.money(o.total_kurus)}</span></div></div>
+            <div class="profit-box" style="margin-top:0"><b>${p.lost ? 'Zarar (iptal / iade)' : 'Kârlılık (işletmeye özel)'}</b>
+              ${p.lost ? `<div class="sum-row"><span>Ciro</span><span>${L.money(0)}</span></div>
+              <div class="sum-row"><span>Kargoya ödenen</span><span>${L.money(p.shipping_cost_kurus)}${o.shipping_account_name ? ` <span class="muted small">(${L.esc(o.shipping_account_name)})</span>` : ''}</span></div>
+              <div class="sum-row"><span>Üretimde harcanan filament</span><span>${L.money(p.lost_material_kurus)}</span></div>
+              <div class="sum-row"><span>Toplam zarar</span><b class="neg">${L.money(-p.profit_kurus)}</b></div>` : `
+              <div class="sum-row"><span>Tahmini ürün maliyeti</span><span>${L.money(p.estimated_cost_kurus)}</span></div>
+              <div class="sum-row"><span>Kargoya ödenen</span><span>${L.money(p.shipping_cost_kurus)}${o.shipping_account_name ? ` <span class="muted small">(${L.esc(o.shipping_account_name)})</span>` : ''}</span></div>
+              ${p.commission_kurus ? `<div class="sum-row"><span>Satış komisyonu <span class="muted small">(%${L.num(o.commission_rate, 1)})</span></span><span>${L.money(p.commission_kurus)}</span></div>` : ''}
+              <div class="sum-row"><span>Tahmini kâr</span><b class="${p.profit_kurus >= 0 ? 'pos' : 'neg'}">${L.money(p.profit_kurus)} (${L.pct(p.margin)})</b></div>`}
+              ${p.actual_material_kurus ? `<div class="sum-row"><span>Gerçekleşen filament (fire dahil)</span><span>${L.money(p.actual_material_kurus)}</span></div>` : ''}
+              ${p.waste_kurus ? `<div class="sum-row"><span>Bunun fire kısmı</span><span class="neg">${L.money(p.waste_kurus)}</span></div>` : ''}</div>
+          </div>
+        </div>
+        <div class="card mt" style="padding:14px"><h3>Ödemeler <small>Tahsil edilen ${L.money(o.paid_kurus)} · Kalan <b class="${o.balance_kurus ? 'neg' : ''}">${L.money(o.balance_kurus)}</b>${o.overpaid_kurus ? ` · Fazla: ${L.money(o.overpaid_kurus)}` : ''}</small></h3>
+          ${o.payments.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Tarih</th><th>Tür</th><th>Yöntem</th><th>Hesap</th><th class="n">Tutar</th><th></th></tr></thead><tbody>
+          ${o.payments.map((x) => `<tr style="${x.reversed_by ? 'opacity:.45;text-decoration:line-through' : ''}"><td>${L.date(x.paid_at)}</td><td>${x.kind === 'iade' ? '<span class="pill" style="--c:var(--wine)">İade</span>' : '<span class="pill" style="--c:var(--green)">Tahsilat</span>'}</td><td>${L.esc(x.method)}</td><td>${L.esc(x.account_name)}</td><td class="n">${x.kind === 'iade' ? '-' : ''}${L.money(x.amount_kurus)}</td><td class="right">${x.reversed_by ? '<span class="small">iptal</span>' : `<button class="btn ghost sm" data-rev="${x.id}" title="Hatalı kaydı iptal et">İptal</button>`}</td></tr>${x.note ? `<tr><td colspan="6" class="small muted" style="padding-top:0">${L.esc(x.note)}</td></tr>` : ''}`).join('')}
+          </tbody></table></div>` : '<div class="muted small">Henüz ödeme kaydı yok.</div>'}
+          <div class="row mt-s"><button class="btn sm primary" data-pay="tahsilat" ${['iptal', 'iade'].includes(o.status) ? 'disabled' : ''}>${L.icon('plus')} Tahsilat ekle</button><button class="btn sm" data-pay="iade" ${o.paid_kurus > 0 ? '' : 'disabled'}>Para iadesi</button></div>
+        </div>
+      </div>
+      <div>
+        <div class="card" style="padding:14px"><h3>Alıcı ve teslimat <button class="btn ghost sm" id="editInfo">${L.icon('edit')} Düzenle</button></h3>
+          <dl class="kv"><dt>Alıcı</dt><dd><b>${L.esc(o.ship_name)}</b>${o.customer_id ? ` · <a href="#/musteriler/${o.customer_id}" data-cust>kart</a>` : ''}</dd>
+          <dt>Telefon</dt><dd>${L.esc(o.ship_phone || '—')}</dd>
+          ${o.instagram ? `<dt>Instagram</dt><dd>@${L.esc(o.instagram)}</dd>` : ''}
+          <dt>Adres</dt><dd>${L.esc(o.ship_address || '—')}<br>${L.esc([o.ship_district, o.ship_city].filter(Boolean).join(' / '))}</dd>
+          <dt>Sipariş tarihi</dt><dd>${L.date(o.order_date)}</dd>
+          <dt>Teslim tarihi</dt><dd>${o.due_date ? L.date(o.due_date) : '—'}</dd>
+          <dt>Kargo</dt><dd>${L.esc(o.cargo_company || '—')} ${o.tracking_no ? `· <b>${L.esc(o.tracking_no)}</b>` : ''}</dd>
+          ${o.shipped_at ? `<dt>Kargoya verildi</dt><dd>${L.dateTime(o.shipped_at)}</dd>` : ''}${o.delivered_at ? `<dt>Teslim edildi</dt><dd>${L.dateTime(o.delivered_at)}</dd>` : ''}</dl>
+          ${o.note ? `<div class="note-box mt-s">${L.esc(o.note)}</div>` : ''}
+        </div>
+        <div class="card mt" style="padding:14px"><h3>Belgeler</h3><div class="row wrap">
+          <button class="btn sm" data-print="summary">${L.icon('printer')} Sipariş özeti</button><button class="btn sm" data-print="summary-pdf">${L.icon('file')} Özet PDF</button>
+          <button class="btn sm" data-print="label">${L.icon('truck')} Kargo etiketi</button><button class="btn sm" data-print="prod">${L.icon('layers')} Üretim föyü</button></div></div>
+        <div class="card mt" style="padding:14px"><h3>Zaman çizelgesi</h3><div class="timeline">${o.history.slice().reverse().map((h) => `<div class="tl-item" style="--c:${L.STATUS_COLOR[h.to_status]}"><b>${h.from_status === h.to_status ? 'Düzenleme' : L.esc(h.to_label)}</b>${h.from_label && h.from_status !== h.to_status ? ` <span class="muted small">← ${L.esc(h.from_label)}</span>` : ''}<div class="when">${L.dateTime(h.created_at)}${h.note ? ' · ' + L.esc(h.note) : ''}</div></div>`).join('')}</div></div>
+        <div class="row wrap mt"><button class="btn sm ghost" id="copyOrder">${L.icon('copy')} Siparişi kopyala</button><button class="btn sm ghost" id="archiveOrder">${L.icon('archive')} ${o.archived ? 'Arşivden çıkar' : 'Arşivle'}</button><button class="btn sm ghost danger" id="deleteOrder" title="Yanlışlıkla açılan, ödemesi ve üretimi olmayan siparişi kalıcı siler">${L.icon('trash')} Kalıcı sil</button></div>
+      </div>
+    </div>`;
+    wire();
+  };
+
+  const wire = () => {
+    L.$$('[data-st]', root).forEach((b) => { b.onclick = () => changeStatus(b.dataset.st); });
+    L.$$('[data-prod]', root).forEach((b) => { b.onclick = () => produce(o.items.find((i) => i.id === Number(b.dataset.prod))); });
+    L.$$('[data-waste]', root).forEach((b) => { b.onclick = () => waste(o.items.find((i) => i.id === Number(b.dataset.waste))); });
+    L.$$('[data-pay]', root).forEach((b) => { b.onclick = () => payment(b.dataset.pay); });
+    L.$$('[data-rev]', root).forEach((b) => { b.onclick = () => L.form({ title: 'Ödeme kaydını iptal et', submit: 'İptal et', intro: '<p class="muted small" style="margin-top:0">Kayıt silinmez; iptal edildi olarak işaretlenir ve bakiyelerden düşer.</p>', fields: [{ name: 'reason', label: 'İptal nedeni', required: true }], onSubmit: async (v) => reload(await L.call('payments.reverse', { id: Number(b.dataset.rev), reason: v.reason })) }); });
+    L.$$('[data-print]', root).forEach((b) => { b.onclick = () => {
+      const k = b.dataset.print;
+      if (k === 'summary') L.print.run(L.print.orderSummary(o));
+      if (k === 'summary-pdf') L.print.run(L.print.orderSummary(o), { pdf: true, filename: `Siparis-${o.order_no}` });
+      if (k === 'label') L.print.run(L.print.shippingLabel(o));
+      if (k === 'prod') L.print.run(L.print.productionSheet(o));
+    }; });
+    const cust = L.$('[data-cust]', root);
+    if (cust) cust.onclick = () => m.close();
+    L.$('#editInfo', root).onclick = editInfo;
+    const ei = L.$('#editItems', root);
+    if (ei) ei.onclick = () => { L.state.editCart = L.cartFromOrder(o); m.close(); L.go('#/siparis-duzenle'); };
+    L.$('#archiveOrder', root).onclick = async () => reload(await L.call('orders.archive', { id: o.id, archived: !o.archived }));
+    L.$('#deleteOrder', root).onclick = () => L.deleteRecord('orders', o.id, { onDone: () => m.close() });
+    L.$('#copyOrder', root).onclick = () => {
+      L.state.cart = { client_ref: L.uuid(), items: o.items.map((i) => ({ key: L.uuid(), product_id: i.product_id, variant_id: i.variant_id, name: i.name, variant_name: i.variant_name, qty: i.qty, unit_price_kurus: i.unit_price_kurus, unit_cost_kurus: i.unit_cost_kurus, discount_kurus: i.discount_kurus, note: i.note || '', weight_g: i.weight_g, print_minutes: i.print_minutes })),
+        customer: { first_name: o.first_name || o.ship_name, last_name: o.last_name || '', phone: o.ship_phone || '', instagram: o.instagram ? '@' + o.instagram : '', city: o.ship_city || '', district: o.ship_district || '', address: o.ship_address || '' },
+        customer_id: o.customer_id, extras: { order_discount_kurus: o.order_discount_kurus, shipping_kurus: o.shipping_kurus, extra_kurus: o.extra_kurus, extra_label: o.extra_label || '' }, due_date: '', priority: o.priority, note: o.note || '', status: 'alindi', pay: { amount_kurus: 0, method: 'Havale/EFT', account_id: null } };
+      m.close();
+      L.go('#/yeni-siparis');
+      L.toast('Sipariş sepete kopyalandı. Kontrol edip oluşturun.', 'success');
+    };
+  };
+
+  const changeStatus = (st) => {
+    if (st === o.status) return;
+    if (st === 'kargoda') { L.shipOrder(o, { onDone: (fresh) => reload(fresh) }); return; }
+    const extra = [];
+    const warn = st === 'teslim' ? '<div class="note-box" style="margin-bottom:12px">Teslim edilen sipariş yalnızca "İade edildi" durumuna geçebilir. Emin misiniz?</div>' : st === 'iptal' ? '<div class="note-box" style="margin-bottom:12px">İptal edilen sipariş ciroya dahil edilmez ve yeniden açılamaz. Kargoya ödenen tutar ve üretimde harcanan filament raporda "İade/iptal zararı" olarak görünür. Rezerve filament serbest kalır; üretimde harcanmış filament stoğa geri eklenmez. Alınan ödeme varsa "Para iadesi" ile ayrıca kaydedin.</div>' : '';
+    L.form({
+      title: `Durum: ${L.statusLabel(st)}`, submit: 'Durumu değiştir', intro: warn,
+      fields: [...extra, { name: 'note', label: 'Açıklama (isteğe bağlı)' }],
+      onSubmit: async (v) => {
+        await reload(await L.call('orders.setStatus', { id: o.id, status: st, note: v.note }));
+        L.toast(`Durum güncellendi: ${L.statusLabel(st)}`, 'success');
+      },
+    });
+  };
+
+  const produce = (i) => L.form({
+    title: `Üretim kaydı — ${i.name}`, submit: 'Kaydet',
+    intro: `<p class="muted small" style="margin-top:0">Kalan: ${i.qty - i.produced_qty} adet. Gerçek filament tüketimini girin; boş bırakırsanız tahmini değer (${L.num(i.weight_g, 1)} g/adet) kullanılır.</p>`,
+    fields: [
+      { name: 'qty', label: 'Üretilen sağlam adet', type: 'number', value: i.qty - i.produced_qty, col: 'c6' },
+      { name: 'grams', label: 'Gerçek filament tüketimi', type: 'number', suffix: 'g', col: 'c6', placeholder: L.num(i.weight_g * (i.qty - i.produced_qty), 1) },
+      { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!i.filament_id },
+    ],
+    onSubmit: async (v) => { await reload(await L.call('orders.produce', { item_id: i.id, qty: v.qty, grams: v.grams, deduct_stock: v.deduct, client_ref: L.uuid() })); L.toast('Üretim kaydedildi.', 'success'); },
+  });
+  const waste = (i) => L.form({
+    title: `Fire / başarısız baskı — ${i.name}`, submit: 'Fireyi kaydet',
+    intro: '<p class="muted small" style="margin-top:0">Harcanan filament stoktan düşer ve bu siparişin gerçek maliyetine eklenir. Yeniden basılan ürün için ayrıca "Üretildi" kaydı girin.</p>',
+    fields: [
+      { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', col: 'c6' },
+      { name: 'reason', label: 'Neden', type: 'select', col: 'c6', options: ['Tabla yapışma problemi', 'Warping', 'Katman kayması', 'Nozzle tıkanması', 'Under-extrusion', 'Stringing', 'Filament bitmesi / dolaşması', 'Filament nemi', 'Destek hatası', 'Yüzey kusuru', 'Boyutsal hata', 'Renk hatası', 'Elektrik kesintisi', 'Makine arızası', 'Operatör hatası', 'Dilimleme hatası', 'Model tasarım hatası', 'Diğer'] },
+    ],
+    onSubmit: async (v) => { await reload(await L.call('orders.waste', { item_id: i.id, grams: v.grams, reason: v.reason })); L.toast('Fire kaydedildi.', 'success'); },
+  });
+  const payment = (kind) => L.form({
+    title: kind === 'iade' ? 'Müşteriye para iadesi' : 'Tahsilat ekle', submit: 'Kaydet',
+    fields: [
+      { name: 'amount_kurus', label: 'Tutar', type: 'money', value: kind === 'iade' ? o.paid_kurus : o.balance_kurus, col: 'c6' },
+      { name: 'paid_at', label: 'Tarih', type: 'date', value: L.today(), col: 'c6' },
+      { name: 'method', label: 'Yöntem', type: 'select', options: L.state.settings.payment_methods, col: 'c6' },
+      { name: 'account_id', label: kind === 'iade' ? 'Çıkış yapılan hesap' : 'Giriş yapılan hesap', type: 'select', options: accounts.filter((a) => a.active).map((a) => [a.id, a.name]), col: 'c6' },
+      { name: 'note', label: 'Açıklama' },
+    ],
+    onSubmit: async (v) => {
+      if (!(v.amount_kurus > 0)) { L.toast('Tutar sıfırdan büyük olmalı.', 'error'); return false; }
+      await reload(await L.call('payments.add', { ...v, account_id: Number(v.account_id), order_id: o.id, kind, client_ref: L.uuid() }));
+      L.toast(kind === 'iade' ? 'İade kaydedildi.' : 'Tahsilat kaydedildi.', 'success');
+    },
+  });
+  const editInfo = () => L.form({
+    title: 'Alıcı ve teslimat bilgileri', size: 'wide',
+    intro: '<p class="muted small" style="margin-top:0">Buradaki değişiklik yalnızca bu siparişi etkiler; müşteri kartı değişmez.</p>',
+    fields: [
+      { name: 'name', label: 'Alıcı adı soyadı', value: o.ship_name, required: true, col: 'c6' },
+      { name: 'phone', label: 'Telefon', value: o.ship_phone || '', col: 'c6' },
+      { name: 'city', label: 'İl', value: o.ship_city || '', col: 'c4' },
+      { name: 'district', label: 'İlçe', value: o.ship_district || '', col: 'c4' },
+      { name: 'postal', label: 'Posta kodu', value: o.ship_postal || '', col: 'c4' },
+      { name: 'address', label: 'Açık adres', type: 'textarea', value: o.ship_address || '' },
+      { name: 'due_date', label: 'Teslim tarihi', type: 'date', value: o.due_date || '', col: 'c4' },
+      { name: 'priority', label: 'Öncelik', type: 'select', options: [['normal', 'Normal'], ['acil', 'Acil']], value: o.priority, col: 'c4' },
+      { name: 'cargo_company', label: 'Kargo firması', type: 'select', options: ['', ...L.state.settings.cargo_companies], value: o.cargo_company || '', col: 'c4' },
+      { name: 'tracking_no', label: 'Takip numarası', value: o.tracking_no || '', col: 'c6' },
+      { name: 'shipping_cost_kurus', label: 'Kargoya ödenen tutar', type: 'money', value: o.shipping_cost_kurus || '', col: 'c6' },
+      { name: 'shipping_account_id', label: 'Ödendiği kasa / banka', type: 'select', options: [['', o.shipping_cost_kurus && !o.shipping_account_id ? '— (eski kayıt, hesap yok) —' : '— Seçin —'], ...accounts.filter((a) => a.active || a.id === o.shipping_account_id).map((a) => [a.id, a.name])], value: o.shipping_account_id || '', col: 'c6', help: 'Tutar bu hesaptan düşer. Değiştirirseniz eski kayıt iptal edilip yenisi açılır.' },
+      { name: 'note', label: 'Sipariş notu', value: o.note || '' },
+    ],
+    onSubmit: async (v) => reload(await L.call('orders.updateInfo', { id: o.id, due_date: v.due_date || null, priority: v.priority, note: v.note, cargo_company: v.cargo_company, tracking_no: v.tracking_no, shipping_cost_kurus: v.shipping_cost_kurus || 0, shipping_account_id: v.shipping_account_id ? Number(v.shipping_account_id) : null, ship: { name: v.name, phone: v.phone, city: v.city, district: v.district, postal: v.postal, address: v.address } })),
+  });
+
+  draw();
+};

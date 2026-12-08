@@ -1,0 +1,38 @@
+{
+  "name": "katman",
+  "productName": "Katman",
+  "version": "0.4.0",
+  "description": "Katman — 3D baskı atölyeleri için sipariş, üretim, stok ve finans takip programı",
+  "main": "src/main/main.js",
+  "author": "omersari03",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "studio.lume.siparis",
+    "productName": "Katman",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "assets/**/*", "package.json"],
+    "win": { "target": "nsis", "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Katman",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

@@ -1,0 +1,138 @@
+# Teknik dokümantasyon
+
+## Mimari ve kararlar
+
+| Katman | Seçim | Neden |
+|---|---|---|
+| Masaüstü | Electron 45 | Tek kurulum dosyası, Windows 10/11 x64, çalışma ortamını kendi içinde taşır. Tauri, Rust araç zinciri gerektirdiği için bu makinede kurulu değildi. |
+| Veritabanı | SQLite (sql.js / WebAssembly) | Native derleme gerektirmez, kurulumda sürüm uyumsuzluğu riski yoktur. Tek dosya olduğu için yedeği ve bulut paylaşımı kolaydır. |
+| İş kuralları | `src/main/services.js` (ana süreç) | Tüm hesaplar ve doğrulamalar burada yapılır; arayüz yalnızca bu fonksiyonları çağırır. |
+| Arayüz | Bağımlılıksız HTML/CSS/JS | Derleme adımı yoktur ve hızlı açılır. Grafikler kendi SVG bileşenimizdir. |
+| Dışa aktarma | exceljs (xlsx), CSV (UTF-8 BOM, `;`), PDF (Chromium printToPDF) | Türkçe karakter sorunu yoktur. |
+
+Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi. Program tek kullanıcılı ve çevrimdışı çalışıyor, ayrı bir sunucu süreci gereksiz risk ve kurulum yükü getirirdi. İş kuralları arayüzden ayrı tutulduğu için ileride bir sunucuya (ve PostgreSQL'e) taşınabilir: `services.js` yalnızca `db.all/get/run/tx` arayüzünü kullanır.
+
+### Güvenlik
+- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. Arayüz yalnızca `preload.js` köprüsündeki `api` ve `sys.*` kanallarına erişebilir.
+- İçerik Güvenlik Politikası satır içi betikleri engeller. Dış bağlantılar varsayılan tarayıcıda açılır, uygulama içinde başka sayfaya gidilmez.
+- Tüm SQL sorguları parametrelidir. Görsel yüklemede uzantı ve boyut sınırı vardır.
+- Hata ayrıntıları `%APPDATA%\lume-studio-siparis\hata-kaydi.log` dosyasına yazılır, kullanıcıya Türkçe ve sade mesaj gösterilir.
+- Ağ dinleyen bir sunucu yoktur.
+
+## Veri bütünlüğü
+- **Para**: tüm tutarlar tam sayı kuruş olarak tutulur (`*_kurus`), kayan nokta yuvarlama hatası oluşmaz.
+- **Transaction**: her yazma işlemi `db.tx()` içinde çalışır; hata olursa ROLLBACK yapılır, yarım kayıt kalmaz. Ardından dosya atomik olarak yazılır (geçici dosya + yeniden adlandırma).
+- **Çift kayıt koruması**: sipariş, ödeme ve finans kayıtları arayüzün ürettiği `client_ref` ile benzersizdir. Aynı istek iki kez gelirse mevcut kayıt döner.
+- **Silme yok**: ödemeler ve finans hareketleri silinmez, iptal edildi olarak işaretlenir. Ürünler ve varyasyonlar pasife alınır.
+- **Migration**: `src/main/schema.js`. Şema değişikliği yalnızca yeni bir migration ile yapılır, mevcut veriler korunur.
+
+## Veritabanı tabloları
+`settings`, `counters` (yıllık sipariş/ürün numarası), `accounts` (kasa/banka), `categories`, `filaments`, `filament_movements` (stok hareketleri), `products`, `product_variants`, `product_cost_history`, `customers`, `orders` (teslimat adresi anlık görüntüsü dahil), `order_items` (fiyat/maliyet anlık görüntüsü + `cost_snapshot` JSON), `order_status_history`, `payments`, `transactions`, `audit_logs`, `backup_history`, `schema_migrations`.
+
+## Önemli iş kuralları
+1. Sipariş satırı, oluşturulduğu andaki fiyatı, maliyeti ve maliyet parametrelerini saklar. Sonradan yapılan fiyat değişiklikleri eski siparişi etkilemez.
+2. Teslimat adresi siparişe kopyalanır. Müşteri kartı değişse de eski siparişin adresi aynı kalır.
+3. Üretim durumu (satır bazında üretilen adet), ödeme durumu (ödemelerden hesaplanır) ve sipariş durumu birbirinden bağımsızdır.
+4. Geçersiz durum geçişleri engellenir: iptal edilen sipariş yeniden açılamaz, teslim edilen sipariş yalnızca iade edilebilir, teslimden önce iade değil iptal kullanılır.
+5. Rezerve filament fiziksel stoktan düşülmez; açık siparişlerin üretilmemiş adetlerinden hesaplanır ve iptal edilince kendiliğinden serbest kalır. Gerçek tüketim, "Üretildi" kaydında stoktan bir kez düşer. Tüketilmiş malzeme iptal nedeniyle stoğa geri eklenmez.
+6. Negatif stok engellenir. Stok düzeltmesi ve firede açıklama zorunludur.
+7. Ciro, tahsilat, alacak, gider ve nakit ayrı kavramlardır. Transfer ve sermaye gelir değildir, sahip çekimi gider değildir. Stok ve makine alımları kâr hesabına girmez (tüketim maliyeti ve amortisman ile zaten sayılır).
+8. Fire karşılığı ürün maliyetinde tahmini olarak yer alır; gerçekleşen fire ayrı raporlanır.
+
+## Maliyet formülleri (`src/main/cost.js`)
+- Filament = (net + destek + purge) g ÷ 1000 × kg fiyatı
+- Elektrik = W ÷ 1000 × saat × TL/kWh
+- Makine = saat × (amortisman + bakım) saatlik ücreti
+- İşçilik = aktif dakika ÷ 60 × saatlik ücret (yazıcının kendi bastığı süre dahil değildir)
+- Fire karşılığı = (filament + elektrik + makine) × fire %
+- Kâr marjı = kâr ÷ satış fiyatı · Başabaş = maliyet ÷ (1 − komisyon) · Önerilen = maliyet ÷ (1 − komisyon − hedef marj)
+
+## STL analizi (`src/main/stl.js`)
+Bir dilimleyici değil, hacim ve yüzey analizine dayalı tahmindir. İkili ve ASCII STL okunur.
+- **Ölçü**: sınır kutusu. **Hacim**: işaretli dörtyüzlü hacimleri toplamı (normaller ters ise işaret düzeltilir). **Kapalılık**: her kenar çift sayıda üçgende mi (400 bin üçgene kadar).
+- **Kabuk hacmi** = Σ üçgen alanı × (|nz| × üst/alt kalınlığı + √(1−nz²) × duvar kalınlığı), model hacmiyle sınırlı. Duvar kalınlığı = duvar sayısı × çizgi genişliği; üst/alt = katman sayısı × katman yüksekliği.
+- **Dolgu** = (hacim − kabuk) × dolgu %. **Ağırlık** = (kabuk + dolgu) × yoğunluk × kalibrasyon katsayısı.
+- **Destek**: normali nz < −sin(eşik) olan yüzeyler. Her yüzey, ızgara hücresi boyutuna göre birden çok noktadan örneklenir; her noktadan aşağı ışın atılıp altındaki en yüksek yukarı bakan yüzey bulunur (XY ızgarası ile hızlandırılmış). Destek hacmi = Σ izdüşüm alanı × yükseklik × destek yoğunluğu. Aynı yükseklikte birleşen gövdeler destek saymaz.
+- **Süre** = (kabuk ÷ (akış × 0,55) + dolgu ÷ akış + destek ÷ (akış × 0,8) + katman × katman değişim süresi) × 1,15 (boşta gezinme) × kalibrasyon katsayısı.
+- **Kalibrasyon**: kullanıcı dilimleyici sonucunu girince katsayı = eski katsayı × gerçek ÷ tahmin (0,25–4 arası).
+- Testler: 20 mm küp (bağımsız elle hesapla), mantar şekli (çıkıntı alanı ve destek hacmi), ters çevirme, ASCII/ikili eşitliği, ters normal, açık model, bozuk dosya.
+- 640 bin üçgenlik model ≈ 0,5 sn analiz edilir. Önizleme ve ürün görseli arayüzde WebGL gerektirmeyen yazılımsal z-buffer çiziciyle (`js/stlview.js`) üretilir.
+- STL dosyası veri klasöründe `modeller/<sha256>.stl` adıyla saklanır; ürün yalnızca bu adı, orijinal dosya adını ve analiz sonucunu (`stl_analysis` JSON) tutar. Arayüzden gelen dosya adı `^[a-f0-9]{64}\.stl# Teknik dokümantasyon
+
+## Mimari ve kararlar
+
+| Katman | Seçim | Neden |
+|---|---|---|
+| Masaüstü | Electron 45 | Tek kurulum dosyası, Windows 10/11 x64, çalışma ortamını kendi içinde taşır. Tauri, Rust araç zinciri gerektirdiği için bu makinede kurulu değildi. |
+| Veritabanı | SQLite (sql.js / WebAssembly) | Native derleme gerektirmez, kurulumda sürüm uyumsuzluğu riski yoktur. Tek dosya olduğu için yedeği ve bulut paylaşımı kolaydır. |
+| İş kuralları | `src/main/services.js` (ana süreç) | Tüm hesaplar ve doğrulamalar burada yapılır; arayüz yalnızca bu fonksiyonları çağırır. |
+| Arayüz | Bağımlılıksız HTML/CSS/JS | Derleme adımı yoktur ve hızlı açılır. Grafikler kendi SVG bileşenimizdir. |
+| Dışa aktarma | exceljs (xlsx), CSV (UTF-8 BOM, `;`), PDF (Chromium printToPDF) | Türkçe karakter sorunu yoktur. |
+
+Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi. Program tek kullanıcılı ve çevrimdışı çalışıyor, ayrı bir sunucu süreci gereksiz risk ve kurulum yükü getirirdi. İş kuralları arayüzden ayrı tutulduğu için ileride bir sunucuya (ve PostgreSQL'e) taşınabilir: `services.js` yalnızca `db.all/get/run/tx` arayüzünü kullanır.
+
+### Güvenlik
+- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. Arayüz yalnızca `preload.js` köprüsündeki `api` ve `sys.*` kanallarına erişebilir.
+- İçerik Güvenlik Politikası satır içi betikleri engeller. Dış bağlantılar varsayılan tarayıcıda açılır, uygulama içinde başka sayfaya gidilmez.
+- Tüm SQL sorguları parametrelidir. Görsel yüklemede uzantı ve boyut sınırı vardır.
+- Hata ayrıntıları `%APPDATA%\lume-studio-siparis\hata-kaydi.log` dosyasına yazılır, kullanıcıya Türkçe ve sade mesaj gösterilir.
+- Ağ dinleyen bir sunucu yoktur.
+
+## Veri bütünlüğü
+- **Para**: tüm tutarlar tam sayı kuruş olarak tutulur (`*_kurus`), kayan nokta yuvarlama hatası oluşmaz.
+- **Transaction**: her yazma işlemi `db.tx()` içinde çalışır; hata olursa ROLLBACK yapılır, yarım kayıt kalmaz. Ardından dosya atomik olarak yazılır (geçici dosya + yeniden adlandırma).
+- **Çift kayıt koruması**: sipariş, ödeme ve finans kayıtları arayüzün ürettiği `client_ref` ile benzersizdir. Aynı istek iki kez gelirse mevcut kayıt döner.
+- **Silme yok**: ödemeler ve finans hareketleri silinmez, iptal edildi olarak işaretlenir. Ürünler ve varyasyonlar pasife alınır.
+- **Migration**: `src/main/schema.js`. Şema değişikliği yalnızca yeni bir migration ile yapılır, mevcut veriler korunur.
+
+## Veritabanı tabloları
+`settings`, `counters` (yıllık sipariş/ürün numarası), `accounts` (kasa/banka), `categories`, `filaments`, `filament_movements` (stok hareketleri), `products`, `product_variants`, `product_cost_history`, `customers`, `orders` (teslimat adresi anlık görüntüsü dahil), `order_items` (fiyat/maliyet anlık görüntüsü + `cost_snapshot` JSON), `order_status_history`, `payments`, `transactions`, `audit_logs`, `backup_history`, `schema_migrations`.
+
+## Önemli iş kuralları
+1. Sipariş satırı, oluşturulduğu andaki fiyatı, maliyeti ve maliyet parametrelerini saklar. Sonradan yapılan fiyat değişiklikleri eski siparişi etkilemez.
+2. Teslimat adresi siparişe kopyalanır. Müşteri kartı değişse de eski siparişin adresi aynı kalır.
+3. Üretim durumu (satır bazında üretilen adet), ödeme durumu (ödemelerden hesaplanır) ve sipariş durumu birbirinden bağımsızdır.
+4. Geçersiz durum geçişleri engellenir: iptal edilen sipariş yeniden açılamaz, teslim edilen sipariş yalnızca iade edilebilir, teslimden önce iade değil iptal kullanılır.
+5. Rezerve filament fiziksel stoktan düşülmez; açık siparişlerin üretilmemiş adetlerinden hesaplanır ve iptal edilince kendiliğinden serbest kalır. Gerçek tüketim, "Üretildi" kaydında stoktan bir kez düşer. Tüketilmiş malzeme iptal nedeniyle stoğa geri eklenmez.
+6. Negatif stok engellenir. Stok düzeltmesi ve firede açıklama zorunludur.
+7. Ciro, tahsilat, alacak, gider ve nakit ayrı kavramlardır. Transfer ve sermaye gelir değildir, sahip çekimi gider değildir. Stok ve makine alımları kâr hesabına girmez (tüketim maliyeti ve amortisman ile zaten sayılır).
+8. Fire karşılığı ürün maliyetinde tahmini olarak yer alır; gerçekleşen fire ayrı raporlanır.
+9. (v3) Kargoya ödenen tutar, seçilen kasa/bankadan siparişe bağlı (`transactions.order_id`) "Kargo" gideri olarak düşer. Kâr hesabında yalnızca sipariş maliyetinde sayılır; faaliyet giderine ve aylık "Giderler" grafiğine ikinci kez girmez. Tutar/hesap değişince eski kayıt iz bırakarak iptal edilir. Bağlı kayıt Finans'tan iptal edilemez.
+10. (v3) `non_pl_categories` listesindeki giderler kasadan düşer ama kâra ikinci kez girmez. Güncellemeyle listeye Elektrik, Makine bakımı ve Satış komisyonu eklendi (ürün maliyetindeki elektrik/makine payı ve siparişteki komisyon ile zaten sayılırlar). Kullanıcı listeyi Ayarlar'dan değiştirebilir.
+11. (v3) Komisyon = sipariş toplamı × oran; oran sipariş oluşurken siparişe yazılır (`commission_rate`, `commission_kurus`), sonradan ayar değişse de eski sipariş değişmez. Ürün raporunda satır tutarı ÷ sipariş toplamı oranında paylaştırılır.
+12. (v3) İptal/iade siparişin zararı = kargoya ödenen + `tuketim` hareketlerinin maliyeti (fire ayrı satırda sayıldığı için hariç). Özet raporda "İade/iptal zararı" satırı, sipariş listesinde negatif kâr.
+13. (v3) Ürün düzenleme yalnızca "Alındı / Tasarım / Üretim sırasında / Beklemede" durumunda ve hiç üretim/fire kaydı yokken. Aynı ürün-seçenek satırının maliyet anlık görüntüsü korunur; toplam, maliyet ve komisyon yeniden hesaplanır; geçmişe ve denetim kaydına yazılır.
+14. (v3) Kargoya verme (`orders.ship`) kargo bilgisi, ücret, kasa ve durum değişikliğini tek işlemde yapar; geçersiz geçişte hiçbir şey kaydedilmez.
+15. (v4) Üretim işi (`print_jobs`) yalnızca elle atanır. Bir sipariş satırında hatta olan adet (`sirada`+`basiyor`) + üretilen ≤ sipariş adedi; elle "Üretildi" de bu sınırı aşamaz.
+16. (v4) Yazıcı başına en fazla bir `basiyor` iş. Bakımda/Arızalı yazıcıda iş başlatılamaz; iş çalışırken yazıcı durumu elle değiştirilemez.
+17. (v4) Bitir, `produceInTx` ile siparişteki "Üretildi" mantığını kullanır; `tuketim` hareketi `job_id` ile işe bağlanır ve iş `bitti` olduğundan ikinci kez düşülemez. Elle stok/deneme işinde hareket siparişsiz yazılır.
+18. (v4) Fire, mevcut fire hareketini (`job_id` ile) yazar; iş `sirada`ya ve sıranın başına döner, yazıcı Boşta olur. Hareketi olan iş silinmez, `iptal` olur.
+19. (v4) İptal/iade edilmiş siparişin işi bitirilirse harcanan filament siparişe zarar olarak yazılır, üretilen adet artmaz.
+21. (v5) Kalıcı silme (`src/main/deletion.js`): `X.deleteCheck` engelleri döndürür, `X.delete` yeniden kontrol edip tek işlemde siler ve denetim kaydı yazar. `main.js` her `*.delete` çağrısında önce kontrol, sonra `silme-oncesi` yedeği alır; yedek doğrulanamazsa silmez. Kullanılmış kayıt (sipariş, ödeme, stok hareketi, üretim) silinmez. Finans kayıtları silinmez, iptal edilir.
+22. (v5) Yazıcı gücü `printers.power_w` / `printer_catalog.power_w` (ortalama W). Ürün `printer_id` ile yazıcıya bağlanır; güç ürüne kopyalanır (`products.power_w`), maliyet ürünün kendi değeriyle hesaplanır. Yazıcı silinirse bağ NULL olur, güç korunur.
+20. (v4) Katalog CSV'si: boş hücre `NULL` kalır (tahmin yok). Marka+model (büyük/küçük harf duyarsız) benzersizdir; içe aktarma yalnızca yeni modeli ekler. Sığma kontrolü X/Y'de 90° döndürmeye izin verir, yalnızca uyarır.
+
+## Maliyet formülleri (`src/main/cost.js`)
+- Filament = (net + destek + purge) g ÷ 1000 × kg fiyatı
+- Elektrik = W ÷ 1000 × saat × TL/kWh
+- Makine = saat × (amortisman + bakım) saatlik ücreti
+- İşçilik = aktif dakika ÷ 60 × saatlik ücret (yazıcının kendi bastığı süre dahil değildir)
+- Fire karşılığı = (filament + elektrik + makine) × fire %
+- Kâr marjı = kâr ÷ satış fiyatı · Başabaş = maliyet ÷ (1 − komisyon) · Önerilen = maliyet ÷ (1 − komisyon − hedef marj)
+
+ ile doğrulanır.
+
+## Şema sürümleri
+- v1: ilk şema. v2: `products.stl_file`, `stl_name`, `stl_analysis` ve `slice_*` ayarları.
+- v3: `orders.commission_rate`, `commission_kurus`, `shipping_tx_id`; `transactions.order_id`; `non_pl_categories` listesine eksik maliyet kategorileri eklenir (mevcut liste korunur).
+- v5: `printer_catalog.power_w`, `printers.power_w`, `products.printer_id`.
+- v4: `printer_catalog` (ilk açılışta `assets/yazici-katalogu.csv`'den), `printers`, `print_jobs`; `filament_movements.job_id`.
+- Var olan bir veritabanında yeni migration çalışacaksa, `Database.open(..., { beforeMigrate })` kancası değişiklikten önce eski dosyanın yedeğini `yedekler/lume-…-surum-N-guncelleme-oncesi` klasörüne yazar.
+
+## Dosya yapısı
+```
+src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
+src/renderer/  index.html, app.css, js/core.js (yardımcılar, modal, tablo, router), js/app.js, js/charts.js, js/print.js, js/stlview.js, js/pages/*.js
+tests/         core.test.js (iş kuralları), export.test.js (Excel/CSV/PDF/yedek), stl.test.js (STL analizi, şema güncellemesi), stage1.test.js, stlstore.test.js, production.test.js
+scripts/       seed-demo.js (ayrı örnek veritabanı)
+```

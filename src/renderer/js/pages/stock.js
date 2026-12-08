@@ -1,0 +1,90 @@
+'use strict';
+// Filament ve stok. Fiziksel stok yalnızca hareket kayıtlarıyla değişir.
+L.pages.stok = async (view, params) => {
+  view.innerHTML = `
+  <div class="page-head"><div><h1>Filament ve stok</h1><div class="sub">Fiziksel stok, açık siparişlere ayrılan (rezerve) miktar ve kullanılabilir stok</div></div>
+    <div class="actions"><button class="btn" id="moveF">${L.icon('plus')} Stok girişi / düzeltme</button><button class="btn primary" id="newF">${L.icon('plus')} Yeni filament</button></div></div>
+  <div class="info-box" style="margin-bottom:14px">Rezerve miktar, açık siparişlerde henüz üretilmemiş ürünlerin tahmini gramajıdır; stoktan düşülmez. Siparişte "Üretildi" kaydı girildiğinde gerçek tüketim stoktan düşer. Sipariş iptal edilirse rezerv kendiliğinden serbest kalır.</div>
+  <div id="ft"></div>`;
+  let rows = [];
+  const load = async () => {
+    rows = await L.call('filaments.list', { includeInactive: true });
+    L.table(L.$('#ft', view), {
+      id: 'filaments', rows, onRow: (fl) => L.openFilament(fl, load), empty: 'Henüz filament eklenmedi.',
+      footer: { stock_g: L.grams(rows.reduce((a, r) => a + r.stock_g, 0)), value: L.money(rows.reduce((a, r) => a + Math.round((r.stock_g / 1000) * r.price_kg_kurus), 0)) },
+      columns: [
+        { key: 'name', label: 'Filament', render: (fl) => `<div class="row"><span class="swatch" style="width:22px;height:22px;background:${L.esc(fl.color_hex || '#ddd')}"></span><div><b>${L.esc(fl.name)}</b>${fl.active ? '' : ' <span class="pill nodot" style="--c:var(--slate)">Pasif</span>'}<div class="muted small">${L.esc([fl.material, fl.brand, fl.color].filter(Boolean).join(' · '))}</div></div></div>` },
+        { key: 'price_kg_kurus', label: 'Kg fiyatı', cls: 'n', render: (fl) => L.money(fl.price_kg_kurus) },
+        { key: 'stock_g', label: 'Fiziksel stok', cls: 'n', render: (fl) => `<b class="${fl.stock_g <= fl.min_g ? 'neg' : ''}">${L.grams(fl.stock_g)}</b>` },
+        { key: 'reserved_g', label: 'Rezerve', cls: 'n', render: (fl) => L.grams(fl.reserved_g) },
+        { key: 'available_g', label: 'Kullanılabilir', cls: 'n', render: (fl) => `<span class="${fl.available_g < 0 ? 'neg' : ''}">${L.grams(fl.available_g)}</span>` },
+        { key: 'level', label: 'Seviye', nosort: true, render: (fl) => { const pct = Math.min(100, (fl.stock_g / Math.max(1000, fl.min_g * 3)) * 100); return `<div class="meter"><i style="width:${pct}%;background:${fl.stock_g <= fl.min_g ? 'var(--red)' : fl.stock_g <= fl.min_g * 2 ? 'var(--orange)' : 'var(--green)'}"></i></div>`; } },
+        { key: 'used_30d_g', label: 'Son 30 gün', cls: 'n', render: (fl) => L.grams(fl.used_30d_g) },
+        { key: 'value', label: 'Stok değeri', cls: 'n', sort: (fl) => fl.stock_g * fl.price_kg_kurus, render: (fl) => L.money(Math.round((fl.stock_g / 1000) * fl.price_kg_kurus)) },
+      ],
+    });
+  };
+  L.$('#newF', view).onclick = () => L.editFilament(null, load);
+  L.$('#moveF', view).onclick = () => L.filamentMove(rows, null, load);
+  await load();
+  if (params[0] === 'giris') { history.replaceState(null, '', '#/stok'); L.filamentMove(rows, null, load); }
+};
+
+L.editFilament = (fl, after) => {
+  fl = fl || { material: 'PLA', color_hex: '#B8863B', min_g: 200 };
+  L.form({
+    title: fl.id ? 'Filamenti düzenle' : 'Yeni filament', size: 'wide',
+    intro: fl.id ? '<p class="muted small" style="margin-top:0">Kg fiyatı değişikliği yalnızca yeni siparişleri etkiler; geçmiş siparişlerin maliyeti korunur.</p>' : '',
+    fields: [
+      { name: 'name', label: 'Ad', value: fl.name, required: true, placeholder: 'Örn. Elegoo PLA Matte Siyah', col: 'c8' },
+      { name: 'material', label: 'Malzeme', type: 'select', options: ['PLA', 'PLA+', 'PLA Matte', 'PLA Silk', 'High-Speed PLA', 'PETG', 'PETG+', 'ABS', 'ABS+', 'ASA', 'TPU', 'PA', 'Reçine', 'Kompozit', 'Diğer'], value: fl.material, col: 'c4' },
+      { name: 'brand', label: 'Marka', value: fl.brand, col: 'c4' },
+      { name: 'color', label: 'Renk adı', value: fl.color, col: 'c4' },
+      { name: 'color_hex', label: 'Renk', type: 'color', value: fl.color_hex || '#B8863B', col: 'c4' },
+      { name: 'price_kg_kurus', label: 'Kilogram alış fiyatı', type: 'money', value: fl.price_kg_kurus || '', required: true, col: 'c4' },
+      { name: 'min_g', label: 'Minimum stok (uyarı)', type: 'number', suffix: 'g', value: fl.min_g ?? 200, col: 'c4' },
+      ...(fl.id ? [{ name: 'active', label: 'Aktif', type: 'check', value: fl.active, col: 'c4' }] : [{ name: 'initial_g', label: 'Mevcut stok (açılış)', type: 'number', suffix: 'g', value: 1000, col: 'c4' }]),
+    ],
+    onSubmit: async (v) => { await L.call('filaments.save', { ...v, id: fl.id || null, active: fl.id ? (v.active ? 1 : 0) : 1 }); L.toast('Filament kaydedildi.', 'success'); if (after) after(); },
+  });
+};
+
+L.filamentMove = (rows, preset, after) => {
+  if (!rows.length) { L.toast('Önce filament ekleyin.', 'error'); return; }
+  L.form({
+    title: 'Stok hareketi',
+    intro: '<p class="muted small" style="margin-top:0">Giriş: yeni makara/satın alma. Düzeltme: sayım farkı (eksi değer girebilirsiniz). Fire: siparişe bağlı olmayan başarısız baskı. Düzeltme ve firede açıklama zorunludur.</p>',
+    fields: [
+      { name: 'filament_id', label: 'Filament', type: 'select', options: rows.filter((r) => r.active).map((r) => [r.id, `${r.name} — ${L.grams(r.stock_g)}`]), value: preset || '' },
+      { name: 'kind', label: 'Hareket türü', type: 'select', options: [['giris', 'Stok girişi'], ['duzeltme', 'Stok düzeltmesi / sayım farkı'], ['fire', 'Fire / hurda']], col: 'c6' },
+      { name: 'grams', label: 'Miktar', type: 'number', suffix: 'g', col: 'c6', placeholder: '1000' },
+      { name: 'note', label: 'Açıklama' },
+    ],
+    onSubmit: async (v) => {
+      if (!v.grams) { L.toast('Miktar girin.', 'error'); return false; }
+      await L.call('filaments.move', { ...v, filament_id: Number(v.filament_id) });
+      L.toast('Stok hareketi kaydedildi.', 'success');
+      if (after) after();
+    },
+  });
+};
+
+L.openFilament = async (fl, after) => {
+  const mv = await L.call('filaments.movements', fl.id);
+  const KIND = { giris: ['Giriş', 'var(--green)'], tuketim: ['Üretim tüketimi', 'var(--blue)'], fire: ['Fire', 'var(--red)'], duzeltme: ['Düzeltme', 'var(--slate)'] };
+  const m = L.modal({
+    title: fl.name, size: 'wide', onClose: after,
+    body: `<div class="grid g3"><div class="card stat"><div class="lbl">Fiziksel stok</div><div class="val">${L.grams(fl.stock_g)}</div></div><div class="card stat"><div class="lbl">Rezerve</div><div class="val">${L.grams(fl.reserved_g)}</div></div><div class="card stat"><div class="lbl">Kullanılabilir</div><div class="val">${L.grams(fl.available_g)}</div></div></div>
+      <div class="section-title">Stok hareketleri</div><div id="mv"></div>`,
+    actions: [{ label: `${L.icon('trash')} Kalıcı sil`, cls: 'ghost danger', onClick: async (root, close) => {
+      await L.deleteRecord('filaments', fl.id, { onDone: () => { close(); if (after) after(); }, alt: fl.active ? { label: 'Pasife al', run: async () => { await L.call('filaments.save', { ...fl, active: 0 }); L.toast('Filament pasife alındı.', 'success'); } } : null });
+      return false;
+    } }, { label: 'Stok hareketi ekle', cls: 'ghost', onClick: () => { L.filamentMove([fl], fl.id, after); } }, { label: `${L.icon('edit')} Düzenle`, cls: 'primary', onClick: () => { L.editFilament(fl, after); } }],
+  });
+  L.table(L.$('#mv', m.root), {
+    rows: mv, pageSize: 15, empty: 'Hareket yok.',
+    columns: [{ key: 'created_at', label: 'Tarih', render: (r) => L.dateTime(r.created_at) }, { key: 'kind', label: 'Tür', render: (r) => `<span class="pill" style="--c:${KIND[r.kind][1]}">${KIND[r.kind][0]}</span>` },
+      { key: 'grams', label: 'Miktar', cls: 'n', render: (r) => `<span class="${r.grams < 0 ? 'neg' : 'pos'}">${r.grams > 0 ? '+' : ''}${L.num(r.grams, 1)} g</span>` }, { key: 'cost_kurus', label: 'Değer', cls: 'n', render: (r) => L.money(r.cost_kurus) },
+      { key: 'order_no', label: 'Sipariş', render: (r) => L.esc(r.order_no || '') }, { key: 'note', label: 'Açıklama', render: (r) => `<span class="small">${L.esc(r.note || '')}</span>` }],
+  });
+};

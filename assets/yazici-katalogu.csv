@@ -1,0 +1,53 @@
+﻿marka;model;baski_x_mm;baski_y_mm;baski_z_mm;kasa;max_nozzle_c;max_tabla_c;max_oda_c;not;kaynak_turu;kaynak
+Bambu Lab;A1 mini;180;180;180;Açık;300;80;;;Üçüncü taraf;https://www.print3dindex.com/blog/best-bambu-lab-3d-printers
+Bambu Lab;A1;256;256;256;Açık;300;100;;;Üretici;https://bambulab.com/en/a1/tech-specs
+Bambu Lab;A2L;330;320;325;Açık;300;80;;;Üçüncü taraf;https://www.print3dindex.com/blog/best-bambu-lab-3d-printers
+Bambu Lab;P1S;256;256;256;Kapalı;300;;;;Üretici;https://us.store.bambulab.com/products/p1s
+Bambu Lab;P2S;256;256;256;Kapalı;300;110;;;Üçüncü taraf;https://www.print3dindex.com/blog/best-bambu-lab-3d-printers
+Bambu Lab;X2D;256;256;260;Kapalı;300;120;65;İki nozzle ortak alan 235.5x256x256;Üçüncü taraf;https://www.print3dindex.com/blog/best-bambu-lab-3d-printers
+Bambu Lab;P3C;256;256;260;Kapalı;300;110;;Takım değiştirmeli;Üretici;https://bambulab.com/en/p3c/specs
+Bambu Lab;H2S;340;320;340;Kapalı;350;120;65;;Üretici;https://bambulab.com/en-us/h2s/tech-specs
+Bambu Lab;H2D;325;320;325;Kapalı;350;120;65;"Tek nozzle ölçüsü; iki nozzle toplam X 350";Üretici;https://bambulab.com/en/support/buying-guide?id=906506947089555456&page=2
+Bambu Lab;H2C;325;320;320;Kapalı;350;120;65;Sol nozzle ölçüsü;Üretici;https://bambulab.com/en/h2c/specs
+Bambu Lab;H3C;330;320;325;Kapalı;;120;65;Takım değiştirmeli;Üretici;https://bambulab.com/en-us/h3c/specs
+Creality;K2;260;260;260;;300;100;;;Üretici;https://www.creality.com/resources/compare-k2-series
+Creality;K2 Pro;300;300;300;Kapalı;300;110;60;;Üretici;https://www.creality.com/resources/compare-k2-series
+Creality;K2 Plus;350;350;350;Kapalı;350;120;60;;Üçüncü taraf;https://www.buildvolume3d.com/product-page/creality-k2-plus-printer
+Creality;K2 SE;220;215;245;Açık;300;;;;Üretici;https://www.creality.com/products/k2-se
+Creality;SPARKX i7;260;260;255;Açık;300;100;;;Üretici;https://store.creality.com/products/sparkx-i7-3d-printer
+Creality;Hi;260;260;300;;300;100;;;Üretici;https://store.creality.com/eu/blogs/buying-guides/sparkx-i7-vs-creality-hi-vs-ender-v3-se
+Creality;Ender-3 V3 SE;220;220;250;Açık;260;100;;;Üretici;https://store.creality.com/blogs/all/ender-3-v3-vs-v3-se-vs-v3-ke
+Creality;Ender-3 V3 KE;220;220;240;Açık;300;100;;;Üretici;https://store.creality.com/blogs/all/ender-series-3d-printers-parameter-comparison
+Creality;Ender-3 V3;;;;Açık;300;110;;Ölçü doğrulanamadı;Üretici;https://store.creality.com/blogs/all/ender-3-v3-vs-v3-se-vs-v3-ke
+Creality;Ender-3 V3 Plus;300;300;330;Açık;;;;;Üretici;https://store.creality.com/blogs/all/ender-series-3d-printers-parameter-comparison
+Creality;Ender-3 V4 Combo;220;220;235;Açık;300;;;;Üretici;https://store.creality.com/blogs/all/ender-series-3d-printers-parameter-comparison
+Creality;K1C;;;;Kapalı;300;110;;Ölçü doğrulanamadı;Üretici;https://store.creality.com/blogs/all/k1c-vs-k1-vs-k1-se
+Anycubic;Kobra S1;250;250;250;Kapalı;320;120;;;Üretici;https://ca.anycubic.com/products/kobra-s1
+Anycubic;Kobra S1 Combo;250;250;250;Kapalı;320;120;;ACE ile çok renk;Üretici;https://wiki.anycubic.com/en/fdm-3d-printer/kobra-s1-combo/faq
+Anycubic;Kobra S1 Max;350;350;350;Kapalı;350;120;65;Tabla sıcaklığı üçüncü taraftan;Üretici;https://store.anycubic.com/products/kobra-s1-max-combo
+Anycubic;Kobra X;260;260;260;Açık;300;100;;4 renk dahili;Üretici;https://store.anycubic.com/products/kobra-x
+Anycubic;Kobra 3 V2;255;255;260;Açık;300;;;;Üretici;https://www.anycubic.com/en/kobra-3-v2-combo
+Prusa;MINI+;180;180;180;Açık;280;100;;;Üretici;https://www.prusa3d.com/product/original-prusa-mini-semi-assembled-3d-printer-9/
+Prusa;MK4S;250;210;220;Açık;290;120;;;Üretici;https://www.prusa3d.com/product/original-prusa-mk4s-3d-printer/
+Prusa;CORE One+;250;220;270;Kapalı;290;120;55;;Üretici;https://www.prusa3d.com/product/prusa-core-one/
+Prusa;CORE One L+;300;300;330;Kapalı;290;120;60;;Üretici;https://www.prusa3d.com/product/original-prusa-xl-semi-assembled-single-toolhead-3d-printer/
+Prusa;XL+;360;360;360;Açık;290;120;;"1-5 kafa; tabla için sayfada 115 de geçiyor";Üretici;https://www.prusa3d.com/product/original-prusa-xl-semi-assembled-single-toolhead-3d-printer/
+Elegoo;Centauri Carbon 2;256;256;256;Kapalı;350;110;;;Üretici;https://us.elegoo.com/products/centauri-carbon-2
+Elegoo;Centauri Carbon;256;256;256;Kapalı;320;110;;;Üretici;https://eu.elegoo.com/pages/elegoo-centauri-carbon
+Elegoo;OrangeStorm Giga;800;800;1000;Açık;300;100;;Tabla için bir sayfada 90;Üretici;https://us.elegoo.com/products/orangestorm-giga-all-in-one-family-bundle
+Elegoo;Neptune 4;225;225;265;Açık;300;110;;;Üretici;https://download.elegoo.com/06%20FDM%20Printer/02%20ELEGOO%20Neptune%20Series%20Files/Neptune%204/3.%20User's%20Guide/1.User%20Manual/NEPTUNE%204%20%20User%20Manual-English-V1.7.pdf
+Elegoo;Neptune 4 Pro;225;225;265;Açık;300;110;;;Üretici;https://us.elegoo.com/products/elegoo-neptune-4-pro-fdm-3d-printer
+Elegoo;Neptune 4 Plus;320;320;385;Açık;300;100;;;Üretici;https://au.elegoo.com/products/neptune-4-plus-fdm-3d-printer
+Elegoo;Neptune 4 Max;420;420;480;Açık;300;85;;;Üretici;https://www.elegoo.com/collections/fdm-3d-printers/products/neptune-4-max-fdm-3d-printer
+Qidi;Q2;270;270;256;Kapalı;370;;65;;Üretici;https://us.qidi3d.com/products/qidi-q2
+Qidi;Plus4;305;305;280;Kapalı;370;120;65;;Üretici;https://qidi3d.com/blogs/news/qidi-plus-4-3d-printer-review
+Qidi;Max4;390;390;340;Kapalı;370;120;65;;Üçüncü taraf;https://qidiusa.com/qidi-max4/
+Flashforge;Adventurer 5M;220;220;220;Açık;280;110;;Tabla için bir kaynakta 100;Üretici;https://wiki.flashforge.com/en/adventurer-series/manual/intro-ad5m
+Flashforge;Adventurer 5M Pro;220;220;220;Kapalı;280;110;;;Üretici;https://wiki.flashforge.com/en/adventurer-series/manual/intro-ad5m
+Flashforge;AD5X;220;220;220;Açık;300;110;;4 renk;Üretici;https://www.flashforge.com/products/flashforge-ad5x-3d-printer
+Flashforge;Creator 5;256;256;256;Açık;320;;;4 kafa;Üçüncü taraf;https://3dprinting.com/news/flashforge-creator-5-and-creator-5-pro-launch/
+Flashforge;Creator 5 Pro;256;256;256;Kapalı;320;;65;4 kafa;Üçüncü taraf;https://theeverythingdepot.com/flashforge-review/
+Sovol;SV08;350;350;345;Açık;300;100;;;Üçüncü taraf;https://3dpros.com/printers/sovol-sv08
+Sovol;SV08 Max;500;500;500;Açık;300;100;;Kasa kitiyle Z 450;Üretici;https://www.sovol3d.com/products/sovol-sv08-max-3d-printer
+Snapmaker;J1s;300;200;200;;300;100;;Çift bağımsız kafa (IDEX);Üretici;https://www.snapmaker.com/j1s-idex-3d-printer/specs
+Snapmaker;U1;270;270;270;;300;100;;4 kafa;Üretici;http://pre.www.snapmaker.com/snapmaker-u1/
