@@ -18,8 +18,9 @@ Programı başka bir bilgisayara kurmak için aynı kurulum dosyasını orada da
 
 1. **Ayarlar → İşletme**: telefon, Instagram ve adres. Adres kargo etiketinde gönderen olarak çıkar.
 2. **Ayarlar → Maliyet**: elektrik birim fiyatı, saatlik işçilik ücreti ve makine saatlik maliyeti. Makine maliyeti için **Hesapla** düğmesine yazıcının alış fiyatını ve tahmini ömrünü girebilirsiniz.
-3. **Filament ve stok → Yeni filament**: her makara türü için kg fiyatı ve mevcut gram.
+3. **Filament ve stok → Yeni filament**: her makara için malzeme (PLA+, PETG…), marka, özellik (Mat, Silk, Parlak…; boş bırakılabilir), renk adı ve rengi, kg fiyatı ve mevcut gram.
 4. **Ürünler → Yeni ürün**: ad, satış fiyatı, filament, gramaj ve baskı süresi. Maliyet, kâr marjı ve önerilen fiyat sağda anında hesaplanır.
+   Filament seçimi: önce **Filament türü** (ör. PLA+ seçince bütün PLA+'lar listelenir), isterseniz **Marka** ve **Özellik** ile daraltın, sonra **Renk** kutucuklarından birine tıklayın. Her kutucukta renk, marka/özellik ve kalan stok görünür. Yalnızca stokta olan filamentler listelenir; ürüne daha önce bağlanmış bir filament bitmişse "stokta yok" olarak görünmeye devam eder. Seçili renge tekrar tıklamak seçimi kaldırır.
 5. **Yeni sipariş**: ürün kartına tıklayın, alıcıyı yazın, varsa kaporayı girin ve **Siparişi oluştur** deyin.
 
 ## Günlük kullanım

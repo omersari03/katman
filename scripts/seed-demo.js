@@ -19,10 +19,14 @@ const { createServices, today, addDays } = require('../src/main/services');
   const [kasa, banka] = api['accounts.list']();
   api['transactions.add']({ kind: 'sermaye', amount_kurus: TL(5000), account_id: banka.id, note: 'Başlangıç sermayesi', tx_date: addDays(today(), -40) });
   const fil = {};
-  for (const [name, mat, color, hex, price, g] of [
-    ['PLA Siyah', 'PLA', 'Siyah', '#1f1f1f', 450, 2600], ['PLA Beyaz', 'PLA', 'Beyaz', '#f5f5f5', 450, 1800], ['PLA Silk Altın', 'PLA Silk', 'Altın', '#c9a24b', 620, 900],
-    ['PLA Matte Krem', 'PLA Matte', 'Krem', '#efe3d0', 520, 150], ['PETG Şeffaf', 'PETG', 'Şeffaf', '#cfe8ef', 480, 1000],
-  ]) fil[name] = api['filaments.save']({ name, material: mat, color, color_hex: hex, price_kg_kurus: TL(price), initial_g: g, min_g: 250 });
+  for (const [name, mat, color, hex, price, g, brand, feature] of [
+    ['PLA Siyah', 'PLA', 'Siyah', '#1f1f1f', 450, 2600, 'Elegoo'], ['PLA Beyaz', 'PLA', 'Beyaz', '#f5f5f5', 450, 1800, 'Elegoo'], ['PLA Silk Altın', 'PLA Silk', 'Altın', '#c9a24b', 620, 900, 'Elegoo', 'Silk'],
+    ['PLA Matte Krem', 'PLA Matte', 'Krem', '#efe3d0', 520, 150, 'Elegoo', 'Mat'], ['PETG Şeffaf', 'PETG', 'Şeffaf', '#cfe8ef', 480, 1000, 'Esun'],
+    // Aynı marka/türde birden çok renk: ürün formundaki renk seçimini denemek için
+    ['Filamix PLA+ Kırmızı', 'PLA+', 'Kırmızı', '#c62828', 480, 1000, 'Filamix'], ['Filamix PLA+ Mavi', 'PLA+', 'Mavi', '#1e5bb8', 480, 800, 'Filamix'],
+    ['Filamix PLA+ Yeşil', 'PLA+', 'Yeşil', '#2e7d32', 480, 650, 'Filamix'], ['Filamix PLA+ Gri Mat', 'PLA+', 'Gri', '#8a8d91', 510, 1000, 'Filamix', 'Mat'],
+    ['Filamix PLA+ Turuncu', 'PLA+', 'Turuncu', '#ef6c00', 480, 0, 'Filamix'], ['Esun PLA+ Siyah', 'PLA+', 'Siyah', '#202020', 500, 1000, 'Esun'],
+  ]) fil[name] = api['filaments.save']({ name, material: mat, brand, feature, color, color_hex: hex, price_kg_kurus: TL(price), initial_g: g, min_g: 250 });
   const cats = Object.fromEntries(api['categories.list']().map((c) => [c.name, c.id]));
   const P = (o) => api['products.save'](o);
   const p1 = P({ name: 'İsimli Anahtarlık', category_id: cats['Anahtarlık'], price_kurus: TL(120), filament_id: fil['PLA Siyah'].id, weight_g: 9, support_g: 0, waste_g: 2, print_minutes: 35, labor_minutes: 6, extras_kurus: TL(6), packaging_kurus: TL(5), personalized: 1, variants: [{ name: 'Siyah' }, { name: 'Beyaz', filament_id: fil['PLA Beyaz'].id }, { name: 'Altın', filament_id: fil['PLA Silk Altın'].id, price_kurus: TL(140) }] });

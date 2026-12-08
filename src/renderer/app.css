@@ -277,6 +277,15 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .tabs button { border: 0; background: none; padding: 10px 14px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
 .tabs button.on { color: var(--bronze); border-bottom-color: var(--gold); }
 .swatch { width: 14px; height: 14px; border-radius: 50%; display: inline-block; border: 1px solid var(--line-strong); vertical-align: -2px; }
+/* Ürün formu: filament renk seçimi */
+.fil-picker .form-grid { margin-bottom: 4px; }
+.fil-colors { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.fil-color { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.fil-color:hover { border-color: var(--gold); }
+.fil-color .swatch { width: 22px; height: 22px; flex: none; }
+.fil-color small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.fil-color.on { border-color: var(--gold); background: var(--gold-soft); box-shadow: 0 0 0 1px var(--gold); }
+.fil-color.out { opacity: .6; }
 .meter { height: 8px; border-radius: 8px; background: var(--surface-2); overflow: hidden; min-width: 90px; }
 .meter i { display: block; height: 100%; border-radius: 8px; }
 .note-box { background: var(--gold-soft); border-radius: 12px; padding: 10px 12px; color: var(--bronze); font-size: 12.5px; }

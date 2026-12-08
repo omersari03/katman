@@ -13,7 +13,7 @@ L.pages.stok = async (view, params) => {
       id: 'filaments', rows, onRow: (fl) => L.openFilament(fl, load), empty: 'Henüz filament eklenmedi.',
       footer: { stock_g: L.grams(rows.reduce((a, r) => a + r.stock_g, 0)), value: L.money(rows.reduce((a, r) => a + Math.round((r.stock_g / 1000) * r.price_kg_kurus), 0)) },
       columns: [
-        { key: 'name', label: 'Filament', render: (fl) => `<div class="row"><span class="swatch" style="width:22px;height:22px;background:${L.esc(fl.color_hex || '#ddd')}"></span><div><b>${L.esc(fl.name)}</b>${fl.active ? '' : ' <span class="pill nodot" style="--c:var(--slate)">Pasif</span>'}<div class="muted small">${L.esc([fl.material, fl.brand, fl.color].filter(Boolean).join(' · '))}</div></div></div>` },
+        { key: 'name', label: 'Filament', render: (fl) => `<div class="row"><span class="swatch" style="width:22px;height:22px;background:${L.esc(fl.color_hex || '#ddd')}"></span><div><b>${L.esc(fl.name)}</b>${fl.active ? '' : ' <span class="pill nodot" style="--c:var(--slate)">Pasif</span>'}<div class="muted small">${L.esc([fl.material, fl.brand, fl.feature, fl.color].filter(Boolean).join(' · '))}</div></div></div>` },
         { key: 'price_kg_kurus', label: 'Kg fiyatı', cls: 'n', render: (fl) => L.money(fl.price_kg_kurus) },
         { key: 'stock_g', label: 'Fiziksel stok', cls: 'n', render: (fl) => `<b class="${fl.stock_g <= fl.min_g ? 'neg' : ''}">${L.grams(fl.stock_g)}</b>` },
         { key: 'reserved_g', label: 'Rezerve', cls: 'n', render: (fl) => L.grams(fl.reserved_g) },
@@ -38,8 +38,9 @@ L.editFilament = (fl, after) => {
     fields: [
       { name: 'name', label: 'Ad', value: fl.name, required: true, placeholder: 'Örn. Elegoo PLA Matte Siyah', col: 'c8' },
       { name: 'material', label: 'Malzeme', type: 'select', options: ['PLA', 'PLA+', 'PLA Matte', 'PLA Silk', 'High-Speed PLA', 'PETG', 'PETG+', 'ABS', 'ABS+', 'ASA', 'TPU', 'PA', 'Reçine', 'Kompozit', 'Diğer'], value: fl.material, col: 'c4' },
-      { name: 'brand', label: 'Marka', value: fl.brand, col: 'c4' },
-      { name: 'color', label: 'Renk adı', value: fl.color, col: 'c4' },
+      { name: 'brand', label: 'Marka', value: fl.brand, col: 'c4', placeholder: 'Örn. Filamix' },
+      { name: 'feature', label: 'Özellik', value: fl.feature, col: 'c4', placeholder: 'Örn. Mat, Silk, Parlak' },
+      { name: 'color', label: 'Renk adı', value: fl.color, col: 'c4', placeholder: 'Örn. Siyah' },
       { name: 'color_hex', label: 'Renk', type: 'color', value: fl.color_hex || '#B8863B', col: 'c4' },
       { name: 'price_kg_kurus', label: 'Kilogram alış fiyatı', type: 'money', value: fl.price_kg_kurus || '', required: true, col: 'c4' },
       { name: 'min_g', label: 'Minimum stok (uyarı)', type: 'number', suffix: 'g', value: fl.min_g ?? 200, col: 'c4' },

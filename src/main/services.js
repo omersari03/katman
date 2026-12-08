@@ -133,13 +133,13 @@ function createServices(db) {
   function filamentSave(f) {
     return db.tx(() => {
       const name = str(f.name) || fail('Filament adı zorunludur.');
-      const vals = [name, str(f.material) || 'PLA', optStr(f.brand), optStr(f.color), optStr(f.color_hex),
+      const vals = [name, str(f.material) || 'PLA', optStr(f.brand), optStr(f.feature), optStr(f.color), optStr(f.color_hex),
         kurus(f.price_kg_kurus, 'Kilogram fiyatı'), num(f.min_g, 'Minimum stok'), f.active === 0 ? 0 : 1, nowTs()];
       let id = f.id;
       if (id) {
-        db.run('UPDATE filaments SET name=?, material=?, brand=?, color=?, color_hex=?, price_kg_kurus=?, min_g=?, active=?, updated_at=? WHERE id=?', [...vals, id]);
+        db.run('UPDATE filaments SET name=?, material=?, brand=?, feature=?, color=?, color_hex=?, price_kg_kurus=?, min_g=?, active=?, updated_at=? WHERE id=?', [...vals, id]);
       } else {
-        id = db.run('INSERT INTO filaments(name, material, brand, color, color_hex, price_kg_kurus, min_g, active, updated_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)', [...vals, nowTs()]).lastId;
+        id = db.run('INSERT INTO filaments(name, material, brand, feature, color, color_hex, price_kg_kurus, min_g, active, updated_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [...vals, nowTs()]).lastId;
         const initial = num(f.initial_g, 'Başlangıç stoğu');
         if (initial > 0) moveFilament(id, 'giris', initial, null, null, 'Açılış stoğu');
       }

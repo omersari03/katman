@@ -258,3 +258,16 @@ test('Hatalı işlem yarım kayıt bırakmaz (transaction geri alınır)', async
   assert.equal(api['orders.list']({}).length, 0);
   assert.equal(api['customers.list']({}).length, 0);
 });
+
+test('Filament özelliği (Mat, Silk…) kaydedilir, güncellenir ve boş bırakılabilir', async () => {
+  const { api } = await fresh();
+  const a = api['filaments.save']({ name: 'Filamix PLA+ Gri Mat', material: 'PLA+', brand: 'Filamix', feature: 'Mat', color: 'Gri', color_hex: '#8a8d91', price_kg_kurus: TL(510), initial_g: 1000, min_g: 200 });
+  assert.equal(a.feature, 'Mat');
+  assert.equal(a.brand, 'Filamix');
+  const b = api['filaments.save']({ ...a, feature: 'Silk' });
+  assert.equal(b.feature, 'Silk');
+  const c = api['filaments.save']({ ...a, feature: '' });
+  assert.equal(c.feature, null);
+  const listed = api['filaments.list']().find((f) => f.id === a.id);
+  assert.equal(listed.stock_g, 1000);
+});

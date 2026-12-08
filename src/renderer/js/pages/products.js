@@ -55,6 +55,83 @@ L.manageCategories = async (after) => {
   });
 };
 
+// ---- Filament seçici: Malzeme → Marka → Özellik → Renk -------------------------
+// Yalnızca aktif ve fiziksel stoğu olan filamentler listelenir. Ürüne daha önce
+// bağlanmış filament stokta olmasa bile (veri kaybolmasın diye) "stokta yok" ile görünür.
+L.filamentInStock = (f) => !!f.active && Number(f.stock_g) > 0;
+L.filamentLabel = (f) => [f.brand, f.material, f.feature, f.color].filter(Boolean).join(' · ') || f.name;
+L.filamentSort = (a, b) => [a.material, a.brand, a.feature, a.color, a.name].map((x) => x || '').join('|')
+  .localeCompare([b.material, b.brand, b.feature, b.color, b.name].map((x) => x || '').join('|'), 'tr');
+
+L.filamentPicker = (filaments, selectedId) => {
+  const NONE = '__yok__'; // özelliği girilmemiş filamentler
+  const sel0 = filaments.find((f) => f.id === selectedId) || null;
+  const pool = filaments.filter((f) => L.filamentInStock(f) || f.id === selectedId).sort(L.filamentSort);
+  const uniq = (arr) => [...new Set(arr)].sort((a, b) => a.localeCompare(b, 'tr'));
+  const st = { material: sel0 ? sel0.material : '', brand: '', feature: '', id: sel0 ? sel0.id : null };
+  const featOf = (f) => f.feature || NONE;
+
+  const html = `<div class="c12 fil-picker">
+    <input type="hidden" name="filament_id" value="${sel0 ? sel0.id : ''}">
+    <div class="form-grid">
+      <label class="field c4"><span>Filament türü</span><select data-fp="material"></select></label>
+      <label class="field c4"><span>Marka</span><select data-fp="brand"></select></label>
+      <label class="field c4"><span>Özellik</span><select data-fp="feature"></select></label>
+    </div>
+    <div class="field"><span>Renk <em class="muted small" data-fp="info"></em></span><div class="fil-colors" data-fp="colors"></div></div>
+  </div>`;
+
+  const bind = (root) => {
+    const box = L.$('.fil-picker', root);
+    const hidden = L.$('[name=filament_id]', box);
+    const q = (k) => L.$(`[data-fp=${k}]`, box);
+    const opts = (vals, cur, allLabel, labelOf = (v) => v) => `<option value="">${allLabel}</option>`
+      + vals.map((v) => `<option value="${L.esc(v)}" ${v === cur ? 'selected' : ''}>${L.esc(labelOf(v))}</option>`).join('');
+
+    const draw = () => {
+      const byMat = pool.filter((f) => !st.material || f.material === st.material);
+      const brands = uniq(byMat.map((f) => f.brand || '').filter(Boolean));
+      if (st.brand && !brands.includes(st.brand)) st.brand = '';
+      const byBrand = byMat.filter((f) => !st.brand || (f.brand || '') === st.brand);
+      const feats = uniq(byBrand.map(featOf));
+      if (st.feature && !feats.includes(st.feature)) st.feature = '';
+      const list = byBrand.filter((f) => !st.feature || featOf(f) === st.feature);
+
+      q('material').innerHTML = opts(uniq(pool.map((f) => f.material)), st.material, 'Tümü');
+      q('brand').innerHTML = opts(brands, st.brand, 'Tüm markalar');
+      q('feature').innerHTML = opts(feats, st.feature, 'Tüm özellikler', (v) => (v === NONE ? 'Standart (özellik yok)' : v));
+
+      if (!pool.length) {
+        q('colors').innerHTML = `<div class="muted small">Stokta filament yok. <b>Filament ve stok</b> sayfasından filament ekleyin veya stok girişi yapın.</div>`;
+      } else if (!list.length) {
+        q('colors').innerHTML = '<div class="muted small">Bu seçime uyan stokta filament yok.</div>';
+      } else {
+        q('colors').innerHTML = list.map((f) => {
+          const sub = [!st.brand && f.brand, !st.feature && f.feature, !st.material && f.material].filter(Boolean).join(' · ');
+          const stock = L.filamentInStock(f) ? L.grams(f.stock_g) : 'stokta yok';
+          return `<button type="button" class="fil-color ${f.id === st.id ? 'on' : ''} ${L.filamentInStock(f) ? '' : 'out'}" data-fid="${f.id}" title="${L.esc(f.name)}">
+            <span class="swatch" style="background:${L.esc(f.color_hex || '#ddd')}"></span>
+            <span><b>${L.esc(f.color || f.name)}</b><small>${L.esc(sub ? `${sub} · ${stock}` : stock)}</small></span></button>`;
+        }).join('');
+      }
+      const cur = filaments.find((f) => f.id === st.id);
+      q('info').textContent = cur ? `— seçili: ${L.filamentLabel(cur)} (${L.money(cur.price_kg_kurus)}/kg)` : '— seçilmedi';
+      L.$$('[data-fid]', box).forEach((b) => { b.onclick = () => {
+        const fid = Number(b.dataset.fid);
+        st.id = st.id === fid ? null : fid; // aynı renge tekrar tıklamak seçimi kaldırır
+        hidden.value = st.id || '';
+        hidden.dispatchEvent(new Event('change', { bubbles: true }));
+        draw();
+      }; });
+    };
+    q('material').onchange = (e) => { st.material = e.target.value; draw(); };
+    q('brand').onchange = (e) => { st.brand = e.target.value; draw(); };
+    q('feature').onchange = (e) => { st.feature = e.target.value; draw(); };
+    draw();
+  };
+  return { html, bind };
+};
+
 L.editProduct = async (id, after) => {
   const [categories, filaments, printers] = await Promise.all([L.call('categories.list'), L.call('filaments.list', { includeInactive: true }), L.call('printers.list', { includeInactive: true })]);
   const s = L.state.settings;
@@ -64,7 +141,11 @@ L.editProduct = async (id, after) => {
   };
   let image = p.image || null;
   let variants = (p.variants || []).map((v) => ({ ...v }));
-  const filOpts = [['', '— Seçilmedi —'], ...filaments.filter((x) => x.active || x.id === p.filament_id).map((x) => [x.id, `${x.name} (${L.money(x.price_kg_kurus)}/kg)`])];
+  // Varyasyon listesi: yalnızca stoktaki aktif filamentler (+ zaten seçili olanlar), marka/özellik/renk ile.
+  const varSelIds = new Set((p.variants || []).map((v) => v.filament_id).filter(Boolean));
+  const filOpts = [['', '— Seçilmedi —'], ...filaments.filter((x) => L.filamentInStock(x) || varSelIds.has(x.id))
+    .sort(L.filamentSort).map((x) => [x.id, `${L.filamentLabel(x)}${L.filamentInStock(x) ? '' : ' (stokta yok)'}`])];
+  const filPick = L.filamentPicker(filaments, p.filament_id);
   const tab = (k, label) => `<button data-tab="${k}" class="${k === 'genel' ? 'on' : ''}">${label}</button>`;
   const m = L.modal({
     title: id ? p.name : 'Yeni ürün', size: 'xwide', onClose: after,
@@ -87,7 +168,7 @@ L.editProduct = async (id, after) => {
         <div id="stlBox"></div>
         <div class="section-title">Üretim bilgileri</div>
         <div class="form-grid">
-          ${L.fieldHtml({ name: 'filament_id', label: 'Filament', type: 'select', options: filOpts, value: p.filament_id || '', col: 'c6', help: filaments.length ? '' : 'Önce Filament & Stok sayfasından filament ekleyin.' })}
+          ${filPick.html}
           ${L.fieldHtml({ name: 'weight_g', label: 'Ürün ağırlığı', type: 'number', suffix: 'g', value: p.weight_g, col: 'c2' })}
           ${L.fieldHtml({ name: 'support_g', label: 'Destek', type: 'number', suffix: 'g', value: p.support_g, col: 'c2' })}
           ${L.fieldHtml({ name: 'waste_g', label: 'Purge / fire', type: 'number', suffix: 'g', value: p.waste_g, col: 'c2' })}
@@ -130,6 +211,7 @@ L.editProduct = async (id, after) => {
   });
   const root = m.root;
   let stlSec = null;
+  filPick.bind(root);
 
   const collect = (r) => {
     const v = L.readForm(r);

@@ -414,12 +414,18 @@ ALTER TABLE printers ADD COLUMN power_w REAL;
 ALTER TABLE products ADD COLUMN printer_id INTEGER REFERENCES printers(id);
 `;
 
+// v6: filament özelliği (Mat, Silk, Parlak…) — ürün formunda malzeme → marka → özellik → renk seçimi için
+const v6 = `
+ALTER TABLE filaments ADD COLUMN feature TEXT;
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
   { version: 3, sql: v3, seed: seedV3 },
   { version: 4, sql: v4, seed: seedV4 },
   { version: 5, sql: v5 },
+  { version: 6, sql: v6 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

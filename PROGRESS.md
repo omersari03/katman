@@ -1,5 +1,13 @@
 # İlerleme raporu
 
+## Sürüm 0.6.0 — Ürün formunda filament seçimi: tür → marka → özellik → renk (08.12.2026)
+- Filamente isteğe bağlı **Özellik** alanı eklendi (Mat, Silk, Parlak…). Veritabanı v6 (`filaments.feature`); güncellemeden önce otomatik yedek alınır.
+- Ürün formunda tek açılır liste yerine: **Filament türü**, **Marka**, **Özellik** seçimi ve renk kutucukları (renk, marka/özellik, kalan stok). Yalnızca aktif ve stoğu olan filamentler listelenir; ürüne önceden bağlı olan filament bitmişse "stokta yok" olarak görünür. Varyasyon listesi de aynı kurala ve "marka · tür · özellik · renk" adına geçti.
+- Örnek veriye 5 renk Filamix PLA+ (biri stoksuz) ve markalar eklendi. Testler 61/61.
+- Denendi: örnek veride arayüzden ürün kaydı (seçilen renk doğru kaydedildi), kullanıcı verisinin kopyasında v6 güncellemesi ve paketlenmiş programla açılış.
+- Kurulum dosyası kullanıcının markasıyla üretildi: `dist/Lumé Studio Sipariş Setup 0.6.0.exe` (≈133 MB, imzasız). Marka dönüşümü depo dışında: `ozel/lume-marka-hazirla.js` + `ozel/assets` (kopya klasörde `npm ci` sonra `electron-builder`; node_modules bağlantı/junction ile verilirse exceljs alt modülleri pakete girmez).
+- Denenmeyen: kurulum sihirbazının 0.4.0 üzerine güncellemesi.
+
 ## Sürüm 0.5.0 — GitHub sürümü kurulum dosyası (08.12.2026)
 `dist/Katman Setup 0.5.0.exe` (≈137 MB, imzasız) — GitHub'daki Katman sürümü (nötr ad ve logo). Testler 60/60; depodan temiz indirme + kurulum + testler 60/60.
 Paketlenmiş program temiz örnek veriyle açıldı: ad Katman, sipariş öneki SP, Logo seç çalışıyor, konsolda hata yok. GitHub Releases sayfasına v0.5.0 olarak eklendi.
