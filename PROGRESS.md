@@ -1,5 +1,11 @@
 # İlerleme raporu
 
+## Sürüm 0.5.0 — GitHub sürümü kurulum dosyası (08.12.2026)
+`dist/Katman Setup 0.5.0.exe` (≈137 MB, imzasız) — GitHub'daki Katman sürümü (nötr ad ve logo). Testler 60/60; depodan temiz indirme + kurulum + testler 60/60.
+Paketlenmiş program temiz örnek veriyle açıldı: ad Katman, sipariş öneki SP, Logo seç çalışıyor, konsolda hata yok. GitHub Releases sayfasına v0.5.0 olarak eklendi.
+**Kullanıcının kendi bilgisayarı için bu dosya kullanılmaz**: kullanıcı kendi markasıyla `Lumé Studio Sipariş Setup 0.4.0.exe` kullanmaya devam eder (kullanıcı kararı).
+Denenmeyen: kurulum sihirbazı ve temiz Windows'ta kurulum.
+
 ## Ad değişikliği ve GitHub hazırlığı (08.12.2026)
 - Program adı **Katman** oldu; yeni katman logosu (`assets/logo.svg`, PNG'ler `scripts/render-logo.js` ile üretilir). Instagram adı kaldırıldı. Sipariş öneki varsayılanı `SP`.
 - Ayarlar → İşletme → **Logo seç**: işletme kendi logosunu seçebilir (kenar çubuğu, sipariş özeti, raporlar). Eski logo yalnızca bu bilgisayarda `ozel/` klasöründe (depoya girmez).
@@ -9,7 +15,7 @@
 - Testler 60/60. Yeni kurulum dosyası bu değişikliklerle henüz üretilmedi.
 
 ## Sürüm 0.4.0 kurulum dosyası (08.12.2026)
-`dist/Katman Setup 0.4.0.exe` (≈138 MB, imzasız) — 0.3.0 + kalıcı silme ve yazıcı gücü. Testler 60/60.
+`dist/Lumé Studio Sipariş Setup 0.4.0.exe` (≈138 MB, imzasız) — 0.3.0 + kalıcı silme ve yazıcı gücü. Testler 60/60.
 Paketlenmiş program örnek veriyle açıldı: sürüm 0.4.0, eski veri güncellemeden önce yedeklendi, katalogda 52 model, filament silmede `silme-oncesi` yedeği alındı, konsolda hata yok.
 Denenmeyen: kurulum sihirbazı ve temiz Windows'ta kurulum (Test 20).
 
@@ -33,7 +39,7 @@ Arayüzde örnek veriyle denendi: yeni filamentin silinmesi (onay penceresi, lis
 Denenmeyen: yazıcı detayındaki "Kalıcı sil" ekranda tıklanmadı (servis testi var); kurulum dosyası bu ek için üretilmedi.
 
 ## Sürüm 0.3.0 kurulum dosyası (08.12.2026)
-`dist/Katman Setup 0.3.0.exe` (≈138 MB, imzasız) — Aşama 1, STL indir ve Aşama 2'yi içerir. Testler 52/52.
+`dist/Lumé Studio Sipariş Setup 0.3.0.exe` (≈138 MB, imzasız) — Aşama 1, STL indir ve Aşama 2'yi içerir. Testler 52/52.
 Paketlenmiş program (`dist/win-unpacked`) örnek veriyle açıldı: sürüm 2 verisi güncellemeden önce yedeklendi, katalogda 52 model yüklendi, yazıcı eklenip üretim hattı göründü, manuel yedek doğrulandı, konsolda hata yok.
 Denenmeyen: kurulum sihirbazının kendisi ve temiz bir Windows'ta kurulum (Test 20). İmza olmadığı için Windows "bilinmeyen yayıncı" uyarısı verebilir.
 
