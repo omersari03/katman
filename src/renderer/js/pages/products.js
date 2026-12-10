@@ -510,6 +510,43 @@ L.stlDensity = (material) => {
 };
 L.STL_ROTATIONS = [['none', 'Dosyadaki gibi'], ['x90', 'X ekseninde 90°'], ['x-90', 'X ekseninde −90°'], ['y90', 'Y ekseninde 90°'], ['y-90', 'Y ekseninde −90°'], ['x180', 'Ters çevir (180°)']];
 
+// Baskı riskleri bölümü (salt okunur). r: sys.stlRisk sonucu.
+L.riskHtml = (r) => {
+  const dash = '<span class="muted">—</span>';
+  const mm = (v, d = 1) => (v === null || v === undefined ? dash : `${L.num(v, d)} mm`);
+  const row = (l, v, hint) => `<tr><td>${l}${hint ? ` <span class="muted small">${hint}</span>` : ''}</td><td>${v}</td></tr>`;
+  const rotName = (k) => (L.STL_ROTATIONS.find((x) => x[0] === k) || [k, k])[1];
+  const levels = { bad: 'var(--red)', warn: 'var(--orange)', info: 'var(--blue)' };
+  const warns = r.warnings.length
+    ? `<ul class="risk-warns">${r.warnings.map((w) => `<li style="--c:${levels[w.level] || 'var(--orange)'}">${L.esc(w.text)}</li>`).join('')}</ul>`
+    : '<p class="small" style="margin:6px 0"><span class="pill nodot" style="--c:var(--green)">Belirgin bir baskı riski bulunmadı</span></p>';
+  const best = r.orientations.find((o) => o.recommended);
+  return `<table class="cost-table" style="width:100%">
+      ${row('Tablaya oturan alan', `<b>${L.num(r.base_mm2, 0)} mm²</b>`, r.base_short_mm ? `(kısa kenar ${L.num(r.base_short_mm, 1)} mm)` : '')}
+      ${row('Yükseklik / taban oranı', r.aspect_ratio === null ? dash : L.num(r.aspect_ratio, 2), `(ağırlık merkezi ${L.num(r.cog_height_mm, 1)} mm yükseklikte)`)}
+      ${row('En ince duvar', mm(r.min_wall_mm, 2), r.thin_wall_pct ? `(yüzeyin %${L.num(r.thin_wall_pct, 1)}'i ${L.num(2 * r.params.line_mm, 2)} mm altı)` : '')}
+      ${row('En uzun köprü', r.bridge_mm ? mm(r.bridge_mm) : dash, '(iki ucu dayalı)')}
+      ${row('En uzun konsol', r.cantilever_mm ? mm(r.cantilever_mm) : dash, '(tek ucu dayalı)')}
+      ${row('Sarkma bölgesi', r.overhang_groups ? `${r.overhang_groups} bölge · en büyüğü ${L.num(r.largest_overhang_cm2, 2)} cm²` : dash)}
+      ${row('Yüzen ada', r.islands ? `<b>${r.islands}</b>` : '0')}
+      ${row('En küçük dikey detay', mm(r.min_detail_mm, 2))}
+    </table>
+    ${warns}
+    <div class="small" style="margin:10px 0 4px"><b>Yön karşılaştırması</b> <span class="muted">(puan yüksek = daha iyi; destek, çıkıntı, yükseklik, taban alanı ve devrilme riskine göre${r.orientations_approx ? ', büyük model için sadeleştirilmiş kopyada' : ''})</span></div>
+    <table class="cost-table risk-rot" style="width:100%">
+      <tr class="muted small"><td>Yön</td><td>Puan</td><td>Destek</td><td>Yükseklik</td><td>Taban</td><td></td></tr>
+      ${r.orientations.map((o) => `<tr${o.current ? ' class="is-current"' : ''}>
+        <td>${L.esc(rotName(o.rotate))}${o.recommended ? ' <span class="pill nodot" style="--c:var(--green)">Önerilen</span>' : ''}${o.current ? ' <span class="muted small">(seçili)</span>' : ''}</td>
+        <td><b>${o.score}</b></td>
+        <td>${o.support_g ? `${L.num(o.support_g, 1)} g` : 'yok'}</td>
+        <td>${L.num(o.height_mm, 1)} mm</td>
+        <td>${L.num(o.base_mm2, 0)} mm²</td>
+        <td>${o.current ? '' : `<button class="btn sm" type="button" data-rot="${L.esc(o.rotate)}" title="Bu yönü seç ve yeniden hesapla">Bu yönü seç</button>`}</td></tr>`).join('')}
+    </table>
+    ${best && !best.current ? `<p class="muted small" style="margin:6px 0 0">Önerilen yön otomatik uygulanmaz; seçmek için "Bu yönü seç"e tıklayın.</p>` : ''}
+    <p class="muted small" style="margin:6px 0 0">Ölçümler yaklaşıktır (örnekleme), dilimleyicinin yerine geçmez.</p>`;
+};
+
 // STL sonucunu gösterir; kullanıcı hangi değerlerin ürüne yazılacağını seçer.
 // res: { file, name, analysis, mesh }. Promise -> { analysis, mesh, apply: {...}, image } | null
 L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false }) => new Promise((resolve) => {
@@ -543,6 +580,8 @@ L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false 
           <label class="field" style="flex:1"><span>Baskı yönü</span><select id="stlRot">${L.STL_ROTATIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
           <label class="check" style="padding-top:18px"><input type="checkbox" id="stlHl" checked> Destek bölgelerini göster</label>
         </div>
+        <div class="section-title">Baskı riskleri <span class="muted small" style="font-weight:400">— seçili yöne göre, yalnızca bilgi</span></div>
+        <div id="stlRisk" class="stl-risk" aria-live="polite"></div>
       </div>
       <div>
         <div id="stlMetrics"></div>
@@ -572,10 +611,28 @@ L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false 
   const cv = L.$('#stlCv', root);
   const viewer = L.stl.viewer(cv, () => cur.mesh, () => ({ color, highlight: opt.highlight, inverted: cur.analysis.inverted, overhangSin: -Math.sin((cur.analysis.params.overhang_deg * Math.PI) / 180) }));
   const show = () => { L.$('#stlMetrics', root).innerHTML = metrics(cur.analysis); };
+  // Baskı riskleri: ayrı ve salt okunur; ürüne yazılmaz. Yön değişince yeniden hesaplanır.
+  let riskSeq = 0;
+  const loadRisk = async () => {
+    const box = L.$('#stlRisk', root);
+    if (!box || !cur.file) return;
+    const seq = ++riskSeq;
+    box.innerHTML = '<p class="muted small" style="margin:4px 0">Baskı riskleri hesaplanıyor…</p>';
+    try {
+      const r = await L.sys('sys.stlRisk', { file: cur.file, filament_id: filamentId, rotate: L.$('#stlRot', root).value }, { quiet: true });
+      if (seq !== riskSeq || !root.isConnected) return;
+      box.innerHTML = L.riskHtml(r);
+      L.$$('[data-rot]', box).forEach((b) => { b.onclick = () => { L.$('#stlRot', root).value = b.dataset.rot; reanalyze(); }; });
+    } catch (e) {
+      if (seq !== riskSeq) return;
+      box.innerHTML = `<div class="note-box">Baskı riskleri hesaplanamadı: ${L.esc(e.message || String(e))}</div>`;
+    }
+  };
   const reanalyze = async () => {
     const r = await L.sys('sys.stlAnalyze', { file: cur.file, filament_id: filamentId, rotate: L.$('#stlRot', root).value });
     cur = { ...cur, ...r };
     show(); viewer.redraw();
+    loadRisk();
   };
   L.$('#stlRot', root).value = res.analysis.params.rotate || 'none';
   L.$('#stlRot', root).onchange = reanalyze;
@@ -606,6 +663,7 @@ L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false 
     });
   };
   show();
+  loadRisk();
 });
 
 // Ürün formundaki STL kutusu — montaj ürünleri için birden çok parça.

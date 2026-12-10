@@ -1,5 +1,20 @@
 # İlerleme raporu
 
+## Sürüm 0.15.0 — Baskı riski analizleri (11.12.2026)
+- `src/main/printrisk.js` (yeni, bu proje için yazıldı, MIT): seçili baskı yönünde yalnızca ölçüm ve uyarı; ayar önerisi yok. `analyze()` sonuçları değişmedi, risk ayrı döner (`sys.stlRisk`) ve ürüne kaydedilmez.
+  - Taban temas alanı, taban kısa kenarı, yükseklik / taban oranı, ağırlık merkezi yüksekliği (hacim integrali). Uyarı: taban < 100 mm² veya oran > 3 → devrilme / kalkma, brim önerilir; ağırlık merkezi tabanın dışındaysa ayrıca uyarı.
+  - En ince duvar: yüzeyden içeri ışın (3B ızgara + DDA, 3000 örnek, %1'lik dilim). < 2 × çizgi genişliği → "basılmayabilir"; < 1,2 mm → "taşıyıcı duvar için ince".
+  - Köprü / konsol: altı boş yatay alt yüzeyler XY ızgarasında X ve Y yönünde taranır; iki ucu dayalı = köprü, tek ucu = konsol. > 5 mm → sarkma uyarısı.
+  - Sarkma bölgeleri (komşu üçgen grupları): sayı, en büyük alan, büyük düz alt yüzey (≥ 1 cm²).
+  - Yüzen ada: altında model / tabla olmayan yerel en alçak nokta veya düzlük (iç/dış testi sarım sayısıyla, üst üste binen gövdelerde de doğru).
+  - En küçük dikey detay: yan yana duran tam yatay yüzeyler arasındaki en kısa Z farkı.
+  - Yön önerisi: 6 yön mevcut `analyze()` ile puanlanır (destek %40, çıkıntı %20, yükseklik %15, taban %15, devrilme %10); en iyisi "Önerilen", otomatik uygulanmaz. 200 bin üçgen üstünde karşılaştırma sadeleştirilmiş kopyada yapılır.
+- `stl.analyze`: yalnızca yön karşılaştırması için isteğe bağlı `skip_watertight` (varsayılan davranış aynı).
+- Model analizi penceresi: salt okunur **Baskı riskleri** bölümü (ölçümler, Türkçe uyarılar, yön tablosu; "Bu yönü seç" yönü seçip yeniden hesaplar). Hesaplanıyor / hata durumları.
+- Süre: 500 bin üçgen ≈ 0,8 s, 1,2 milyon üçgen ≈ 1,8 s (geliştirme bilgisayarı).
+- Testler: `tests/printrisk.test.js` (11; voksel tabanlı kapalı yapay modeller). Toplam 103/103.
+- Bilinen sınır: sarkan bir ucu olan kolda, kolun altı "köprü" sayılır (uç desteklenince gerçekten köprü olur); ölçümler yaklaşıktır.
+
 ## Sürüm 0.14.0 — Katalogda yazıcı gücü, filament seçiminde renk/tür (08.12.2026)
 - `assets/yazici-katalogu.csv`: 52 modele `guc_w` (PLA baskı ortalaması). 26'sı üretici ortalaması veya bağımsız ölçüm, 26'sı ölçüm bulunamadığı için tahmini; notta kaynak yazar.
 - Veritabanı v10 (veri güncellemesi): katalogda boş güçler dolar (kullanıcı değeri korunur, düzenlenmemiş kayıtların notu güncellenir); kataloğa bağlı, gücü boş yazıcılar katalog değerini alır.

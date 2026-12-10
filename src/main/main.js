@@ -398,6 +398,12 @@ function registerIpc() {
     const mesh = await loadMesh(opts && opts.file);
     return stlResult(opts.file, mesh, opts);
   });
+  // Baskı riskleri (salt ölçüm + uyarı; ürüne kaydedilmez). Seçili yöne göre hesaplanır.
+  handle('sys.stlRisk', async (opts) => {
+    const mesh = await loadMesh(opts && opts.file);
+    const params = api['stl.params'](opts || {});
+    try { return require('./printrisk').analyzeRisk(mesh, params); } catch (e) { throw new UserError(e.message); }
+  });
   // Renklendirme: modelin tamamı (döndürülmüş), gövde etiketleri ve 3MF'teki filament/boyama bilgisi
   const COLOR_MAX_TRIANGLES = 1500000;
   handle('sys.modelColors', async (opts) => {

@@ -129,7 +129,8 @@ function analyze(mesh, params = {}) {
   // mm³ — açık modelde hesap taşabilir; hacim hiçbir zaman sınır kutusunu aşamaz
   const volume = Math.min(Math.abs(signedVol), (maxX - minX) * (maxY - minY) * (maxZ - minZ));
 
-  const watertight = n <= 400000 ? isClosed(pos) : null;
+  // skip_watertight: yalnızca yön karşılaştırması (printrisk) için; kapalılık yönden bağımsızdır.
+  const watertight = n <= 400000 && !P.skip_watertight ? isClosed(pos) : null;
 
   // Kabuk (duvar + üst/alt) ve dolgu hacmi
   const wallTh = P.walls * P.line_mm;
