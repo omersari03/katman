@@ -1397,6 +1397,10 @@ function createServices(db) {
     'products.skuSuggest': skuSuggest,
     'products.stock': productStock,
     'stl.params': stlParams,
+    'stl.riskParams': (o) => {
+      const v = Number(settingsRaw().slice_nozzle_mm);
+      return { ...stlParams(o), nozzle_mm: Number.isFinite(v) && v > 0 ? v : 0.4 };
+    },
     'customers.list': customersList,
     'customers.get': customerGet,
     'customers.findByPhone': customerFindByPhone,

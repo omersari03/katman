@@ -532,7 +532,7 @@ L.riskHtml = (r) => {
       ${row('En küçük dikey detay', mm(r.min_detail_mm, 2))}
     </table>
     ${warns}
-    <div class="small" style="margin:10px 0 4px"><b>Yön karşılaştırması</b> <span class="muted">(puan yüksek = daha iyi; destek, çıkıntı, yükseklik, taban alanı ve devrilme riskine göre${r.orientations_approx ? ', büyük model için sadeleştirilmiş kopyada' : ''})</span></div>
+    <div class="small" style="margin:10px 0 4px"><b>Yön karşılaştırması</b> <span class="muted">(puan yüksek = daha iyi; destek, çıkıntı, yükseklik, taban alanı ve devrilme riskine göre${r.orientations_sampled ? '; büyük modelde destek örneklemeyle hesaplanır' : ''})</span></div>
     <table class="cost-table risk-rot" style="width:100%">
       <tr class="muted small"><td>Yön</td><td>Puan</td><td>Destek</td><td>Yükseklik</td><td>Taban</td><td></td></tr>
       ${r.orientations.map((o) => `<tr${o.current ? ' class="is-current"' : ''}>
@@ -544,7 +544,7 @@ L.riskHtml = (r) => {
         <td>${o.current ? '' : `<button class="btn sm" type="button" data-rot="${L.esc(o.rotate)}" title="Bu yönü seç ve yeniden hesapla">Bu yönü seç</button>`}</td></tr>`).join('')}
     </table>
     ${best && !best.current ? `<p class="muted small" style="margin:6px 0 0">Önerilen yön otomatik uygulanmaz; seçmek için "Bu yönü seç"e tıklayın.</p>` : ''}
-    <p class="muted small" style="margin:6px 0 0">Ölçümler yaklaşıktır (örnekleme), dilimleyicinin yerine geçmez.</p>`;
+    <p class="muted small" style="margin:6px 0 0">Hesap: ${L.num(r.params.overhang_deg)}° destek eşiği · ${L.num(r.params.nozzle_mm, 2)} mm nozul · ${L.num(r.params.line_mm, 2)} mm çizgi (Ayarlar → STL analizi). Ölçümler yaklaşıktır (örnekleme), dilimleyicinin yerine geçmez.</p>`;
 };
 
 // STL sonucunu gösterir; kullanıcı hangi değerlerin ürüne yazılacağını seçer.

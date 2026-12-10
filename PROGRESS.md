@@ -1,5 +1,14 @@
 # İlerleme raporu
 
+## Sürüm 0.15.1 — Yön karşılaştırması düzeltmesi ve uyarı eşikleri (11.12.2026)
+- **Hata:** 200 bin üçgen üstünde yön karşılaştırması köşe kümelemeyle (simplify, ~1,5 mm hücre) sadeleştirilmiş kopyada yapılıyordu; ince duvarlar bozulup sahte sarkma çıkıyordu (gerçek vazo, 545 bin üçgen: "Dosyadaki gibi" 178,7 g ↔ analyze() 9,2 g; model desteksiz basıldı). Yapay vazo testinde eski yöntem 82 g ↔ 186,5 g (%56 sapma).
+- **Düzeltme:** sadeleştirme kaldırıldı. Büyük modelde destek ve sarkma tam model üzerinde, analyze() ile aynı yöntemle (eşik, tabla payı, ızgara, "altındaki yüzey" araması) hesaplanır; yalnızca sarkan üçgenler tabakalı örneklenir (en çok 40 bin). Yapay vazoda altı yönün hepsi analyze() ile %0,1 içinde.
+- Hız: döndürme ara dizi üretmeden, normaller bir kez hesaplanıp yöne göre eşlenir, ızgara tipli dizilerle kurulur; sarkma bölgelerinde "altı boş mu" testi grup başına en çok 300 üçgende. 540 bin üçgen ≈ 1,3 s, 1,2 milyon üçgen ≈ 2–2,5 s.
+- İnce duvar uyarısı kademeli: nozul çapı altı kırmızı "basılmayabilir"; nozul – 2 × çizgi genişliği arası sarı "dilimleyici önizlemesinde kontrol edin"; 1,2 mm altı sarı "taşıyıcı duvar için ince".
+- Ayarlar → STL analizi: yeni **Nozul çapı** (varsayılan 0,4 mm; yalnızca risk hesabında, kayıtlı analizleri değiştirmez). Destek eşiği (sarkma açısı) risk ve yön hesaplarında kullanılıyordu; artık pencerede kullanılan açı, nozul ve çizgi genişliği yazılı. Destek eşiği 10–89°, nozul 0,1–2 mm doğrulaması.
+- Marka derlemesi: Lumé logosu kalıcı olarak `ozel/assets/logo.png`; `ozel/lume-marka-hazirla.js` derleme kopyasına kendisi kopyalar (yoksa hata verir).
+- Testler: duvar kademeleri, destek eşiğinin etkisi, ince duvarlı yivli vazo regresyonu (`tests/vase-model.js`, 435 bin üçgen). Toplam 105/105.
+
 ## Sürüm 0.15.0 — Baskı riski analizleri (11.12.2026)
 - `src/main/printrisk.js` (yeni, bu proje için yazıldı, MIT): seçili baskı yönünde yalnızca ölçüm ve uyarı; ayar önerisi yok. `analyze()` sonuçları değişmedi, risk ayrı döner (`sys.stlRisk`) ve ürüne kaydedilmez.
   - Taban temas alanı, taban kısa kenarı, yükseklik / taban oranı, ağırlık merkezi yüksekliği (hacim integrali). Uyarı: taban < 100 mm² veya oran > 3 → devrilme / kalkma, brim önerilir; ağırlık merkezi tabanın dışındaysa ayrıca uyarı.

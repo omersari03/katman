@@ -65,7 +65,8 @@ L.pages.ayarlar = async (view, params) => {
       ${L.fieldHtml({ name: 'slice_walls', label: 'Duvar sayısı', type: 'number', value: s.slice_walls, col: 'c3' })}
       ${L.fieldHtml({ name: 'slice_top_bottom_layers', label: 'Üst/alt katman', type: 'number', value: s.slice_top_bottom_layers, col: 'c3' })}
       ${L.fieldHtml({ name: 'slice_line_mm', label: 'Çizgi genişliği', type: 'number', suffix: 'mm', value: s.slice_line_mm, col: 'c3' })}
-      ${L.fieldHtml({ name: 'slice_overhang_deg', label: 'Destek eşiği', type: 'number', suffix: '°', value: s.slice_overhang_deg, col: 'c3', help: 'Dikeyden bu açıdan fazla yatık yüzeylere destek.' })}
+      ${L.fieldHtml({ name: 'slice_overhang_deg', label: 'Destek eşiği', type: 'number', suffix: '°', value: s.slice_overhang_deg, col: 'c3', help: 'Dikeyden bu açıdan fazla yatık yüzeylere destek. Baskı riskleri ve yön karşılaştırması da bu açıyla hesaplanır.' })}
+      ${L.fieldHtml({ name: 'slice_nozzle_mm', label: 'Nozul çapı', type: 'number', suffix: 'mm', value: s.slice_nozzle_mm ?? '0.4', col: 'c3', help: 'Baskı risklerinde ince duvar sınırı.' })}
       ${L.fieldHtml({ name: 'slice_support_density_pct', label: 'Destek yoğunluğu', type: 'number', suffix: '%', value: s.slice_support_density_pct, col: 'c3' })}
       ${L.fieldHtml({ name: 'slice_flow_mm3s', label: 'Ortalama baskı akışı', type: 'number', suffix: 'mm³/s', value: s.slice_flow_mm3s, col: 'c3', help: 'Hızlı yazıcılarda 12–20, klasiklerde 5–8.' })}
       ${L.fieldHtml({ name: 'slice_layer_change_s', label: 'Katman değişim süresi', type: 'number', suffix: 'sn', value: s.slice_layer_change_s, col: 'c3' })}
@@ -83,6 +84,8 @@ L.pages.ayarlar = async (view, params) => {
       for (const k of Object.keys(v)) if (v[k] === null) v[k] = 0;
       if (!(v.slice_layer_mm > 0 && v.slice_layer_mm <= 1)) { L.toast('Katman yüksekliği 0 ile 1 mm arasında olmalı.', 'error'); return; }
       if (!(v.slice_line_mm > 0) || !(v.slice_flow_mm3s > 0) || !(v.slice_walls >= 1)) { L.toast('Çizgi genişliği, akış ve duvar sayısı sıfırdan büyük olmalı.', 'error'); return; }
+      if (!(v.slice_overhang_deg >= 10 && v.slice_overhang_deg <= 89)) { L.toast('Destek eşiği 10° ile 89° arasında olmalı.', 'error'); return; }
+      if (!(v.slice_nozzle_mm >= 0.1 && v.slice_nozzle_mm <= 2)) { L.toast('Nozul çapı 0,1 ile 2 mm arasında olmalı.', 'error'); return; }
       if (v.slice_infill_pct < 0 || v.slice_infill_pct > 100 || v.slice_support_density_pct > 100) { L.toast('Yüzde değerleri 0–100 arasında olmalı.', 'error'); return; }
       await save(v);
     };

@@ -40,11 +40,48 @@ test('Risk: 1 mm duvarlı içi boş kapalı kutu → en ince duvar ≈ 1,0 mm', 
   assert.equal(r.islands, 0);
 });
 
-test('Risk: 0,5 mm duvar → "basılmayabilir" uyarısı', () => {
-  const m = voxels([[0, 0, 0, 40, 40, 40]], { holes: [[1, 1, 1, 39, 39, 39]], s: [0.5, 0.5, 0.5] });
-  const r = analyzeRisk(m);
-  near(r.min_wall_mm, 0.5, 0.05, 'en ince duvar');
-  assert.ok(has(r, 'wall_print'));
+test('Risk: ince duvar kademeleri — nozul altı kırmızı, 2 × çizgi altı sarı, 1,2 mm altı sarı', () => {
+  const hollow = (w) => voxels([[0, 0, 0, 40, 40, 40]], { holes: [[1, 1, 1, 39, 39, 39]], s: [w, w, w] });
+  const codes = (r) => r.warnings.filter((x) => x.code.startsWith('wall')).map((x) => x.code + ':' + x.level);
+  // 0,3 mm < 0,4 mm nozul → basılmayabilir (kırmızı)
+  const r3 = analyzeRisk(hollow(0.3));
+  near(r3.min_wall_mm, 0.3, 0.03, '0,3 mm duvar');
+  assert.deepEqual(codes(r3), ['wall_print:bad']);
+  // 0,5 mm: nozul (0,4) ile 2 × 0,42 = 0,84 arası → dilimleyicide kontrol (sarı)
+  const r5 = analyzeRisk(hollow(0.5));
+  near(r5.min_wall_mm, 0.5, 0.05, '0,5 mm duvar');
+  assert.deepEqual(codes(r5), ['wall_thin:warn']);
+  // Nozul ayarı dikkate alınır: 0,6 mm nozulda 0,5 mm duvar basılmayabilir
+  assert.deepEqual(codes(analyzeRisk(hollow(0.5), { nozzle_mm: 0.6 })), ['wall_print:bad']);
+  // 1 mm: taşıyıcı duvar için ince (sarı)
+  assert.deepEqual(codes(analyzeRisk(hollow(1))), ['wall_load:warn']);
+});
+
+test('Risk: Ayarlardaki destek eşiği (sarkma açısı) risk ve yön hesaplarında kullanılır', () => {
+  // 50° eğimli çatı: tabla üstünde kutu + bir yana taşan, alt yüzü 50° (dikeyden 40°) eğik kanat
+  const tris = [];
+  const add = (...p) => tris.push(...p.flat());
+  const q = (a, b, c, d) => { add(a, b, c); add(a, c, d); };
+  // Kama: x 0–20, y 0–10; tabanı x 0–5 (tabla), üstü z=20; sağ alt yüz (5,0)→(20,~12,6) eğik
+  const A = [0, 0, 0], B = [5, 0, 0], C = [20, 0, 12.6], D = [20, 0, 20], E = [0, 0, 20];
+  const Y = (p) => [p[0], 10, p[2]];
+  // ön (y=0, normal −y) ve arka (y=10, normal +y) beşgenler
+  add(A, E, D); add(A, D, C); add(A, C, B);
+  add(Y(A), Y(B), Y(C)); add(Y(A), Y(C), Y(D)); add(Y(A), Y(D), Y(E));
+  q(A, B, Y(B), Y(A)); // taban
+  q(B, C, Y(C), Y(B)); // eğik alt yüz (dikeyden ~40°)
+  q(C, D, Y(D), Y(C)); // sağ dik yüz
+  q(D, E, Y(E), Y(D)); // üst
+  q(E, A, Y(A), Y(E)); // sol
+  const m = { pos: new Float32Array(tris) };
+  const r30 = analyzeRisk(m, { overhang_deg: 30 });
+  const r60 = analyzeRisk(m, { overhang_deg: 60 });
+  assert.equal(r30.params.overhang_deg, 30);
+  assert.ok(r30.overhang_groups >= 1, '30° eşikte eğik yüz sarkma sayılır');
+  assert.equal(r60.overhang_groups, 0, '60° eşikte sayılmaz');
+  const none = (r) => r.orientations.find((o) => o.rotate === 'none');
+  assert.ok(none(r30).overhang_cm2 > 0);
+  assert.equal(none(r60).overhang_cm2, 0);
 });
 
 test('Risk: 20 mm açıklıklı köprü → köprü ≈ 20 mm (iki ucu dayalı), konsol yok, ada yok', () => {
@@ -135,4 +172,24 @@ test('Risk: büyük model (≈500 bin üçgen) 3 saniyenin altında', () => {
   assert.ok(ms < 3000, `süre ${ms} ms`);
   near(r.min_wall_mm, 16, 0.5, 'torus kesit çapı');
   assert.equal(r.islands, 0);
+});
+
+test('Risk: ince duvarlı yivli vazo (>200 bin üçgen) — yön tablosu analyze() ile ±%15, 3 sn altı', () => {
+  // 0.15.0'da köşe kümeleme (simplify) ince duvarları bozup sahte destek üretiyordu (gerçek vazoda 178,7 g ↔ 9,2 g).
+  const vase = require('./vase-model');
+  const m = vase();
+  assert.ok(m.triangles > 200000);
+  const t0 = Date.now();
+  const r = analyzeRisk(m);
+  const ms = Date.now() - t0;
+  assert.ok(ms < 3000, `süre ${ms} ms`);
+  assert.equal(r.orientations_sampled, true);
+  for (const o of r.orientations) {
+    const a = analyze(m, { rotate: o.rotate });
+    const tol = (v) => Math.max(0.15 * v, 0.2);
+    assert.ok(Math.abs(o.support_g - a.support_g) <= tol(a.support_g), `${o.rotate} destek: ${o.support_g} ↔ analyze ${a.support_g}`);
+    assert.ok(Math.abs(o.overhang_cm2 - a.overhang_cm2) <= tol(a.overhang_cm2), `${o.rotate} sarkma: ${o.overhang_cm2} ↔ analyze ${a.overhang_cm2}`);
+  }
+  // İnce (1,2 mm) yivli duvar: yiv yanlarında dik kesit daha incedir; nozuldan kalın olmalı
+  assert.ok(r.min_wall_mm > 0.4 && r.min_wall_mm < 1.25, `duvar ${r.min_wall_mm}`);
 });

@@ -1,7 +1,7 @@
 {
   "name": "katman",
   "productName": "Katman",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Katman — 3D baskı atölyeleri için sipariş, üretim, stok ve finans takip programı",
   "main": "src/main/main.js",
   "author": "omersari03",
