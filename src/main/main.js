@@ -398,6 +398,17 @@ function registerIpc() {
     const mesh = await loadMesh(opts && opts.file);
     return stlResult(opts.file, mesh, opts);
   });
+  // Baskı Danışmanı (0.16.0): risk ölçümü + yazıcı + filament + hedef/kullanım → ayar önerisi. Hiçbir şey kaydedilmez.
+  handle('sys.stlAdvise', async (o) => {
+    o = o || {};
+    const printers = api['printers.list']({ includeInactive: true });
+    const printer = printers.find((p) => p.id === Number(o.printer_id)) || {};
+    const filament = api['filaments.list']({ includeInactive: true }).find((f) => f.id === Number(o.filament_id)) || {};
+    const { line_mm } = api['stl.riskParams']({});
+    try {
+      return require('./advisor').advise({ risk: o.risk || {}, dims: o.dims || {}, printer, filament, goal: o.goal, usage: o.usage, multicolor: !!o.multicolor, line_mm });
+    } catch (e) { throw new UserError(e.message); }
+  });
   // Baskı riskleri (salt ölçüm + uyarı; ürüne kaydedilmez). Seçili yöne göre hesaplanır.
   handle('sys.stlRisk', async (opts) => {
     const mesh = await loadMesh(opts && opts.file);

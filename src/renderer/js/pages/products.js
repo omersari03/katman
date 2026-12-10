@@ -547,9 +547,33 @@ L.riskHtml = (r) => {
     <p class="muted small" style="margin:6px 0 0">Hesap: ${L.num(r.params.overhang_deg)}° destek eşiği · ${L.num(r.params.nozzle_mm, 2)} mm nozul · ${L.num(r.params.line_mm, 2)} mm çizgi (Ayarlar → STL analizi). Ölçümler yaklaşıktır (örnekleme), dilimleyicinin yerine geçmez.</p>`;
 };
 
+// Baskı Danışmanı tablosu (salt öneri). a: sys.stlAdvise sonucu.
+L.adviceHtml = (a) => {
+  const conf = { Yüksek: 'var(--green)', Orta: 'var(--orange)', Düşük: 'var(--slate, #888)' };
+  const levels = { bad: 'var(--red)', warn: 'var(--orange)', info: 'var(--blue)' };
+  return `<table class="cost-table adv-table" style="width:100%">
+      <thead><tr class="muted small"><th>Ayar</th><th>Öneri</th><th>Neden</th><th>Güven</th><th>Kural</th></tr></thead>
+      <tbody>${a.settings.map((s) => `<tr><td>${L.esc(s.label)}</td><td><b>${L.esc(s.text)}</b></td><td class="small">${L.esc(s.reason)}</td>
+        <td><span class="pill nodot" style="--c:${conf[s.confidence] || 'var(--orange)'}">${L.esc(s.confidence)}</span></td><td class="muted small">${L.esc(s.codes)}</td></tr>`).join('')}</tbody>
+    </table>
+    ${a.warnings.length ? `<div class="small" style="margin:10px 0 4px"><b>Uyarılar</b></div>
+    <ul class="risk-warns">${a.warnings.map((w) => `<li style="--c:${levels[w.level] || 'var(--orange)'}"><b>${L.esc(w.code)}</b> · ${L.esc(w.text)}</li>`).join('')}</ul>` : ''}
+    <p class="muted small" style="margin:6px 0 0">Öneridir, hiçbir yere uygulanmaz ve kaydedilmez. Temel profil yazıcı üreticisinin dilimleyici profilidir; tabloda yalnız ondan farklı düşünülecek değerler gerekçesiyle verilir. Kurallar: docs/BILGI-BANKASI.md.</p>`;
+};
+L.copyText = async (text) => {
+  try { await navigator.clipboard.writeText(text); return true; } catch (_) {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); ta.remove(); return ok;
+  }
+};
+L.ADV_GOALS = [['kalite', 'Kalite'], ['dengeli', 'Dengeli'], ['hiz', 'Hız'], ['dayanim', 'Dayanım'], ['seri', 'Seri üretim']];
+L.ADV_USAGES = [['dekoratif', 'Dekoratif'], ['standart', 'Standart'], ['fonksiyonel', 'Fonksiyonel'], ['yuk', 'Yük taşıyan'], ['esnek', 'Esnek (TPU)']];
+L.advPrefs = L.advPrefs || { goal: 'dengeli', usage: 'standart', multicolor: false };
+
 // STL sonucunu gösterir; kullanıcı hangi değerlerin ürüne yazılacağını seçer.
 // res: { file, name, analysis, mesh }. Promise -> { analysis, mesh, apply: {...}, image } | null
-L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false }) => new Promise((resolve) => {
+L.stlDialog = (res, { filamentId, printerId = null, color, hasImage, note = '', noSupport = false }) => new Promise((resolve) => {
   let cur = res;
   let done = false;
   const opt = { highlight: true };
@@ -594,7 +618,17 @@ L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false 
         <label class="check"><input type="checkbox" data-ap="image" ${hasImage ? '' : 'checked'}> Modelden ürün görseli oluştur${hasImage ? ' <span class="muted small">(mevcut görselin yerine geçer)</span>' : ''}</label></div>
         <button class="btn sm mt" id="stlCal">${L.icon('calc')} Dilimleyici sonucuyla kalibre et</button>
         <p class="muted small" style="margin:6px 0 0">Bu değerler dilimleyici (Cura, Bambu Studio, PrusaSlicer) yerine geçmez, tahmindir. Bir ürünün dilimleyicideki gram ve süresini bir kez girerseniz sonraki tahminler ona göre düzeltilir. Aktarılan değerleri ürün formunda elle değiştirebilirsiniz.</p>
-      </div></div>`,
+      </div></div>
+      <div class="section-title" style="display:flex;align-items:center;gap:8px">Baskı Danışmanı <span class="muted small" style="font-weight:400">— dilimleyici ayar önerisi, gerekçe ve güven; yalnızca bilgi</span>
+        <button class="btn sm" type="button" id="advCopy" style="margin-left:auto" disabled>Kopyala</button></div>
+      <div class="form-grid adv-form">
+        <label class="field c3"><span>Yazıcı</span><select id="advPrinter"><option value="">Yükleniyor…</option></select></label>
+        <label class="field c3"><span>Filament</span><select id="advFil"><option value="">Yükleniyor…</option></select></label>
+        <label class="field c2"><span>Hedef</span><select id="advGoal">${L.ADV_GOALS.map(([v, l]) => `<option value="${v}" ${v === L.advPrefs.goal ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field c2"><span>Kullanım</span><select id="advUsage">${L.ADV_USAGES.map(([v, l]) => `<option value="${v}" ${v === L.advPrefs.usage ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="check c2" style="padding-top:18px"><input type="checkbox" id="advMulti" ${L.advPrefs.multicolor ? 'checked' : ''}> Çok renkli (ACE, AMS…)</label>
+      </div>
+      <div id="stlAdvice" class="mt-s" aria-live="polite"></div>`,
     actions: [{ label: 'Vazgeç' }, { label: `${L.icon('check')} Ürüne aktar`, cls: 'primary', onClick: async (root) => {
       const apply = {};
       L.$$('[data-ap]', root).forEach((c) => { apply[c.dataset.ap] = c.checked; });
@@ -613,19 +647,61 @@ L.stlDialog = (res, { filamentId, color, hasImage, note = '', noSupport = false 
   const show = () => { L.$('#stlMetrics', root).innerHTML = metrics(cur.analysis); };
   // Baskı riskleri: ayrı ve salt okunur; ürüne yazılmaz. Yön değişince yeniden hesaplanır.
   let riskSeq = 0;
+  let lastRisk = null, lastAdvice = null, advSeq = 0;
+  // Danışman: risk ölçümü hazır olunca ve seçimler değişince yeniden hesaplanır (yalnız öneri).
+  const loadAdvice = async () => {
+    const box = L.$('#stlAdvice', root);
+    if (!box || !root.isConnected) return;
+    const copyBtn = L.$('#advCopy', root);
+    if (!lastRisk) { box.innerHTML = '<p class="muted small" style="margin:4px 0">Öneri için baskı riski ölçümü bekleniyor…</p>'; copyBtn.disabled = true; return; }
+    const seq = ++advSeq;
+    L.advPrefs = { goal: L.$('#advGoal', root).value, usage: L.$('#advUsage', root).value, multicolor: L.$('#advMulti', root).checked };
+    const a = cur.analysis || {};
+    try {
+      const r = await L.sys('sys.stlAdvise', { risk: lastRisk, dims: { width_mm: a.width_mm, depth_mm: a.depth_mm, height_mm: a.height_mm },
+        printer_id: L.$('#advPrinter', root).value || null, filament_id: L.$('#advFil', root).value || null, ...L.advPrefs }, { quiet: true });
+      if (seq !== advSeq || !root.isConnected) return;
+      lastAdvice = r; box.innerHTML = L.adviceHtml(r); copyBtn.disabled = false;
+    } catch (e) {
+      if (seq !== advSeq) return;
+      lastAdvice = null; copyBtn.disabled = true;
+      box.innerHTML = `<div class="note-box">Öneri hesaplanamadı: ${L.esc(e.message || String(e))}</div>`;
+    }
+  };
+  (async () => {
+    try {
+      const [printers, filaments] = await Promise.all([L.call('printers.list'), L.call('filaments.list', { includeInactive: true })]);
+      const pSel = L.$('#advPrinter', root), fSel = L.$('#advFil', root);
+      if (!pSel) return;
+      pSel.innerHTML = `<option value="">— Yazıcı seçilmedi —</option>${printers.map((p) => `<option value="${p.id}">${L.esc(p.name)}${p.brand || p.model ? ` (${L.esc([p.brand, p.model].filter(Boolean).join(' '))})` : ''}</option>`).join('')}`;
+      pSel.value = String(printerId || (printers.length === 1 ? printers[0].id : '') || '');
+      const fl = filaments.filter((f) => f.active || f.id === filamentId).sort(L.filamentSort);
+      fSel.innerHTML = `<option value="">— Filament seçilmedi —</option>${fl.map((f) => `<option value="${f.id}">${L.esc(L.filamentLabel(f))}</option>`).join('')}`;
+      fSel.value = String(filamentId || '');
+    } catch (_) { /* listeler gelmezse seçimsiz devam: genel aralıklar kullanılır */ }
+    ['#advPrinter', '#advFil', '#advGoal', '#advUsage', '#advMulti'].forEach((s) => { L.$(s, root).onchange = loadAdvice; });
+    L.$('#advCopy', root).onclick = async () => {
+      if (!lastAdvice) return;
+      L.toast(await L.copyText(lastAdvice.text) ? 'Öneri panoya kopyalandı.' : 'Kopyalanamadı.', 'success');
+    };
+    loadAdvice();
+  })();
   const loadRisk = async () => {
     const box = L.$('#stlRisk', root);
     if (!box || !cur.file) return;
     const seq = ++riskSeq;
+    lastRisk = null; loadAdvice();
     box.innerHTML = '<p class="muted small" style="margin:4px 0">Baskı riskleri hesaplanıyor…</p>';
     try {
       const r = await L.sys('sys.stlRisk', { file: cur.file, filament_id: filamentId, rotate: L.$('#stlRot', root).value }, { quiet: true });
       if (seq !== riskSeq || !root.isConnected) return;
       box.innerHTML = L.riskHtml(r);
+      lastRisk = r; loadAdvice();
       L.$$('[data-rot]', box).forEach((b) => { b.onclick = () => { L.$('#stlRot', root).value = b.dataset.rot; reanalyze(); }; });
     } catch (e) {
       if (seq !== riskSeq) return;
       box.innerHTML = `<div class="note-box">Baskı riskleri hesaplanamadı: ${L.esc(e.message || String(e))}</div>`;
+      const adv = L.$('#stlAdvice', root); if (adv) adv.innerHTML = '<p class="muted small" style="margin:4px 0">Baskı riski ölçülemediği için öneri verilemiyor.</p>';
     }
   };
   const reanalyze = async () => {
@@ -850,7 +926,7 @@ L.stlSection = (root, p, ctx) => {
   const run = async (res, index = null) => {
     const multi = parts.length + (index === null ? 1 : 0) > 1;
     const out = await L.stlDialog(res, {
-      filamentId: fil()?.id || null, color: color(), hasImage: !!ctx.getImage(),
+      filamentId: fil()?.id || null, printerId: Number((L.$('[name=printer_id]', root) || {}).value) || null, color: color(), hasImage: !!ctx.getImage(),
       noSupport: index !== null ? parts[index].no_support : false,
       note: multi ? 'Bu ürün birden çok parçadan oluşuyor: işaretli değerler <b>bütün parçaların toplamı</b> olarak yazılır (ölçüler en büyük parçadan).' : '',
     });

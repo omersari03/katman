@@ -203,6 +203,7 @@ L.form = ({ title, fields, submit = 'Kaydet', size = '', intro = '', onSubmit })
 });
 L.fieldHtml = (f) => {
   const col = f.col || 'c12';
+  if (f.type === 'section') return `<div class="form-section c12">${L.esc(f.label)}</div>`;
   const req = f.required ? ' <b>*</b>' : '';
   const v = f.value ?? '';
   let input;

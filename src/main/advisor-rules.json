@@ -1,0 +1,107 @@
+{
+  "source": "docs/BILGI-BANKASI.md (11.12.2026). Değerler oradan aktarıldı; bu dosyayı değiştirirken bilgi bankasıyla eşleştirin.",
+  "confidence_levels": ["Yüksek", "Orta", "Düşük"],
+
+  "materials": {
+    "PLA":  { "nozzle": [190, 230], "bed": [55, 65], "fan": "Yüksek", "fan_pct": null, "enclosure": "gerekmez", "dry_c": [40, 55], "dry_h": [4, 8], "hygroscopic": false, "overhang_deg": 55, "overhang_code": "G2" },
+    "PETG": { "nozzle": [230, 250], "bed": [60, 80], "fan": "Orta", "fan_pct": [20, 20], "fan_src": "Polymaker PolyLite PETG", "enclosure": "isteğe bağlı", "dry_c": [60, 70], "dry_h": [4, 8], "hygroscopic": true, "overhang_deg": 45, "overhang_code": "G1" },
+    "ABS":  { "nozzle": [240, 280], "bed": [90, 100], "fan": "Düşük", "fan_pct": [0, 20], "fan_src": "bilgi bankası malzeme tablosu", "enclosure": "gerekli", "dry_c": [65, 80], "dry_h": [4, 8], "hygroscopic": true, "overhang_deg": 45, "overhang_code": "G2" },
+    "ASA":  { "nozzle": [255, 275], "bed": [90, 100], "fan": "Düşük", "fan_pct": [10, 25], "fan_src": "bilgi bankası malzeme tablosu", "enclosure": "gerekli", "dry_c": [65, 80], "dry_h": [4, 8], "hygroscopic": true, "overhang_deg": 45, "overhang_code": "G2" },
+    "TPU":  { "nozzle": null, "bed": [30, 45], "fan": "Orta", "fan_pct": null, "enclosure": "gerekmez", "dry_c": [50, 60], "dry_h": [4, 6], "hygroscopic": true, "overhang_deg": 45, "overhang_code": "G1" }
+  },
+  "hard_materials": ["PC", "PA", "NAYLON", "NYLON", "CF", "GF", "KARBON", "CAM ELYAF"],
+
+  "brand_table": [
+    { "brand": "eSUN", "material": "ABS", "series": null, "nozzle": [230, 270], "bed": [95, 111], "fan_pct": [0, 0], "note": "Fan %0, kapalı kasa, 200 mm/s altı", "src": "Atölye tablosu (eSUN ABS+)" },
+    { "brand": "eSUN", "material": "ASA", "series": null, "nozzle": [250, 280], "bed": [100, 110], "src": "Atölye tablosu (eSUN ASA+)" },
+    { "brand": "eSUN", "material": "PETG", "series": null, "nozzle": [230, 260], "bed": [75, 91], "src": "Atölye tablosu (eSUN PETG)" },
+    { "brand": "eSUN", "material": "PLA", "series": null, "nozzle": [190, 230], "bed": [45, 61], "src": "Atölye tablosu (eSUN PLA serileri; özel serilerde etikete bakın)" },
+    { "brand": "Filamix", "material": "PLA", "series": "hyper", "nozzle": [190, 230], "bed": [45, 60], "fan_pct": [100, 100], "src": "Atölye tablosu (Filamix Hyper PLA+)" },
+    { "brand": "Porima", "material": "PETG", "series": null, "nozzle": [230, 260], "bed": [70, 100], "src": "Türk üreticiler tablosu (Porima PETG)" },
+    { "brand": "Polymaker", "material": "PETG", "series": null, "nozzle": [230, 260], "bed": [70, 80], "fan_pct": [20, 20], "dry_c": [65, 65], "dry_h": [6, 6], "src": "Global tablo (Polymaker PolyLite PETG)" },
+    { "brand": "Polymaker", "material": "ABS", "series": null, "nozzle": [245, 265], "bed": [90, 100], "src": "Global tablo (Polymaker PolyLite ABS)" },
+    { "brand": "Polymaker", "material": "ASA", "series": null, "nozzle": [240, 260], "bed": [75, 95], "src": "Global tablo (Polymaker PolyLite ASA)" },
+    { "brand": "Overture", "material": "PETG", "series": null, "nozzle": [230, 250], "bed": [80, 90], "src": "Global tablo (Overture PETG)" },
+    { "brand": "Prusament", "material": "PETG", "series": null, "nozzle": [250, 250], "bed": [85, 85], "src": "Global tablo (Prusament PETG, PrusaSlicer varsayılanı)" },
+    { "brand": "Creality", "material": "PLA", "series": "hyper", "nozzle": [190, 230], "bed": [25, 60], "fan_pct": [100, 100], "src": "Global tablo (Creality Hyper PLA)" },
+    { "brand": "Anycubic", "material": "PLA", "series": null, "nozzle": [190, 230], "bed": [55, 65], "src": "Global tablo (Anycubic PLA)" },
+    { "brand": "Anycubic", "material": "PETG", "series": null, "nozzle": [230, 250], "bed": [60, 70], "src": "Global tablo (Anycubic PETG)" },
+    { "brand": "Anycubic", "material": "ABS", "series": null, "nozzle": [240, 280], "bed": [80, 100], "src": "Global tablo (Anycubic ABS)" },
+    { "brand": "Anycubic", "material": "ASA", "series": null, "nozzle": [255, 275], "bed": [80, 100], "src": "Global tablo (Anycubic ASA)" }
+  ],
+
+  "printer_brands": {
+    "Anycubic":   { "slicer": "Anycubic Slicer Next", "family": "orca",  "unit": "ACE Pro", "unit_max_dry_c": 55, "unit_tpu": "hayir", "unit_note": "ACE Pro TPU 95A beslemez" },
+    "Bambu Lab":  { "slicer": "Bambu Studio", "family": "orca",  "unit": "AMS", "unit_max_dry_c": null, "unit_tpu": "bilinmiyor", "unit_note": "AMS lite 95A ve altı TPU'yu beslemez; Bambu TPU 95A HF AMS uyumsuz" },
+    "Creality":   { "slicer": "Creality Print", "family": "orca",  "unit": "CFS", "unit_max_dry_c": null, "unit_tpu": "hayir", "unit_note": "CFS hiçbir TPU'yu beslemez (CFS Lite yalnız 64D ve üstü)" },
+    "Elegoo":     { "slicer": "ElegooSlicer", "family": "orca",  "unit": "CANVAS", "unit_max_dry_c": null, "unit_tpu": "bilinmiyor", "unit_note": "Kısıtlar doğrulanmadı" },
+    "Prusa":      { "slicer": "PrusaSlicer", "family": "prusa", "unit": "MMU3", "unit_max_dry_c": null, "unit_tpu": "hayir", "unit_note": "MMU3 TPU'yu resmi olarak desteklemez" },
+    "Snapmaker":  { "slicer": "Snapmaker Orca", "family": "orca",  "unit": "U1 takım değiştirici", "unit_max_dry_c": null, "unit_tpu": "evet", "unit_note": "Her renk ayrı kafada" },
+    "QIDI":       { "slicer": "QIDI Studio", "family": "orca",  "unit": "QIDI Box", "unit_max_dry_c": null, "unit_tpu": "bilinmiyor", "unit_note": "Kısıtlar doğrulanmadı" },
+    "Flashforge": { "slicer": "Orca-Flashforge", "family": "orca",  "unit": "çok renk birimi", "unit_max_dry_c": null, "unit_tpu": "bilinmiyor", "unit_note": "Kısıtlar doğrulanmadı" }
+  },
+  "default_printer_brand": { "slicer": "dilimleyici", "family": "orca", "unit": "çok renk birimi", "unit_max_dry_c": null, "unit_tpu": "bilinmiyor", "unit_note": "Marka tanınmadı" },
+
+  "goals": {
+    "kalite":  { "label": "Kalite",       "layer": 0.12, "walls": [3, 3], "infill": [10, 15], "support": "agac", "nozzle_pos": 0.5 },
+    "dengeli": { "label": "Dengeli",      "layer": 0.20, "walls": [2, 3], "infill": [15, 15], "support": null,   "nozzle_pos": 0.5 },
+    "hiz":     { "label": "Hız",          "layer": 0.28, "walls": [2, 2], "infill": [10, 15], "support": null,   "nozzle_pos": 0.75 },
+    "dayanim": { "label": "Dayanım",      "layer": 0.20, "walls": [4, 6], "infill": [30, 40], "pattern": "Gyroid", "support": null, "nozzle_pos": 0.75 },
+    "seri":    { "label": "Seri üretim",  "layer": 0.24, "walls": [2, 2], "infill": [10, 15], "support": "agac", "nozzle_pos": 0.5 }
+  },
+  "usages": {
+    "dekoratif":   { "label": "Dekoratif",    "code": "D1", "walls": [2, 2], "infill": [8, 15],  "pattern": "Grid veya lightning" },
+    "standart":    { "label": "Standart",     "code": "D2", "walls": [2, 3], "infill": [15, 20], "pattern": "Grid veya cubic" },
+    "fonksiyonel": { "label": "Fonksiyonel",  "code": "D3", "walls": [3, 4], "infill": [20, 30], "pattern": "Gyroid veya cubic" },
+    "yuk":         { "label": "Yük taşıyan",  "code": "D4", "walls": [4, 6], "infill": [30, 50], "pattern": "Gyroid veya cubic" },
+    "esnek":       { "label": "Esnek (TPU)",  "code": "D5", "walls": [2, 3], "infill": [10, 20], "pattern": "Gyroid" }
+  },
+
+  "thresholds": {
+    "support_min_cm2": 1,
+    "flat_large_cm2": 1,
+    "tree_min_groups": 4,
+    "brim_base_mm2": 100,
+    "brim_ratio": 3,
+    "brim_mm": 5,
+    "detail_fine_mm": 1,
+    "big_body_mm": 120,
+    "shell_mm": 0.8,
+    "load_wall_mm": 1.2,
+    "abs_big_mm": 150,
+    "layer_min_x_nozzle": 0.2,
+    "layer_max_x_nozzle": 0.7
+  },
+
+  "rules": [
+    { "code": "G1",  "kind": "setting", "when": "Malzeme için G2 değeri yok", "then": "Destek eşiği 45° (dikeyden)", "why": "45°'de her katman altındakine yaklaşık %50 oturur; temkinli eşik budur.", "confidence": "Yüksek", "source": "UMD 45° kuralı; Prusa" },
+    { "code": "G2",  "kind": "setting", "when": "Malzeme PLA/PLA+ veya ABS/ASA", "then": "Eşik PLA/PLA+ 55°, ABS/ASA 45°", "why": "PLA iyi soğutmayla daha dik sarkmayı kaldırır (kanıt: Filamix PLA+ vazo, 45–70° desteksiz); ABS/ASA daha az soğutulur.", "confidence": "Orta", "source": "Polymaker; atölye kanıtı 11.12.2026" },
+    { "code": "G3",  "kind": "setting", "when": "Çok sayıda küçük sarkma bölgesi", "then": "Ağaç (organic) destek", "why": "Dallar yalnız uçlardan değer; daha az iz ve malzeme.", "confidence": "Orta", "source": "PrintPal" },
+    { "code": "G4",  "kind": "setting", "when": "Büyük ve düz alt yüzey", "then": "Normal (grid) destek", "why": "Düz alt yüzeyi daha düzgün taşır.", "confidence": "Orta", "source": "PrintPal; Polymaker" },
+    { "code": "G6",  "kind": "warning", "level": "warn", "when": [{ "fact": "bridge_mm", "gt": 5 }], "text": "{bridge_mm} mm köprü var: destek veya köprü ayarları gerekir; mümkünse yön değiştirin.", "confidence": "Orta", "source": "Hubs; Xometry" },
+    { "code": "G7",  "kind": "warning", "level": "bad",  "when": [{ "fact": "min_wall_mm", "lt_fact": "nozzle_mm" }], "text": "En ince duvar {min_wall_mm} mm, nozul çapından ({nozzle_mm} mm) ince: bu bölge basılmayabilir.", "confidence": "Yüksek", "source": "Prusa; 0.15.1 kademeleri" },
+    { "code": "G7",  "kind": "warning", "level": "warn", "when": [{ "fact": "min_wall_mm", "gte_fact": "nozzle_mm" }, { "fact": "min_wall_mm", "lt_fact": "two_lines_mm" }], "text": "En ince duvar {min_wall_mm} mm ({two_lines_mm} mm altı): dilimleyici önizlemesinde kontrol edin.", "confidence": "Yüksek", "source": "Prusa; vazo kanıtı (0,67 mm basıldı)" },
+    { "code": "G8",  "kind": "warning", "level": "warn", "when": [{ "fact": "usage", "in": ["fonksiyonel", "yuk"] }, { "fact": "min_wall_mm", "lt": 1.2 }], "text": "Taşıyıcı duvar {min_wall_mm} mm (1,2 mm altı): duvar sayısını artırmayı değerlendirin.", "confidence": "Orta", "source": "Hubs; Xometry" },
+    { "code": "G9",  "kind": "setting", "when": "En küçük dikey detay < 1 mm", "then": "Katman 0,12 mm", "why": "İnce katman Z yönündeki detayı korur.", "confidence": "Orta", "source": "OrcaSlicer — katman yüksekliği" },
+    { "code": "G10", "kind": "setting", "when": "Büyük, basit gövde", "then": "Katman 0,24–0,28 mm", "why": "Kalın katman süreyi kısaltır; 0,4 nozul için güvenli aralık 0,08–0,32 mm.", "confidence": "Yüksek", "source": "OrcaSlicer — katman yüksekliği" },
+    { "code": "G11", "kind": "setting", "when": "Taban < 100 mm² veya yükseklik / kısa kenar > 3", "then": "Brim 5 mm", "why": "Küçük tabanlı uzun parçalar devrilir veya kalkar; eşikler başlangıç varsayımıdır.", "confidence": "Düşük", "source": "Bilgi bankası varsayımı" },
+    { "code": "G14", "kind": "warning", "level": "bad", "when": [{ "fact": "islands", "gt": 0 }], "text": "{islands} yüzen ada var: altında model veya tabla olmayan bölgeye, açıdan bağımsız olarak destek gerekir.", "confidence": "Yüksek", "source": "brepy (ada ölçümü fikri)" },
+    { "code": "D6",  "kind": "warning", "level": "info", "when": [{ "fact": "usage", "in": ["fonksiyonel", "yuk"] }], "text": "Yük katmanları birbirinden ayıracak yönde gelmemeli (Z yönündeki bağ %10–25 zayıf). Ör. kanca yatay basılır.", "confidence": "Yüksek", "source": "ORNL — anizotropi" },
+    { "code": "D7",  "kind": "setting", "when": "Katman yüksekliği değişince", "then": "Üst/alt kabuk ≈ 0,8–1,0 mm", "why": "Üst kabuk kalınlığı katman yüksekliğinden bağımsız sabit tutulur.", "confidence": "Yüksek", "source": "Prusa — katmanlar ve duvarlar" },
+    { "code": "M1",  "kind": "warning", "level": "bad",  "when": [{ "fact": "material", "in": ["ABS", "ASA"] }, { "fact": "enclosure", "ne": "Kapalı" }], "text": "{material} kapalı kasa ister; bu yazıcının kasası {enclosure_text}. Çekme ve çatlama riski yüksek.", "confidence": "Yüksek", "source": "Prusa — ABS/ASA; Y6" },
+    { "code": "M1",  "kind": "warning", "level": "warn", "when": [{ "fact": "material", "in": ["ABS", "ASA"] }], "text": "{material} zararlı duman çıkarır: odayı havalandırın.", "confidence": "Yüksek", "source": "Prusa — ABS/ASA" },
+    { "code": "M1",  "kind": "warning", "level": "warn", "when": [{ "fact": "material", "in": ["ABS", "ASA"] }, { "fact": "max_dim_mm", "gt": 150 }], "text": "Büyük {material} parça ({max_dim_mm} mm): çekme/çarpılma riski; brim ve kapalı kasa şart.", "confidence": "Yüksek", "source": "Prusa — çarpılma" },
+    { "code": "M2 · T1", "kind": "warning", "level": "warn", "when": [{ "fact": "material", "eq": "PLA" }, { "fact": "enclosure", "eq": "Kapalı" }, { "fact": "bed_c", "gt": 45 }], "text": "PLA kapalı kasada: üst kapağı biraz aralık bırakın (sıcak kasa tıkanmaya yol açabilir); tıkanma görülürse nozulu 5–10 °C düşürün.", "confidence": "Orta", "source": "Bambu Lab wiki — heat creep" },
+    { "code": "M3",  "kind": "warning", "level": "warn", "when": [{ "fact": "material", "eq": "PETG" }, { "any": [{ "fact": "bridge_mm", "gt": 5 }, { "fact": "overhang_groups", "gt": 0 }] }], "text": "PETG'nin köprü ve sarkma davranışı PLA'dan kötüdür: destek eşiğini düşürmeyi değerlendirin; ipçiklenmeye dikkat.", "confidence": "Orta", "source": "Prusa — PETG" },
+    { "code": "M4",  "kind": "warning", "level": "warn", "when": [{ "fact": "material", "eq": "TPU" }], "text": "TPU yavaş basılır; geri çekmeyi azaltın.", "confidence": "Yüksek", "source": "Polymaker — malzemeye göre ipuçları" },
+    { "code": "M6",  "kind": "warning", "level": "info", "when": [{ "fact": "material", "in": ["ABS", "ASA"] }, { "fact": "usage", "in": ["fonksiyonel", "yuk"] }], "text": "{material} ölçülü parçada %1–2 çekme payı bırakın; önce deneme baskısı yapın.", "confidence": "Orta", "source": "Prusa — ABS" },
+    { "code": "M7",  "kind": "warning", "level": "bad",  "when": [{ "fact": "hard_material", "eq": true }], "text": "{material_raw} aşındırıcı/yüksek sıcaklık malzemesi: sertleştirilmiş çelik nozul gerekir.", "confidence": "Yüksek", "source": "Anycubic — filament uyumluluğu" },
+    { "code": "T2",  "kind": "warning", "level": "info", "when": [{ "fact": "material", "eq": "PETG" }, { "fact": "printer_model", "contains": "Kobra S1" }], "text": "PETG + Kobra S1: geri çekme hızını ve mesafesini biraz düşürün, filamenti kurutun, yazıcı yazılımını güncel tutun.", "confidence": "Orta", "source": "Printer Hub — Kobra S1 bilinen sorunlar" },
+    { "code": "T3",  "kind": "warning", "level": "info", "when": [{ "fact": "multicolor", "eq": true }], "text": "Çok renkli baskıda temizleme (purge) firesi yüksektir: renk sayısını azaltın, purge'ü dolguya veya silme kulesine yönlendirin, renkleri katmanlara göre gruplayın.", "confidence": "Yüksek", "source": "VoxelMatters ölçümü" },
+    { "code": "T4",  "kind": "warning", "level": "info", "when": [{ "fact": "multicolor", "eq": true }, { "fact": "unit", "eq": "ACE Pro" }, { "fact": "hygroscopic", "eq": true }], "text": "ACE Pro ile kuruturken kapağı hafif aralık bırakın (nemli hava çıksın); karışmış sarımlı veya kırılgan makarayı kullanmayın.", "confidence": "Orta", "source": "Fabbaloo — Kobra S1 Combo incelemesi" },
+    { "code": "T5 · F3", "kind": "warning", "level": "info", "when": [{ "fact": "calibrated", "eq": false }], "text": "Bu filament kalibre edilmemiş: ilk baskıda sıcaklık ve akış kalibrasyonu yapın, sonucu filament kartında \"kalibre edildi\" olarak işaretleyin.", "confidence": "Yüksek", "source": "Anycubic hızlı başlangıç kılavuzu" },
+    { "code": "A1",  "kind": "warning", "level": "bad",  "when": [{ "fact": "multicolor", "eq": true }, { "fact": "unit", "eq": "ACE Pro" }, { "fact": "material", "in": ["ABS", "ASA"] }], "text": "ACE Pro en çok 55 °C'de kurutur; {material} için 65–80 °C gerekir: ayrı kurutucu kullanın.", "confidence": "Yüksek", "source": "Anycubic — Kobra S1 Combo ve ACE Pro" },
+    { "code": "A2 · Y2", "kind": "warning", "level": "bad", "when": [{ "fact": "multicolor", "eq": true }, { "fact": "material", "eq": "TPU" }, { "fact": "unit_tpu", "ne": "evet" }], "text": "TPU {unit} biriminden beslenemez ({unit_note}): TPU'yu dış makaradan besleyin.", "confidence": "Yüksek", "source": "Anycubic; Bambu Lab; Creality; Prusa" },
+    { "code": "F1",  "kind": "warning", "level": "warn", "when": [{ "fact": "material", "eq": "TPU" }, { "fact": "has_nozzle_temp", "eq": false }], "text": "TPU için genel sıcaklık aralığı yok: nozul sıcaklığını makara etiketinden filament kartına girin.", "confidence": "Yüksek", "source": "Bilgi bankası — sıcaklık güveni" }
+  ]
+}

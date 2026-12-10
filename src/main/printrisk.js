@@ -671,6 +671,17 @@ function analyzeRisk(mesh, params = {}) {
   const wall = wallThickness(G, line);
   const B = bottomAnalysis(G, Q, P, bedEps);
   const orientations = orientationScores(mesh, P, rot);
+  // Sarkma açı dağılımı (Baskı Danışmanı için): aşağı bakan, tablaya oturmayan yüzeylerin izdüşüm
+  // alanı 5°'lik dilimlerde (dikeyden 0–90°). Danışman malzemeye göre eşiği (G2) buradan değerlendirir.
+  const hist = new Float64Array(18);
+  for (let t = 0; t < G.n; t++) {
+    const nzt = G.nrm[t * 3 + 2];
+    if (nzt >= 0) continue;
+    const o = t * 9;
+    if ((G.pos[o + 2] + G.pos[o + 5] + G.pos[o + 8]) / 3 - G.minZ < bedEps) continue;
+    const deg = (Math.asin(Math.min(1, -nzt)) * 180) / Math.PI;
+    hist[Math.min(17, Math.floor(deg / 5))] += G.area[t] * -nzt;
+  }
 
   const warnings = [];
   if (base.baseArea < 100 || (ratio !== null && ratio > 3) || ratio === null) {
@@ -711,6 +722,7 @@ function analyzeRisk(mesh, params = {}) {
     islands: B.islands,
     min_detail_mm: B.min_detail_mm === null ? null : r2(B.min_detail_mm),
     orientations,
+    overhang_hist_cm2: Array.from(hist, (v) => Math.round(v) / 100),
     orientations_sampled: mesh.pos.length / 9 > FULL_LIMIT,
     warnings,
     params: { layer_mm: P.layer_mm, line_mm: P.line_mm, overhang_deg: P.overhang_deg, nozzle_mm: nozzle },

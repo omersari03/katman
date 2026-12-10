@@ -44,9 +44,17 @@ L.editFilament = (fl, after) => {
       { name: 'color_hex', label: 'Renk', type: 'color', value: fl.color_hex || '#B8863B', col: 'c4' },
       { name: 'price_kg_kurus', label: 'Kilogram alış fiyatı', type: 'money', value: fl.price_kg_kurus || '', required: true, col: 'c4' },
       { name: 'min_g', label: 'Minimum stok (uyarı)', type: 'number', suffix: 'g', value: fl.min_g ?? 200, col: 'c4' },
+      { type: 'section', label: 'Baskı değerleri (makara etiketi — isteğe bağlı, Baskı Danışmanı kullanır)' },
+      { name: 'nozzle_min_c', label: 'Nozul en düşük', type: 'number', suffix: '°C', value: fl.nozzle_min_c ?? '', col: 'c3' },
+      { name: 'nozzle_max_c', label: 'Nozul en yüksek', type: 'number', suffix: '°C', value: fl.nozzle_max_c ?? '', col: 'c3' },
+      { name: 'bed_min_c', label: 'Tabla en düşük', type: 'number', suffix: '°C', value: fl.bed_min_c ?? '', col: 'c3' },
+      { name: 'bed_max_c', label: 'Tabla en yüksek', type: 'number', suffix: '°C', value: fl.bed_max_c ?? '', col: 'c3' },
+      { name: 'dry_c', label: 'Kurutma sıcaklığı', type: 'number', suffix: '°C', value: fl.dry_c ?? '', col: 'c3' },
+      { name: 'dry_h', label: 'Kurutma süresi', type: 'number', suffix: 'sa', value: fl.dry_h ?? '', col: 'c3' },
+      { name: 'calibrated', label: 'Kalibre edildi (bu yazıcıda denendi)', type: 'check', value: fl.calibrated, col: 'c6' },
       ...(fl.id ? [{ name: 'active', label: 'Aktif', type: 'check', value: fl.active, col: 'c4' }] : [{ name: 'initial_g', label: 'Mevcut stok (açılış)', type: 'number', suffix: 'g', value: 1000, col: 'c4' }]),
     ],
-    onSubmit: async (v) => { await L.call('filaments.save', { ...v, id: fl.id || null, active: fl.id ? (v.active ? 1 : 0) : 1 }); L.toast('Filament kaydedildi.', 'success'); if (after) after(); },
+    onSubmit: async (v) => { await L.call('filaments.save', { ...v, calibrated: v.calibrated ? 1 : 0, id: fl.id || null, active: fl.id ? (v.active ? 1 : 0) : 1 }); L.toast('Filament kaydedildi.', 'success'); if (after) after(); },
   });
 };
 

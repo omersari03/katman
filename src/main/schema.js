@@ -478,6 +478,18 @@ function seedV10(db) {
     WHERE power_w IS NULL AND catalog_id IS NOT NULL`);
 }
 
+// v11: filament kartında isteğe bağlı baskı değerleri (makara etiketi / kalibrasyon) — Baskı Danışmanı (0.16.0)
+// için. Hepsi boş olabilir; boşsa danışman marka tablosuna veya malzeme genel aralığına düşer.
+const v11 = `
+ALTER TABLE filaments ADD COLUMN nozzle_min_c REAL;
+ALTER TABLE filaments ADD COLUMN nozzle_max_c REAL;
+ALTER TABLE filaments ADD COLUMN bed_min_c REAL;
+ALTER TABLE filaments ADD COLUMN bed_max_c REAL;
+ALTER TABLE filaments ADD COLUMN dry_c REAL;
+ALTER TABLE filaments ADD COLUMN dry_h REAL;
+ALTER TABLE filaments ADD COLUMN calibrated INTEGER NOT NULL DEFAULT 0;
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -489,6 +501,7 @@ const migrations = [
   { version: 8, sql: v8 },
   { version: 9, sql: v9 },
   { version: 10, sql: '', seed: seedV10 },
+  { version: 11, sql: v11 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };
