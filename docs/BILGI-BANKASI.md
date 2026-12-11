@@ -300,7 +300,7 @@ Yanlış alarmların nedeni (ölçümle doğrulandı):
 Çıkan kural önerileri (güven: Orta, kanıt yalnız Filamix PLA+):
 
 - **G14a (eklem boşluğu):** Altındaki yüzeye uzaklığı ≤ 2 katman (0,2 mm katmanda ≤ 0,4 mm) olan ada yüzen ada sayılmaz; "baskı içi eklem / dar boşluk" bilgisi verilir.
-- **G14b (küçük ada):** En alçak noktanın 1 mm çevresinde aşağı bakan alanı < 5 mm² olan ada destek gerektirmez; sarı uyarı "küçük ada, desteksiz denenebilir" gösterilir. Yalnız PLA/PLA+ için.
+- **G14b (küçük ada):** Adanın en alçak noktasından 1 mm yukarıya kadar kesintisiz devam eden aşağı bakan alanı < 150 mm² olan ada destek gerektirmez (0.16.3'te uygulandı; BEAN buddy'nin desteksiz basılan 6 adası 58–108 mm², 20×20 mm'lik gerçek ada 400 mm²; ilk önerilen "1 mm çevresinde < 5 mm²" ölçüsü her adayı küçük saydığı için bırakıldı); sarı uyarı "küçük ada, desteksiz denenebilir" gösterilir. Yalnız PLA/PLA+ için.
 - **G6 (PLA/PLA+):** İki ucu dayalı köprü ≤ 30 mm ise destek yerine köprü ayarı önerilir (fan %100). 30 mm üstü veya diğer malzemelerde eski kural geçerli. Köprü testi (5/10/20/30/40 mm) eşiği kesinleştirecek.
 - **G4:** Düz alt yüzey iki ucu dayalı bir köprüyse ve köprü G6 sınırı içindeyse büyük düz yüzey sayılmaz.
 
