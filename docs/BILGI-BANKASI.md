@@ -283,6 +283,29 @@ Düşük güvenli kurallar, kendi yazıcınızda yapılacak dört kısa test bas
 
 **İlk gerçek kanıt (11.12.2026): Kanallı Fırfır Vazo, 178 mm, Kobra S1 Combo, Filamix PLA+, desteksiz, sorunsuz.** Modelin aşağı bakan yüzeylerinin dikeyden 45°'yi aşan kısmı ≈ 73 cm²; bunun ≈ 72 cm²'si 45–70° arasında, 70°'nin üzerinde yalnız 0,5 cm² var. En ince duvar 0,67 mm ölçüldü ve bu bölgeler de sorunsuz basıldı. Sonuç: bu yazıcıda G1 (45°) ve G7 (0,84 mm) eşikleri fazla temkinli; sarkma ve ince duvar testleriyle yeniden belirlenecek.
 
+**İkinci kanıt grubu (11.12.2026): "çağla" klasörü, 3 model, Kobra S1 Combo, Filamix PLA+.** Hepsi desteksiz, 3 duvar, 3 üst / 3 alt katman, %10 dolgu, nozzle 210 °C, tabla 55 °C, fan %100 ile basıldı; hepsi sorunsuz çıktı. Danışmanın (0.16.2) önerisiyle karşılaştırma:
+
+| Model | Ölçü | Danışman | Gerçek | Sonuç |
+| --- | --- | --- | --- | --- |
+| CandleHolder v3 (spiral mumluk) | 100 × 100 × 185 mm | Desteksiz denenebilir (G15) | Desteksiz, sorunsuz | Doğru |
+| BEAN buddy (eklemli figür plakası, 3MF) | 235 × 92 × 75 mm, 27 parça | Ağaç destek, güven Yüksek (G14: 10 yüzen ada) | Desteksiz, sorunsuz | Yanlış |
+| obj\_1 (iki gövdeyi bağlayan düz alt yüzeyli model) | 161 × 66 × 84 mm | Normal destek (G4: 5,8 cm² düz alt yüzey) | Desteksiz, sorunsuz | Yanlış |
+
+Yanlış alarmların nedeni (ölçümle doğrulandı):
+
+- BEAN buddy, 4 ada: eklemli (print-in-place) bacak halkalarının kancaları. Altlarındaki yüzeyle aralarında yalnız 0,39 mm (yaklaşık 2 katman) boşluk var. Bu gerçek bir ada değil, eklem boşluğu; dilimleyici kancayı alttaki yüzeyin hemen üstüne basar.
+- BEAN buddy, 6 ada: el parmak uçları gibi çok küçük yerel en alçak noktalar (tabladan 1,2–7,3 mm yukarıda). En alçak noktanın 1 mm çevresinde aşağı bakan alan yalnız 1,5–3 mm², 3 mm çevresinde 5–10 mm². Bu kadar küçük adalar birkaç katmanda gövdeye bağlanır ve PLA+ ile desteksiz basılabiliyor.
+- obj\_1: 5,8 cm²'lik düz alt yüzey (z = 21,5 mm) iki gövde arasında, iki ucu da dayalı ≈ 27 mm'lik bir köprü. Fan %100 ile PLA+ bu köprüyü desteksiz bastı. G4 bu yüzeyi "desteksiz sarkma" saydı; G6'nın 5 mm eşiği de PLA+ için fazla temkinli.
+
+Çıkan kural önerileri (güven: Orta, kanıt yalnız Filamix PLA+):
+
+- **G14a (eklem boşluğu):** Altındaki yüzeye uzaklığı ≤ 2 katman (0,2 mm katmanda ≤ 0,4 mm) olan ada yüzen ada sayılmaz; "baskı içi eklem / dar boşluk" bilgisi verilir.
+- **G14b (küçük ada):** En alçak noktanın 1 mm çevresinde aşağı bakan alanı < 5 mm² olan ada destek gerektirmez; sarı uyarı "küçük ada, desteksiz denenebilir" gösterilir. Yalnız PLA/PLA+ için.
+- **G6 (PLA/PLA+):** İki ucu dayalı köprü ≤ 30 mm ise destek yerine köprü ayarı önerilir (fan %100). 30 mm üstü veya diğer malzemelerde eski kural geçerli. Köprü testi (5/10/20/30/40 mm) eşiği kesinleştirecek.
+- **G4:** Düz alt yüzey iki ucu dayalı bir köprüyse ve köprü G6 sınırı içindeyse büyük düz yüzey sayılmaz.
+
+Diğer ayarlar: 3 duvar, 3/3 üst-alt katman ve %10 dolgu dekoratif parçalarda yeterli oldu. Danışman 2 duvar ve 4/4 (0,24 mm) ya da 7/7 (0,12 mm) önerdi; bu öneriler daha temkinli ama yanlış değil. Filamix PLA+ etiket aralığı 210–230 °C / 60 °C; 210 °C nozzle ve 55 °C tabla da bu yazıcıda sorunsuz çalıştı.
+
 **Ömer'den gereken bilgiler:**
 
 - [x] Kullanılan filament markaları: Filamix, eSUN, Porima

@@ -65,7 +65,7 @@ Altı aşama var; ilk aşama bilgi bankası, sonrakiler Claude Code görevleri.
 | --- | --- | --- |
 | 1 | Bilgi bankası araştırması ve dokümanı | Claude araştırır, Ömer kontrol eder |
 | 2 | Yeni geometri analizleri ve otomatik yön — tamamlandı (0.15.0, düzeltme 0.15.1) | Claude Code |
-| 3 | Danışman paneli (öneri + gerekçe + güven) | Claude Code |
+| 3 | Danışman paneli (öneri + gerekçe + güven) — tamamlandı (0.16.0, düzeltmeler 0.16.1–0.16.2) | Claude Code |
 | 4 | Filament kartı, yazıcı/filament kalibrasyonu, baskı reçetesi | Claude Code |
 | 5 | Fire ile ayar bağı (öğrenme) | Claude Code |
 | 6 | Anycubic otomatik dilimleme, tabla doldurma | Claude Code |
