@@ -184,6 +184,7 @@ L.filamentPicker = (filaments, selectedId) => {
 L.editProduct = async (id, after) => {
   const [categories, filaments, printers] = await Promise.all([L.call('categories.list'), L.call('filaments.list', { includeInactive: true }), L.call('printers.list', { includeInactive: true })]);
   const s = L.state.settings;
+  const hist = id ? await L.call('products.printHistory', { product_id: id }) : null;
   let p = id ? await L.call('products.get', id) : {
     name: '', price_kurus: 0, cost_mode: 'auto', weight_g: '', support_g: '', waste_g: '', print_minutes: 0, labor_minutes: 0,
     extras_kurus: 0, packaging_kurus: Number(s.default_packaging_kurus) || 0, power_w: null, fail_rate: null, active: 1, variants: [], category_id: null, filament_id: null,
@@ -199,7 +200,7 @@ L.editProduct = async (id, after) => {
   const m = L.modal({
     title: id ? p.name : 'Yeni ürün', size: 'xwide', onClose: after,
     body: `
-    ${id ? `<div class="tabs">${tab('genel', 'Ürün bilgileri')}${tab('raf', `Raf stoğu${(p.stock || []).reduce((a, x) => a + x.qty, 0) ? ' (' + p.stock.reduce((a, x) => a + x.qty, 0) + ')' : ''}`)}${tab('satis', 'Satış geçmişi')}${tab('maliyet', 'Fiyat/maliyet geçmişi')}</div>` : ''}
+    ${id ? `<div class="tabs">${tab('genel', 'Ürün bilgileri')}${tab('raf', `Raf stoğu${(p.stock || []).reduce((a, x) => a + x.qty, 0) ? ' (' + p.stock.reduce((a, x) => a + x.qty, 0) + ')' : ''}`)}${tab('baski', `Baskı geçmişi${hist.stats.total ? ` (${hist.stats.total})` : ''}`)}${tab('satis', 'Satış geçmişi')}${tab('maliyet', 'Fiyat/maliyet geçmişi')}</div>` : ''}
     <div data-pane="genel"><div class="grid g-2-1">
       <div>
         <div class="form-grid">
@@ -231,7 +232,7 @@ L.editProduct = async (id, after) => {
           ${L.fieldHtml({ name: 'print_m', label: '(dakika)', type: 'number', suffix: 'dk', value: (p.print_minutes || 0) % 60, col: 'c3' })}
           ${L.fieldHtml({ name: 'printer_id', label: 'Yazıcı', type: 'select', options: [['', '— Seçilmedi —'], ...printers.filter((x) => x.active || x.id === p.printer_id).map((x) => [x.id, `${x.name}${x.power_w ? ` (${L.num(x.power_w, 0)} W)` : ' (güç girilmemiş)'}`])], value: p.printer_id || '', col: 'c6', help: printers.length ? 'Seçince "Yazıcı gücü" bu yazıcının gücüyle dolar; isterseniz değiştirebilirsiniz.' : "Üretim → Yazıcılarım'dan yazıcı ekleyin." })}
           ${L.fieldHtml({ name: 'power_w', label: 'Yazıcı gücü', type: 'number', suffix: 'W', value: p.power_w ?? '', placeholder: `Varsayılan ${s.default_power_w}`, col: 'c4' })}
-          ${L.fieldHtml({ name: 'fail_rate', label: 'Tahmini fire oranı', type: 'number', suffix: '%', value: p.fail_rate ?? '', placeholder: `Varsayılan ${s.default_fail_rate}`, col: 'c4' })}
+          ${L.fieldHtml({ name: 'fail_rate', label: 'Tahmini fire oranı', type: 'number', suffix: '%', value: p.fail_rate ?? '', placeholder: `Varsayılan ${s.default_fail_rate}`, col: 'c4', help: hist && hist.stats.recorded ? `Ölçülen: %${L.num(hist.stats.fire_pct, 1)} (${hist.stats.recorded} baskı)` : '' })}
           ${L.fieldHtml({ name: 'labor_minutes', label: 'Aktif işçilik', type: 'number', suffix: 'dk', value: p.labor_minutes, col: 'c4', help: 'Hazırlık, temizlik, boya, paketleme. Yazıcının kendi bastığı süre sayılmaz.' })}
           ${L.fieldHtml({ name: 'extras_kurus', label: 'Yardımcı malzeme', type: 'money', value: p.extras_kurus, col: 'c6', help: 'Halka, mıknatıs, boya, vida…' })}
           ${L.fieldHtml({ name: 'packaging_kurus', label: 'Ambalaj', type: 'money', value: p.packaging_kurus, col: 'c6', help: 'Kutu, poşet, etiket, kart…' })}
@@ -254,7 +255,7 @@ L.editProduct = async (id, after) => {
         <div id="costOut" class="mt-s"></div>
       </div></div>
     </div></div>
-    ${id ? `<div data-pane="raf" hidden><div id="rafBox"></div></div><div data-pane="satis" hidden><div id="salesT"></div></div><div data-pane="maliyet" hidden><div id="costT"></div></div>` : ''}`,
+    ${id ? `<div data-pane="raf" hidden><div id="rafBox"></div></div><div data-pane="baski" hidden>${L.printHistoryHtml(hist)}<div id="histT"></div></div><div data-pane="satis" hidden><div id="salesT"></div></div><div data-pane="maliyet" hidden><div id="costT"></div></div>` : ''}`,
     actions: [
       ...(id ? [{ label: `${L.icon('copy')} Kopyala`, cls: 'ghost', onClick: async (root, close) => { const c = await L.call('products.duplicate', id); close(); L.toast('Ürün kopyalandı.', 'success'); L.editProduct(c.id, after); return false; } },
         { label: p.active ? 'Pasife al' : 'Aktif et', cls: 'ghost', onClick: async () => { await L.call('products.setActive', { id, active: !p.active }); L.toast('Ürün durumu güncellendi.', 'success'); } },
@@ -481,7 +482,7 @@ L.editProduct = async (id, after) => {
     else L.toast(`${pr.name} için güç girilmemiş. Üretim → Yazıcılarım'dan "Ortalama güç" ekleyin; şimdilik alan değişmedi.`, 'warn', 4500);
   });
   setMode(p.cost_mode || 'auto');
-  L.recipeBind(root, { parts: () => stlSec.get().stl_parts, title: () => L.$('[name=name]', root).value.trim(), old: p.print_recipe });
+  L.recipeBind(root, { parts: () => stlSec.get().stl_parts, title: () => L.$('[name=name]', root).value.trim(), old: p.print_recipe, productId: id || null });
 
   // sekmeler
   if (id) {
@@ -518,6 +519,15 @@ L.editProduct = async (id, after) => {
       });
     };
     drawRaf();
+    L.table(L.$('#histT', root), { rows: hist.rows, pageSize: 15, empty: 'Bu ürün için henüz biten veya fire olan baskı yok.',
+      columns: [{ key: 'finished_at', label: 'Tarih', render: (r) => L.dateTime(r.finished_at) }, { key: 'printer_name', label: 'Yazıcı', render: (r) => L.esc(r.printer_name) }, { key: 'filament_name', label: 'Filament', render: (r) => L.esc(r.filament_name || '—') },
+        { key: 'recipe_summary', label: 'Tarif', render: (r) => (r.recipe_summary ? `<span class="small">${L.esc(r.recipe_summary)}</span>` : '<span class="muted small">Tarif yok</span>') },
+        { key: 'qty', label: 'Adet', cls: 'n' }, { key: 'result', label: 'Sonuç', render: (r) => L.resultPill(r.result) },
+        { key: 'reason_label', label: 'Neden', render: (r) => `${L.esc(r.reason_label || '')}${r.result_note ? `<div class="small muted">${L.esc(r.result_note)}</div>` : ''}${r.result_photo ? `<button type="button" class="btn sm ghost" data-photo="${L.esc(r.result_photo)}">${L.icon('image')} Fotoğraf</button>` : ''}` }] });
+    L.$('#histT', root).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-photo]');
+      if (b) L.modal({ title: 'Baskı fotoğrafı', size: 'wide', body: `<img src="${L.imgUrl(b.dataset.photo)}" alt="Baskı fotoğrafı" style="max-width:100%;max-height:70vh;display:block;margin:auto">`, actions: [{ label: 'Kapat' }] });
+    });
     L.table(L.$('#salesT', root), { rows: p.sales, pageSize: 15, empty: 'Bu ürün henüz satılmadı.', onRow: (r) => L.openOrder(r.order_id, () => {}),
       columns: [{ key: 'order_no', label: 'Sipariş' }, { key: 'order_date', label: 'Tarih', render: (r) => L.date(r.order_date) }, { key: 'status', label: 'Durum', render: (r) => L.statusPill(r.status) },
         { key: 'variant_name', label: 'Varyasyon', render: (r) => L.esc(r.variant_name || '—') }, { key: 'qty', label: 'Adet', cls: 'n' }, { key: 'line_total_kurus', label: 'Tutar', cls: 'n', render: (r) => L.money(r.line_total_kurus) },
@@ -577,11 +587,26 @@ L.riskHtml = (r) => {
     <p class="muted small" style="margin:6px 0 0">Hesap: ${L.num(r.params.overhang_deg)}° destek eşiği · ${L.num(r.params.nozzle_mm, 2)} mm nozul · ${L.num(r.params.line_mm, 2)} mm çizgi (Ayarlar → STL analizi). Ölçümler yaklaşıktır (örnekleme), dilimleyicinin yerine geçmez.</p>`;
 };
 
+// Ürün → Baskı geçmişi sekmesinin özeti. h: products.printHistory
+L.printHistoryHtml = ({ stats: t }) => {
+  const card = (l, v, sub = '') => `<div class="card stat"><div class="lbl">${l}</div><div class="val">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
+  const p = (v) => (v === null ? '—' : `%${L.num(v, 1)}`);
+  return `<div class="grid g3">${card('Toplam baskı', t.total, t.recorded < t.total ? `${t.recorded} baskının sonucu kayıtlı` : '')}${card('Sorunsuz', p(t.ok_pct), `${t.ok} sorunsuz · ${t.defective} kusurlu`)}${card('Fire', p(t.fire_pct), t.fire ? `${t.fire} baskı · filamentin ${p(t.fire_grams_pct)} kadarı` : '')}</div>
+    <p class="muted small">Her başarısız deneme ayrı satırdır. Yüzdeler yalnız sonucu kayıtlı baskılardan hesaplanır.</p>`;
+};
+
+// Atölye kaydı kutusu: kanıtlı tarif ve tekrar eden sorunlara öneri (yalnız öneri). w: danışman sonucundaki workshop
+L.workshopHtml = (w, useBtn = false) => (w && (w.proven || w.tips.length) ? `<div class="workshop">
+    ${w.proven ? `<div class="ws-proven"><b>${L.esc(w.proven.title)}</b> <span class="pill nodot" style="--c:var(--green)">${L.esc(w.proven.confidence)}</span> <span class="muted small">${L.esc(w.proven.source)} · son: ${L.date(w.proven.last)}${w.proven.fire || w.proven.defective ? ` · aynı tarifle ${[w.proven.defective ? `${w.proven.defective} kusurlu` : '', w.proven.fire ? `${w.proven.fire} fire` : ''].filter(Boolean).join(', ')}` : ''}</span>
+      <div>${L.esc(w.proven.summary)}</div><details class="job-recipe"><summary>Bütün ayarlar</summary><dl>${w.proven.lines.map(([k, v]) => `<dt>${L.esc(k)}</dt><dd>${L.esc(v)}</dd>`).join('')}</dl></details>
+      ${useBtn ? '<button type="button" class="btn sm mt-s" data-use-proven>Bu tarifi forma yaz</button>' : ''}</div>` : ''}
+    ${w.tips.length ? `<ul class="risk-warns">${w.tips.map((t) => `<li style="--c:var(--orange)"><b>${L.esc(t.text)}</b> <span class="pill nodot" style="--c:var(--orange)">${L.esc(t.confidence)}</span><div class="muted">${L.esc(t.reason)} · ${L.esc(t.source)}</div></li>`).join('')}${w.conflict ? `<li style="--c:var(--red)">${L.esc(w.conflict)}</li>` : ''}</ul>` : ''}</div>` : '');
+
 // Baskı Danışmanı tablosu (salt öneri). a: sys.stlAdvise sonucu.
 L.adviceHtml = (a) => {
   const conf = { Yüksek: 'var(--green)', Orta: 'var(--orange)', Düşük: 'var(--slate, #888)' };
   const levels = { bad: 'var(--red)', warn: 'var(--orange)', info: 'var(--blue)' };
-  return `<table class="cost-table adv-table" style="width:100%">
+  return `${L.workshopHtml(a.workshop)}<table class="cost-table adv-table" style="width:100%">
       <thead><tr class="muted small"><th>Ayar</th><th>Öneri</th><th>Neden</th><th>Güven</th><th>Kural</th></tr></thead>
       <tbody>${a.settings.map((s) => `<tr><td>${L.esc(s.label)}</td><td><b>${L.esc(s.text)}</b>${s.alt ? `<div class="small muted" style="margin-top:3px">İkinci seçenek: <b>${L.esc(s.alt)}</b></div>` : ''}</td><td class="small">${L.esc(s.reason)}${s.alt_reason ? `<div class="muted" style="margin-top:3px">İkinci seçenek: ${L.esc(s.alt_reason)}</div>` : ''}</td>
         <td><span class="pill nodot" style="--c:${conf[s.confidence] || 'var(--orange)'}">${L.esc(s.confidence)}</span></td><td class="muted small">${L.esc(s.codes)}</td></tr>`).join('')}</tbody>
@@ -607,6 +632,7 @@ L.recipeHtml = (r, { filaments, printers }) => {
       <label class="small">Kullanım <select id="rcUsage">${L.ADV_USAGES.map(([k, l]) => `<option value="${k}" ${k === L.advPrefs.usage ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <span class="spacer"></span><button type="button" class="btn sm" id="rcCopy">${L.icon('copy')} Dilimleyiciye kopyala</button></div>
     <p class="muted small" id="rcInfo" aria-live="polite" style="margin:6px 0">Danışman, ürünün 3D modeline, seçili yazıcı ve filamente göre öneri yazar; sonra istediğinizi değiştirebilirsiniz.</p>
+    <div id="rcWorkshop"></div>
     <div class="form-grid">
       ${L.fieldHtml({ name: 'rc_printer_id', label: 'Yazıcı', type: 'select', options: [...head(pr, v.printer_name), ...printers.filter((x) => x.active || x.id === v.printer_id).map((x) => [x.id, x.name])], value: pr, col: 'c6' })}
       ${L.fieldHtml({ name: 'rc_filament_id', label: 'Filament', type: 'select', options: [...head(fi, v.filament_name), ...filaments.filter((x) => x.active || x.id === v.filament_id).sort(L.filamentSort).map((x) => [x.id, L.filamentLabel(x)])], value: fi, col: 'c6' })}
@@ -638,7 +664,7 @@ L.recipeRead = (root, old) => {
   }
   return out;
 };
-L.recipeBind = (root, { parts, title, old }) => {
+L.recipeBind = (root, { parts, title, old, productId = null }) => {
   const el = (k) => L.$(`[name=rc_${k}]`, root);
   const put = (k, v) => { el(k).value = v === null || v === undefined ? '' : typeof v === 'number' ? String(v).replace('.', ',') : v; };
   const info = L.$('#rcInfo', root);
@@ -677,7 +703,7 @@ L.recipeBind = (root, { parts, title, old }) => {
       const a = x.analysis;
       const risk = await L.sys('sys.stlRisk', { file: x.file, filament_id: filamentId, rotate: a.params.rotate }, { quiet: true });
       const r = await L.sys('sys.stlAdvise', { risk, dims: { width_mm: a.width_mm, depth_mm: a.depth_mm, height_mm: a.height_mm }, printer_id: printerId, filament_id: filamentId,
-        goal: L.$('#rcGoal', root).value, usage: L.$('#rcUsage', root).value, multicolor: false }, { quiet: true });
+        product_id: productId, goal: L.$('#rcGoal', root).value, usage: L.$('#rcUsage', root).value, multicolor: false }, { quiet: true });
       if (!root.isConnected) return;
       const { note, ...vals } = r.recipe;
       for (const k of [...L.RECIPE_NUM, 'infill_pattern', 'support']) put(k, vals[k]);
@@ -685,6 +711,17 @@ L.recipeBind = (root, { parts, title, old }) => {
       // Elle yazılan not korunur; danışmanın önceki otomatik notu yenilenir
       if (/^(Danışman: [^\n]*)?$/.test(el('note').value.trim())) put('note', note);
       sync();
+      const ws = L.$('#rcWorkshop', root);
+      ws.innerHTML = L.workshopHtml(r.workshop, true);
+      const use = L.$('[data-use-proven]', ws);
+      if (use) use.onclick = () => {
+        const pr = r.workshop.proven.recipe;
+        for (const k of [...L.RECIPE_NUM, 'infill_pattern', 'support', 'printer_id', 'filament_id']) put(k, pr[k]);
+        if (/^(Danışman: [^\n]*)?$/.test(el('note').value.trim())) put('note', pr.note);
+        put('result', 'sorunsuz'); put('date', r.workshop.proven.last.slice(0, 10));
+        sync();
+        info.textContent = 'Kanıtlı tarif forma yazıldı. Kontrol edip ürünü kaydedin.';
+      };
       const missing = r.settings.filter((s) => (s.key === 'nozzle' || s.key === 'bed') && s.text === '—').map((s) => s.label);
       info.textContent = `Danışman önerisi yazıldı${list.length > 1 ? ` (en ağır parça: ${x.name})` : ''}. Aralık verilen ayarlarda duvar ve dolgunun üst değeri, fanın ortası alındı. Kontrol edip ürünü kaydedin.${missing.length ? ` Boş kalan: ${missing.join(', ')}.` : ''}`;
     } catch (e) {
@@ -706,7 +743,7 @@ L.advPrefs = L.advPrefs || { goal: 'dengeli', usage: 'standart', multicolor: fal
 
 // STL sonucunu gösterir; kullanıcı hangi değerlerin ürüne yazılacağını seçer.
 // res: { file, name, analysis, mesh }. Promise -> { analysis, mesh, apply: {...}, image } | null
-L.stlDialog = (res, { filamentId, printerId = null, color, hasImage, note = '', noSupport = false }) => new Promise((resolve) => {
+L.stlDialog = (res, { filamentId, printerId = null, productId = null, color, hasImage, note = '', noSupport = false }) => new Promise((resolve) => {
   let cur = res;
   let done = false;
   const opt = { highlight: true };
@@ -792,7 +829,7 @@ L.stlDialog = (res, { filamentId, printerId = null, color, hasImage, note = '', 
     const a = cur.analysis || {};
     try {
       const r = await L.sys('sys.stlAdvise', { risk: lastRisk, dims: { width_mm: a.width_mm, depth_mm: a.depth_mm, height_mm: a.height_mm },
-        printer_id: L.$('#advPrinter', root).value || null, filament_id: L.$('#advFil', root).value || null, ...L.advPrefs }, { quiet: true });
+        product_id: productId, printer_id: L.$('#advPrinter', root).value || null, filament_id: L.$('#advFil', root).value || null, ...L.advPrefs }, { quiet: true });
       if (seq !== advSeq || !root.isConnected) return;
       lastAdvice = r; box.innerHTML = L.adviceHtml(r); copyBtn.disabled = false;
     } catch (e) {
@@ -1059,6 +1096,7 @@ L.stlSection = (root, p, ctx) => {
   const run = async (res, index = null) => {
     const multi = parts.length + (index === null ? 1 : 0) > 1;
     const out = await L.stlDialog(res, {
+      productId: p.id || null,
       filamentId: fil()?.id || null, printerId: Number((L.$('[name=printer_id]', root) || {}).value) || null, color: color(), hasImage: !!ctx.getImage(),
       noSupport: index !== null ? parts[index].no_support : false,
       note: multi ? 'Bu ürün birden çok parçadan oluşuyor: işaretli değerler <b>bütün parçaların toplamı</b> olarak yazılır (ölçüler en büyük parçadan).' : '',

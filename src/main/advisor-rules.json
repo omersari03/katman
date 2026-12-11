@@ -9,6 +9,29 @@
     "ASA":  { "nozzle": [255, 275], "bed": [90, 100], "fan": "Düşük", "fan_pct": [10, 25], "fan_src": "bilgi bankası malzeme tablosu", "enclosure": "gerekli", "dry_c": [65, 80], "dry_h": [4, 8], "hygroscopic": true, "overhang_deg": 45, "overhang_code": "G2" },
     "TPU":  { "nozzle": null, "bed": [30, 45], "fan": "Orta", "fan_pct": null, "enclosure": "gerekmez", "dry_c": [50, 60], "dry_h": [4, 6], "hygroscopic": true, "overhang_deg": 45, "overhang_code": "G1" }
   },
+  "workshop": {
+    "source": "Atölye kaydı", "window_days": 30, "min_count": 2, "proven_min": 1,
+    "steps": { "brim_mm": 5, "bed_c": 5, "nozzle_c": 5, "support_deg": 5 },
+    "actions": {
+      "brim": "brim {brim_mm} mm", "bed_up": "tabla {bed_change}", "clean_bed": "tablayı temizle",
+      "support_on": "desteği aç (eşik {support_bed}° tabladan)", "support_lower": "destek eşiğini 5° düşür: dikeyden {support_deg}° → {support_new}° (dilimleyicide tabladan {support_bed}° → {support_new_bed}°)",
+      "dry": "filamenti kurut", "nozzle_down": "nozul {nozzle_down}", "nozzle_up": "nozul {nozzle_up}", "less_fan": "fanı azalt",
+      "open_lid": "kapalı kasada kapağı arala", "less_flow": "en çok akışı düşür"
+    },
+    "reasons": [
+      { "key": "tabla", "label": "Tablaya yapışmadı / kalktı", "phrase": "tablaya yapışmadı", "then": ["brim", "bed_up", "clean_bed"] },
+      { "key": "sarkma", "label": "Sarkma / destek yetersiz", "phrase": "sarkma oldu veya destek yetmedi", "then": ["support"] },
+      { "key": "ipciklenme", "label": "İpçiklenme", "phrase": "ipçiklenme oldu", "then": ["dry", "nozzle_down"] },
+      { "key": "katman", "label": "Katman ayrılması", "phrase": "katman ayrılması oldu", "then": ["nozzle_up", "less_fan"] },
+      { "key": "tikanma", "label": "Tıkanma / eksik akış", "phrase": "tıkanma veya eksik akış oldu", "then": ["nozzle_down", "open_lid", "less_flow"] },
+      { "key": "spagetti", "label": "Spagetti (baskı koptu)" },
+      { "key": "olcu", "label": "Ölçü hatası" },
+      { "key": "ace", "label": "ACE / renk değişim sorunu" },
+      { "key": "elektrik", "label": "Elektrik / kullanıcı hatası" },
+      { "key": "diger", "label": "Diğer" }
+    ],
+    "conflict": "Öneriler nozul sıcaklığında çelişiyor (biri yükselt, biri düşür diyor): önce sıcaklık kulesi basıp filamenti bu yazıcıda kalibre edin."
+  },
   "hard_materials": ["PC", "PA", "NAYLON", "NYLON", "CF", "GF", "KARBON", "CAM ELYAF"],
 
   "brand_table": [

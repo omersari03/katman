@@ -117,12 +117,14 @@ L.calibHtml = (f) => {
     <p class="small" style="margin:0 0 10px">${parts.join(' · ') || 'Değer girilmemiş; Düzenle → Kalibrasyon bölümünü doldurun.'}<br><span class="muted">Yazıcı: ${L.esc(f.calib_printer_name || 'seçilmedi')}${f.calib_date ? ` · ${L.date(f.calib_date)}` : ''}${f.calib_note ? ` · ${L.esc(f.calib_note)}` : ''}</span></p>`;
 };
 L.openFilament = async (fl, after) => {
-  const mv = await L.call('filaments.movements', fl.id);
+  const [mv, ps] = await Promise.all([L.call('filaments.movements', fl.id), L.call('filaments.printStats', { filament_id: fl.id })]);
   const KIND = { giris: ['Giriş', 'var(--green)'], tuketim: ['Üretim tüketimi', 'var(--blue)'], fire: ['Fire', 'var(--red)'], duzeltme: ['Düzeltme', 'var(--slate)'] };
   const m = L.modal({
     title: fl.name, size: 'wide', onClose: after,
     body: `<div class="grid g3"><div class="card stat"><div class="lbl">Fiziksel stok</div><div class="val">${L.grams(fl.stock_g)}</div></div><div class="card stat"><div class="lbl">Rezerve</div><div class="val">${L.grams(fl.reserved_g)}</div></div><div class="card stat"><div class="lbl">Kullanılabilir</div><div class="val">${L.grams(fl.available_g)}</div></div></div>
       ${L.calibHtml(fl)}
+      <div class="section-title">Baskı sonuçları</div>
+      <p class="small" style="margin:0 0 10px">${ps.ok + ps.defective + ps.fire ? `Sorunsuz <b class="pos">${ps.ok}</b> · Kusurlu <b>${ps.defective}</b> · Fire <b class="neg">${ps.fire}</b>${ps.top_reason ? `<br><span class="muted">En sık fire nedeni: <b>${L.esc(ps.top_reason)}</b> (${ps.top_count} kez)</span>` : ''}` : '<span class="muted">Henüz sonucu kayıtlı baskı yok. Üretim hattında "Bitir" ve "Fire" ile kaydedilir.</span>'}</p>
       <div class="section-title">Stok hareketleri</div><div id="mv"></div>`,
     actions: [{ label: `${L.icon('trash')} Kalıcı sil`, cls: 'ghost danger', onClick: async (root, close) => {
       await L.deleteRecord('filaments', fl.id, { onDone: () => { close(); if (after) after(); }, alt: fl.active ? { label: 'Pasife al', run: async () => { await L.call('filaments.save', { ...fl, active: 0 }); L.toast('Filament pasife alındı.', 'success'); } } : null });

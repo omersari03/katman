@@ -1,5 +1,15 @@
 # İlerleme raporu
 
+## Sürüm 0.18.0 — Fire ve sonuç kayıtları baskı ayarlarına bağlandı (11.12.2026)
+- **Veritabanı v14** (öncesinde otomatik yedek): `print_jobs` tablosuna `recipe_snapshot`, `result`, `defect_reason`, `result_note`, `result_photo`, `attempt_of`.
+- **Tarif fotoğrafı:** iş başlayınca ürünün tarifi kopyalanır; tarif sonradan değişse de eski kayıt değişmez. Tarifi olmayan işte "Tarif yok".
+- **Her fire ayrı satır** (`status='fire'`, `attempt_of` = asıl iş): iş sıraya dönüp yeniden basılınca önceki denemenin tarifi ve nedeni kaybolmaz. Stok hareketi asıl işe bağlı kalır, bir kez düşer.
+- **Bitir / Fire:** Bitir'de sonuç (Sorunsuz / Kusurlu) seçilir; kusurlu ve firede 10 nedenlik listeden seçim zorunlu (servis de denetler), not ve fotoğraf isteğe bağlı. Tablada sonuç bütün işlere yazılır.
+- **Ürün → Baskı geçmişi** sekmesi ve "Tahmini fire oranı" yanında "Ölçülen: %x (n baskı)" (baskı sayısına göre; değer değiştirilmez). Yüzdeler yalnız sonucu kayıtlı baskılardan.
+- **Danışman** (`src/main/workshop.js`, kurallar `advisor-rules.json` → `workshop`): ürün + yazıcı + filament eşleşen sorunsuz baskıdan "Kanıtlı tarif (n)"; aynı yazıcı + filamentte son 30 günde aynı neden ≥ 2 ise öneri. Kusurlu baskılar da sayılır, bir tabla tek baskıdır. Yalnız öneri.
+- **Filament kartı:** sorunsuz, kusurlu, fire sayısı ve en sık fire nedeni.
+- Testler: `tests/workshop.test.js` (9 yeni), toplam 153/153. Büyük model süre sınırı 3 → 6 sn. Fire testlerindeki serbest metin nedenler listeye uyduruldu.
+
 ## Sürüm 0.17.0 — Filament kalibrasyonu ve ürün baskı tarifi (11.12.2026)
 - **Veritabanı v13** (öncesinde otomatik yedek): filamentte `calib_nozzle_c`, `calib_bed_c`, `calib_fan_pct`, `flow_ratio`, `pressure_advance`, `max_flow_mm3s`, `calib_printer_id`, `calib_date`, `calib_note`; üründe `print_recipe` (JSON). Hepsi isteğe bağlı; göndermeyen kayıt mevcut değeri silmez.
 - **Filament kartı → Kalibrasyon:** her alanda kısa açıklama, yazıcı seçimi. "Kalibre edildi" kalibre nozul sıcaklığı girilince açılır (form ve servis). Yazıcı silinirse değerler durur, bağ kalkar.

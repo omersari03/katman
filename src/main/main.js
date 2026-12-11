@@ -316,8 +316,8 @@ function registerIpc() {
     return r.filePaths[0];
   });
   handle('sys.resetUpdateDir', () => { const c = readConfig(); delete c.updateDir; writeConfig(c); return null; });
-  handle('sys.chooseImage', async () => {
-    const r = await dialog.showOpenDialog(win, { title: 'Ürün görseli seç', properties: ['openFile'], filters: [{ name: 'Görseller', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
+  handle('sys.chooseImage', async (o) => {
+    const r = await dialog.showOpenDialog(win, { title: (o && o.title) || 'Ürün görseli seç', properties: ['openFile'], filters: [{ name: 'Görseller', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
     const src = r.filePaths[0];
     const ext = path.extname(src).toLowerCase();
@@ -405,8 +405,10 @@ function registerIpc() {
     const printer = printers.find((p) => p.id === Number(o.printer_id)) || {};
     const filament = api['filaments.list']({ includeInactive: true }).find((f) => f.id === Number(o.filament_id)) || {};
     const { line_mm } = api['stl.riskParams']({});
+    // Atölye kaydı (0.18.0): kanıtlı tarif ve tekrar eden baskı sorunları
+    const workshop = api['production.workshop']({ product_id: Number(o.product_id) || null, printer_id: printer.id, filament_id: filament.id });
     try {
-      return require('./advisor').advise({ risk: o.risk || {}, dims: o.dims || {}, printer, filament, goal: o.goal, usage: o.usage, multicolor: !!o.multicolor, line_mm });
+      return require('./advisor').advise({ workshop, risk: o.risk || {}, dims: o.dims || {}, printer, filament, goal: o.goal, usage: o.usage, multicolor: !!o.multicolor, line_mm });
     } catch (e) { throw new UserError(e.message); }
   });
   // Baskı riskleri (salt ölçüm + uyarı; ürüne kaydedilmez). Seçili yöne göre hesaplanır.

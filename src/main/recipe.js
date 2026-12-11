@@ -12,6 +12,8 @@ const NUMBERS = [
   ['infill_pct', 'Dolgu', 0, 100], ['support_deg', 'Destek eşiği (dikeyden)', 1, 89], ['brim_mm', 'Brim', 0, 50],
   ['nozzle_c', 'Nozul sıcaklığı', 150, 500], ['bed_c', 'Tabla sıcaklığı', 0, 150], ['fan_pct', 'Fan', 0, 100],
 ];
+const SETTING_KEYS = [...NUMBERS.map((n) => n[0]), 'infill_pattern', 'support'];
+const filamentName = (x) => [x.brand, x.material, x.feature, x.color].filter(Boolean).join(' · ') || x.name;
 const fmt = (v, d = 2) => String(Math.round(v * 10 ** d) / 10 ** d).replace('.', ',');
 const has = (v) => v !== null && v !== undefined;
 const isDate = (s) => { const d = new Date(`${s}T12:00:00Z`); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
@@ -34,7 +36,7 @@ function clean(input, look, fail) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) fail('Baskı tarifi geçersiz.');
   const text = (v, max) => { const s = String(v ?? '').trim(); if (s.length > max) fail(`Baskı tarifi: metin en fazla ${max} karakter olabilir.`); return s || null; };
   const out = {};
-  for (const [kind, nameOf] of [['printer', (x) => x.name], ['filament', (x) => [x.brand, x.material, x.feature, x.color].filter(Boolean).join(' · ') || x.name]]) {
+  for (const [kind, nameOf] of [['printer', (x) => x.name], ['filament', filamentName]]) {
     const rec = r[`${kind}_id`] ? look[kind](Number(r[`${kind}_id`])) : null;
     out[`${kind}_id`] = rec ? rec.id : null;
     out[`${kind}_name`] = rec ? nameOf(rec) : text(r[`${kind}_name`], 200);
@@ -55,6 +57,15 @@ function clean(input, look, fail) {
   if (out.date && !isDate(out.date)) fail('Baskı tarifi: tarih geçersiz.');
   const empty = out.result === 'denenmedi' && Object.entries(out).every(([k, v]) => k === 'result' || v === null);
   return empty ? null : out;
+}
+
+// İş başlarken tarif fotoğrafı (0.18.0): tarif olduğu gibi kopyalanır; yazıcı/filament yazmıyorsa işin gerçekleri yazılır.
+function snapshot(r, printer, filament) {
+  if (!r) return null;
+  const out = { ...r };
+  if (!out.printer_id && !out.printer_name && printer) { out.printer_id = printer.id; out.printer_name = printer.name; }
+  if (!out.filament_id && !out.filament_name && filament) { out.filament_id = filament.id; out.filament_name = filamentName(filament); }
+  return out;
 }
 
 // Okunur satırlar: [[etiket, değer], …] — yalnız dolu alanlar
@@ -93,4 +104,4 @@ function summary(r) {
     has(r.nozzle_c) || has(r.bed_c) ? `${has(r.nozzle_c) ? fmt(r.nozzle_c) : '—'}/${has(r.bed_c) ? fmt(r.bed_c) : '—'} °C` : null].filter(Boolean).join(' · ');
 }
 
-module.exports = { clean, lines, toText, summary, resultText, slicerAngle, isDate, SUPPORTS, RESULTS };
+module.exports = { clean, lines, toText, summary, resultText, slicerAngle, isDate, snapshot, filamentName, SETTING_KEYS, SUPPORTS, RESULTS };

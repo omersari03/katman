@@ -355,6 +355,9 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .job-recipe dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0 0; }
 .job-recipe dt { color: var(--muted); }
 .job-recipe dd { margin: 0; font-weight: 500; white-space: pre-line; overflow-wrap: anywhere; }
+.workshop { margin: 0 0 12px; }
+.ws-proven { border: 1px solid var(--green); border-radius: 10px; padding: 10px 12px; background: color-mix(in srgb, var(--green) 7%, var(--surface)); }
+.result-photo { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; }
 .recipe-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .recipe-tools label { display: flex; align-items: center; gap: 6px; }
 .recipe-tools select { width: auto; }

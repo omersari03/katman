@@ -5,7 +5,25 @@
 L.PRINTER_COLOR = { bosta: 'var(--green)', basiyor: 'var(--blue)', bakimda: 'var(--orange)', arizali: 'var(--red)' };
 L.PRINTER_LABEL = { bosta: 'Boşta', basiyor: 'Basıyor', bakimda: 'Bakımda', arizali: 'Arızalı' };
 L.printerPill = (s) => `<span class="pill" style="--c:${L.PRINTER_COLOR[s] || 'var(--slate)'}">${L.esc(L.PRINTER_LABEL[s] || s)}</span>`;
-L.FIRE_REASONS = ['Tabla yapışma problemi', 'Warping', 'Katman kayması', 'Nozzle tıkanması', 'Under-extrusion', 'Stringing', 'Filament bitmesi / dolaşması', 'Filament nemi', 'Destek hatası', 'Yüzey kusuru', 'Boyutsal hata', 'Renk hatası', 'Elektrik kesintisi', 'Makine arızası', 'Operatör hatası', 'Dilimleme hatası', 'Model tasarım hatası', 'Diğer'];
+L.RESULT_COLOR = { sorunsuz: 'var(--green)', kusurlu: 'var(--orange)', fire: 'var(--red)' };
+L.RESULT_SHORT = { sorunsuz: 'Sorunsuz', kusurlu: 'Kusurlu', fire: 'Fire' };
+L.resultPill = (r) => (r ? `<span class="pill nodot" style="--c:${L.RESULT_COLOR[r]}">${L.RESULT_SHORT[r]}</span>` : '<span class="muted small">Kayıt yok</span>');
+// Bitir ve Fire pencerelerinde ortak: neden listesi, not ve fotoğraf
+L.defectFields = async (label) => {
+  const list = await L.call('production.defects');
+  return [
+    { name: 'reason', label, type: 'select', options: [['', '— Neden seçin —'], ...list.map((x) => [x.key, x.label])], required: true },
+    { name: 'note', label: 'Not (isteğe bağlı)', placeholder: 'Örn. sol ön köşe kalktı' },
+  ];
+};
+L.bindResultPhoto = (root) => {
+  L.$('.form-grid', root).insertAdjacentHTML('beforeend', `<div class="field c12"><span>Fotoğraf (isteğe bağlı)</span><div class="row"><button type="button" class="btn sm" data-ph="pick">${L.icon('image')} Fotoğraf seç</button>
+    <img data-ph="img" alt="Seçilen baskı fotoğrafı" class="result-photo" hidden><button type="button" class="btn sm ghost" data-ph="clear" hidden>Kaldır</button></div><input type="hidden" name="photo" value=""></div>`);
+  const q = (k) => L.$(`[data-ph=${k}]`, root), inp = L.$('[name=photo]', root);
+  const set = (n) => { inp.value = n || ''; q('img').hidden = q('clear').hidden = !n; if (n) q('img').src = L.imgUrl(n); };
+  q('pick').onclick = async () => { const n = await L.sys('sys.chooseImage', { title: 'Baskı fotoğrafı seç' }); if (n) set(n); };
+  q('clear').onclick = () => set(null);
+};
 const mm = (v) => (v === null || v === undefined || v === '' ? '—' : L.num(v, 0));
 const bedText = (p) => (p.bed_x_mm && p.bed_y_mm && p.bed_z_mm ? `${mm(p.bed_x_mm)} × ${mm(p.bed_y_mm)} × ${mm(p.bed_z_mm)} mm` : 'Baskı alanı girilmemiş');
 const JOB_COLOR = { siparis: 'var(--gold)', stok: 'var(--teal)', deneme: 'var(--purple)' };
@@ -189,7 +207,7 @@ function jobsHtml(jobs) {
 L.RECIPE_COLOR = { denenmedi: 'var(--slate)', sorunsuz: 'var(--green)', sorunlu: 'var(--red)' };
 L.jobRecipeHtml = (r, open = false) => (r ? `<details class="job-recipe" ${open ? 'open' : ''}><summary><b>Baskı tarifi</b> <span class="pill nodot" style="--c:${L.RECIPE_COLOR[r.result]}">${L.esc(r.result_text)}</span>${r.summary ? `<span class="job-recipe-sum">${L.esc(r.summary)}</span>` : ''}</summary>
     <dl>${r.lines.map(([k, v]) => `<dt>${L.esc(k)}</dt><dd>${L.esc(v)}</dd>`).join('')}</dl></details>
-    ${r.notes.map((n) => `<div class="job-warn">${L.icon('alert')} ${L.esc(n)}</div>`).join('')}` : '');
+    ${r.notes.map((n) => `<div class="job-warn">${L.icon('alert')} ${L.esc(n)}</div>`).join('')}` : '<div class="job-recipe muted">Tarif yok</div>');
 
 function jobCard(j, inPlate = false) {
   const run = j.status === 'basiyor';
@@ -204,39 +222,54 @@ function jobCard(j, inPlate = false) {
     : `<button class="btn sm primary" data-act="start" data-job="${j.id}">Başlat</button><button class="btn sm ghost icon" data-act="up" data-job="${j.id}" title="Yukarı">↑</button><button class="btn sm ghost icon" data-act="down" data-job="${j.id}" title="Aşağı">↓</button>${j.qty > 1 ? `<button class="btn sm ghost" data-act="split" data-job="${j.id}" title="Adedi böl">Böl</button>` : ''}<button class="btn sm ghost" data-act="move" data-job="${j.id}" title="Başka yazıcıya taşı">Taşı</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`}</div></div>`;
 }
 
-L.jobFinish = (j, done) => {
+L.jobFinish = async (j, done) => {
+  const defect = await L.defectFields('Kusurun nedeni');
   const elapsed = j.started_at ? Math.max(1, Math.round((Date.now() - new Date(j.started_at.replace(' ', 'T')).getTime()) / 60000)) : null;
-  L.form({
+  const m = L.form({
     title: `Bitir — ${j.title} × ${j.qty}`, submit: 'Bitti olarak kaydet',
-    intro: `<p class="muted small" style="margin-top:0">Dilimleyicinin veya yazıcının gösterdiği gerçek değerleri girin. ${j.plate ? 'Tablanın toplam gramını ve süresini girin; işlere tahmini paylarına göre bölünür. ' : ''}${j.kind === 'siparis' ? 'Siparişte bu adetler "Üretildi" olarak kaydedilir ve filament' : j.kind === 'stok' ? 'Basılan ürünler rafa (hazır ürün stoğuna) girer ve filament' : 'Filament'} stoktan bir kez düşer. Tahmin: ${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>`,
+    intro: `<p class="muted small" style="margin-top:0">Dilimleyicinin veya yazıcının gösterdiği gerçek değerleri girin. ${j.plate ? 'Tablanın toplam gramını ve süresini girin; işlere tahmini paylarına göre bölünür. Seçtiğiniz sonuç tabladaki bütün işlere yazılır. ' : ''}${j.kind === 'siparis' ? 'Siparişte bu adetler "Üretildi" olarak kaydedilir ve filament' : j.kind === 'stok' ? 'Basılan ürünler rafa (hazır ürün stoğuna) girer ve filament' : 'Filament'} stoktan bir kez düşer. Tahmin: ${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>`,
     fields: [
       { name: 'grams', label: 'Gerçek filament (toplam)', type: 'number', suffix: 'g', placeholder: L.num(j.est_grams, 1), col: 'c6' },
       { name: 'minutes', label: 'Gerçek baskı süresi (toplam)', type: 'number', suffix: 'dk', placeholder: String(j.est_minutes), col: 'c6' },
+      { name: 'result', label: 'Baskı sonucu', type: 'select', options: [['', '— Sonucu seçin —'], ['sorunsuz', 'Sorunsuz'], ['kusurlu', 'Kusurlu ama kullanılabilir']], required: true, help: 'Danışman bu kayıttan öğrenir: sorunsuz baskının tarifi "kanıtlı tarif" olur.' },
+      ...defect,
       { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!j.filament_id },
     ],
     onSubmit: async (v) => {
       if (!(v.grams > 0)) { L.toast('Gerçek filament miktarını girin.', 'error'); return false; }
       if (!(v.minutes > 0)) { L.toast('Gerçek baskı süresini girin.', 'error'); return false; }
-      await L.call('jobs.finish', { id: j.id, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct });
+      if (!v.result) { L.toast('Baskı sonucunu seçin.', 'error'); return false; }
+      if (v.result === 'kusurlu' && !v.reason) { L.toast('Kusurun nedenini seçin.', 'error'); return false; }
+      await L.call('jobs.finish', { id: j.id, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, result: v.result, reason: v.reason, note: v.note, photo: v.photo });
       L.toast(`Bitti: ${j.title} × ${j.qty}`, 'success');
       done();
     },
   });
+  L.bindResultPhoto(m.root);
+  const res = L.$('[name=result]', m.root), box = L.$('[name=reason]', m.root).closest('.field');
+  const sync = () => { box.hidden = res.value !== 'kusurlu'; };
+  res.addEventListener('change', sync);
+  sync();
 };
-L.jobWaste = (j, done) => L.form({
+L.jobWaste = async (j, done) => {
+  const defect = await L.defectFields('Neden');
+  const m = L.form({
   title: `Fire / başarısız baskı — ${j.title}`, submit: 'Fireyi kaydet',
   intro: `<p class="muted small" style="margin-top:0">Harcanan filament fire olarak stoktan düşer${j.kind === 'siparis' ? ' ve siparişin gerçek maliyetine yazılır' : ''}. İş yeniden basılmak üzere sıranın başına döner; yazıcı "Boşta" olur.</p>`,
   fields: [
-    { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', col: 'c6' },
-    { name: 'reason', label: 'Neden', type: 'select', options: L.FIRE_REASONS, col: 'c6' },
+    { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', required: true },
+    ...defect,
   ],
   onSubmit: async (v) => {
     if (!(v.grams > 0)) { L.toast('Fire gramını girin.', 'error'); return false; }
-    await L.call('jobs.waste', { id: j.id, grams: v.grams, reason: v.reason });
+    if (!v.reason) { L.toast('Fire nedenini seçin.', 'error'); return false; }
+    await L.call('jobs.waste', { id: j.id, grams: v.grams, reason: v.reason, note: v.note, photo: v.photo });
     L.toast('Fire kaydedildi; iş sıraya döndü.', 'success');
     done();
   },
-});
+  });
+  L.bindResultPhoto(m.root);
+};
 
 L.manualJob = async (printers, filaments, done) => {
   if (!printers.length) { L.toast('Önce bir yazıcı ekleyin.', 'error'); return; }
@@ -300,8 +333,8 @@ L.openPrinter = async (id, onChange) => {
         <div class="card mt" style="padding:14px"><h3>Sıradaki işler <small>${p.queue.length} iş · ${L.minutes(p.queue.reduce((a, j) => a + j.est_minutes, 0))}</small></h3>
           ${p.queue.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>İş</th><th class="n">Adet</th><th class="n">Tahmini g</th><th class="n">Süre</th><th></th></tr></thead><tbody>${p.queue.map(jobRow).join('')}</tbody></table></div>` : '<div class="muted small">Sıra boş.</div>'}</div>
         <div class="card mt" style="padding:14px"><h3>Geçmiş <small>son ${p.history.length} iş</small></h3>
-          ${p.history.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Bitiş</th><th>İş</th><th class="n">Adet</th><th class="n">Gerçek g</th><th class="n">Gerçek süre</th><th class="n">Tahmin</th></tr></thead><tbody>
-          ${p.history.map((j) => `<tr style="${j.status === 'iptal' ? 'opacity:.55' : ''}"><td>${L.dateTime(j.finished_at)}</td><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : ''}${L.esc(j.title)}${j.status === 'iptal' ? ' <span class="muted small">(sıradan kaldırıldı)</span>' : ''}</td><td class="n">${j.qty}</td><td class="n">${j.actual_grams !== null ? L.grams(j.actual_grams) : '—'}</td><td class="n">${j.actual_minutes !== null ? L.minutes(j.actual_minutes) : '—'}</td><td class="n muted">${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}</td></tr>`).join('')}
+          ${p.history.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Bitiş</th><th>İş</th><th class="n">Adet</th><th class="n">Gerçek g</th><th class="n">Gerçek süre</th><th class="n">Tahmin</th><th>Sonuç</th></tr></thead><tbody>
+          ${p.history.map((j) => `<tr style="${j.status === 'iptal' ? 'opacity:.55' : ''}"><td>${L.dateTime(j.finished_at)}</td><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : ''}${L.esc(j.title)}${j.status === 'iptal' ? ' <span class="muted small">(sıradan kaldırıldı)</span>' : ''}</td><td class="n">${j.qty}</td><td class="n">${j.actual_grams !== null ? L.grams(j.actual_grams) : '—'}</td><td class="n">${j.actual_minutes !== null ? L.minutes(j.actual_minutes) : '—'}</td><td class="n muted">${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}</td><td>${j.status === 'iptal' ? '' : L.resultPill(j.result)}${j.reason_label ? `<div class="small muted">${L.esc(j.reason_label)}</div>` : ''}</td></tr>`).join('')}
           </tbody></table></div>` : '<div class="muted small">Henüz biten iş yok.</div>'}</div>
         ${p.fires.length ? `<div class="card mt" style="padding:14px"><h3>Fireler <small>${L.grams(p.fires.reduce((a, f) => a - f.grams, 0))} · ${L.money(p.fires.reduce((a, f) => a + f.cost_kurus, 0))}</small></h3><div class="table-wrap"><table class="t"><thead><tr><th>Tarih</th><th>Açıklama</th><th class="n">Gram</th><th class="n">Değer</th></tr></thead><tbody>
           ${p.fires.map((f) => `<tr><td>${L.dateTime(f.created_at)}</td><td class="small">${L.esc(f.note || '')}</td><td class="n">${L.grams(-f.grams)}</td><td class="n">${L.money(f.cost_kurus)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}

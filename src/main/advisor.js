@@ -113,6 +113,36 @@ const fill = (s, facts) => s.replace(/\{(\w+)\}/g, (_, k) => (typeof facts[k] ==
 // Uyarı sırası: güvenlik → geometri → dayanım → diğer
 const ORDER = (code) => (/^(M1|M7|A1|A2|F1|SINIR)/.test(code) ? 0 : /^G/.test(code) ? 1 : /^D/.test(code) ? 2 : 3);
 
+// Atölye kaydı (0.18.0): kanıtlı tarif + aynı filament ve yazıcıda tekrar eden sorunlar → öneri. Tarifi değiştirmez.
+// w: workshop.record() sonucu; sıcaklık değişimi, o sorunun görüldüğü son baskının tarifinden (yoksa danışman önerisinden) hesaplanır.
+function workshopAdvice(w, { recipe, printer, mat, thr }) {
+  const W = RULES.workshop, S = W.steps;
+  const proven = w && w.proven ? { ...w.proven, title: `Kanıtlı tarif (${w.proven.count} sorunsuz baskı)`, confidence: 'Yüksek', source: W.source } : null;
+  const tips = [];
+  const change = (from, d, max) => {
+    const sign = `${d > 0 ? '+' : '−'}${Math.abs(d)} °C`;
+    if (!filled(from)) return sign;
+    const to = Number(from) + d;
+    if (max > 0 && to > max) return Number(from) >= max ? `yazıcının sınırında (${fmt(Number(max))} °C), artırılamaz` : `en çok ${fmt(Number(max))} °C (yazıcının sınırı; şu an ${fmt(Number(from))} °C)`;
+    return `${sign} (${fmt(Number(from))} → ${fmt(to)} °C)`;
+  };
+  const used = new Set();
+  for (const d of (w && w.defects) || []) {
+    const r = W.reasons.find((x) => x.key === d.reason);
+    if (!r || !r.then || d.count < W.min_count) continue;
+    const noz = d.nozzle_c ?? recipe.nozzle_c, bed = d.bed_c ?? recipe.bed_c;
+    const low = Math.max(5, thr - S.support_deg);
+    const facts = { brim_mm: S.brim_mm, bed_change: change(bed, S.bed_c, printer.max_bed_c), nozzle_down: change(noz, -S.nozzle_c), nozzle_up: change(noz, S.nozzle_c, printer.max_nozzle_c),
+      support_deg: thr, support_new: low, support_bed: 90 - thr, support_new_bed: 90 - low };
+    const acts = r.then.map((a) => (a === 'support' ? (recipe.support === 'yok' ? 'support_on' : 'support_lower') : a))
+      .filter((a) => a !== 'open_lid' || (printer.enclosure === 'Kapalı' && mat.fam !== 'ABS' && mat.fam !== 'ASA')); // ABS/ASA kapalı kasa ister (M1)
+    acts.forEach((a) => used.add(a));
+    const text = acts.map((a) => fill(W.actions[a], facts)).join(', ');
+    tips.push({ key: r.key, label: r.label, text: text[0].toLocaleUpperCase('tr-TR') + text.slice(1), reason: `neden: son ${W.window_days} günde ${d.count} kez ${r.phrase}`, count: d.count, confidence: 'Orta', source: W.source });
+  }
+  return { proven, tips, conflict: used.has('nozzle_up') && used.has('nozzle_down') ? W.conflict : null };
+}
+
 // ------------------------------------------------------------------ ana giriş
 function advise(input) {
   const { risk = {}, dims = {}, printer = {}, filament = {}, multicolor = false } = input || {};
@@ -324,15 +354,23 @@ function advise(input) {
     filament: [filament.name, filament.brand, filament.material].filter(Boolean).join(' · '),
     goal: G.label, usage: U.label, multicolor: !!multicolor, slicer: pb.slicer, unit: ui.none ? 'birim yok' : ui.unit, unit_from: ui.from, threshold_deg: thr, tested: !!tested,
   };
-  return { settings, warnings, meta, recipe, text: toText({ settings, warnings, meta }) };
+  const workshop = workshopAdvice(input.workshop, { recipe, printer, mat, thr });
+  return { settings, warnings, meta, recipe, workshop, text: toText({ settings, warnings, meta, workshop }) };
 }
 
 // Panoya kopyalamak için düz metin
-function toText({ settings, warnings, meta }) {
+function toText({ settings, warnings, meta, workshop }) {
   const L = [];
   L.push(`Baskı Danışmanı — ${meta.printer || 'yazıcı'} · ${meta.filament || 'filament'}`);
   L.push(`Hedef: ${meta.goal} · Kullanım: ${meta.usage}${meta.multicolor ? ` · Çok renkli (${meta.unit})` : ''}`);
   L.push('');
+  if (workshop.proven) L.push(`${workshop.proven.title}: ${workshop.proven.summary} [${workshop.proven.confidence}, ${workshop.proven.source}]`, '');
+  if (workshop.tips.length) {
+    L.push('Atölye kaydından öneriler:');
+    for (const t of workshop.tips) L.push(`- ${t.text} (${t.reason}) [${t.confidence}, ${t.source}]`);
+    if (workshop.conflict) L.push(`- ${workshop.conflict}`);
+    L.push('');
+  }
   for (const s of settings) {
     L.push(`${s.label}: ${s.text}  — ${s.reason} [${s.confidence}${s.codes ? ', ' + s.codes : ''}]`);
     if (s.alt) L.push(`  İkinci seçenek: ${s.alt} — ${s.alt_reason}`);

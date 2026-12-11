@@ -4,6 +4,7 @@
 // kullanır; filament stoktan yalnızca bir kez düşer. Ürün maliyet hesabına dokunulmaz.
 const { parseCatalogCsv, FIELDS, NUMERIC } = require('./catalog');
 const recipe = require('./recipe');
+const { createWorkshop, REASON, RESULTS, reasonLabel } = require('./workshop');
 
 const PRINTER_STATUSES = [
   { key: 'bosta', label: 'Boşta' },
@@ -36,6 +37,7 @@ function fitCheck(dims, bed) {
 
 function createProduction(db, ctx) {
   const { fail, str, optStr, num, nowTs, audit, settingsRaw, moveFilament, produceInTx, consumeMaterials, splitGrams, materialSplit, autoStatus, parseJson, stockMoveInTx } = ctx;
+  const workshop = createWorkshop(db, ctx);
 
   // Çok renkli işlerde kartta tek filament adı yerine malzeme listesi gösterilir: "Kahve PLA + Beyaz PLA, Sarı PLA · destek: PVA"
   function materialsLabel(materials, fallback) {
@@ -217,13 +219,14 @@ function createProduction(db, ctx) {
     if (j.status === 'sirada' && !j.materials && j.filament_id && j.printer_filament_id && j.filament_id !== j.printer_filament_id) warnings.push('Yazıcıda takılı filament bu işin filamentinden farklı.');
     if (j.order_status && ['iptal', 'iade'].includes(j.order_status) && ACTIVE.includes(j.status)) warnings.push('Sipariş iptal/iade edildi; bu işi sıradan kaldırın.');
     // Ürünün baskı tarifi (0.17.0): okunur satırlar; iş farklı yazıcı/filamentle basılacaksa not düşülür
-    const r = parseJson(j.print_recipe || 'null', null);
+    // Başlamış işte başladığı andaki kopya gösterilir (0.18.0); sonradan değişen tarif eski işi değiştirmez
+    const r = parseJson((j.status === 'sirada' ? j.print_recipe : j.recipe_snapshot) || 'null', null);
     const notes = [];
     if (r && r.printer_name && r.printer_id !== j.printer_id) notes.push(`Tarif başka yazıcı için hazırlanmış: ${r.printer_name}.`);
     if (r && r.filament_name && j.filament_id && r.filament_id !== j.filament_id) notes.push(`Tarif başka filament için hazırlanmış: ${r.filament_name}.`);
     const rPrinter = r && r.printer_id ? db.get('SELECT * FROM printers WHERE id=?', [r.printer_id]) : null;
     const rv = r ? { summary: recipe.summary(r), lines: recipe.lines(r, rPrinter), result: r.result, result_text: recipe.resultText(r), notes } : null;
-    return { ...j, print_recipe: undefined, recipe: rv, filament_name: materialsLabel(j.materials, j.filament_name), multi: !!j.materials, kind_label: JOB_KINDS[j.kind], fit, warnings, est_grams: Math.round(j.grams_per * j.qty * 10) / 10, est_minutes: j.minutes_per * j.qty };
+    return { ...j, print_recipe: undefined, recipe_snapshot: undefined, recipe: rv, result_label: RESULTS[j.result] || null, reason_label: reasonLabel(j.defect_reason), filament_name: materialsLabel(j.materials, j.filament_name), multi: !!j.materials, kind_label: JOB_KINDS[j.kind], fit, warnings, est_grams: Math.round(j.grams_per * j.qty * 10) / 10, est_minutes: j.minutes_per * j.qty };
   }
   const jobGet = (id) => jobsQuery('j.id=?', [id])[0] || fail('İş bulunamadı.');
   const nextPos = (printerId) => db.value(`SELECT COALESCE(MAX(position),0)+1 FROM print_jobs WHERE printer_id=? AND status='sirada'`, [printerId]);
@@ -356,7 +359,7 @@ function createProduction(db, ctx) {
   function jobRemove({ id }) {
     return db.tx(() => {
       const j = queuedJob(id);
-      const hasMoves = db.get('SELECT id FROM filament_movements WHERE job_id=? LIMIT 1', [j.id]);
+      const hasMoves = db.get('SELECT id FROM filament_movements WHERE job_id=? UNION ALL SELECT id FROM print_jobs WHERE attempt_of=? LIMIT 1', [j.id, j.id]);
       if (hasMoves) db.run(`UPDATE print_jobs SET status='iptal', finished_at=?, updated_at=?, plate_id=NULL WHERE id=?`, [nowTs(), nowTs(), j.id]);
       else db.run('DELETE FROM print_jobs WHERE id=?', [j.id]);
       if (j.plate_id) dissolveIfSingle(j.plate_id);
@@ -428,7 +431,10 @@ function createProduction(db, ctx) {
       }
       const ts = nowTs();
       for (const j of jobs) {
-        db.run(`UPDATE print_jobs SET status='basiyor', started_at=?, updated_at=? WHERE id=?`, [ts, ts, j.id]);
+        const pid = j.product_id || (j.order_item_id ? db.value('SELECT product_id FROM order_items WHERE id=?', [j.order_item_id]) : null);
+        const tarif = pid ? parseJson(db.value('SELECT print_recipe FROM products WHERE id=?', [pid]) || 'null', null) : null;
+        const snap = recipe.snapshot(tarif, p, j.filament_id ? db.get('SELECT * FROM filaments WHERE id=?', [j.filament_id]) : null);
+        db.run(`UPDATE print_jobs SET status='basiyor', started_at=?, recipe_snapshot=?, updated_at=? WHERE id=?`, [ts, snap ? JSON.stringify(snap) : null, ts, j.id]);
         if (j.order_item_id) autoStatus(db.value('SELECT order_id FROM order_items WHERE id=?', [j.order_item_id]), 'uretimde', `Baskı başladı: ${p.name} (otomatik)`);
       }
       db.run(`UPDATE printers SET status='basiyor', updated_at=? WHERE id=?`, [ts, p.id]);
@@ -446,8 +452,21 @@ function createProduction(db, ctx) {
       db.run(`UPDATE printers SET status='bosta', updated_at=? WHERE id=? AND status='basiyor'`, [ts, printerId]);
     }
   };
+  // Sonuç alanları (0.18.0): kusurlu ve fire baskıda listedeki nedenlerden biri zorunlu; not ve fotoğraf isteğe bağlı
+  function outcome(result, { reason, note, photo }) {
+    if (result && !RESULTS[result]) fail('Baskı sonucu geçersiz.');
+    const needs = result === 'kusurlu' || result === 'fire';
+    const key = str(reason);
+    if (needs && !key) fail(result === 'fire' ? 'Fire nedeni zorunludur.' : 'Kusurlu baskıda neden zorunludur.');
+    if (needs && !REASON[key]) fail('Baskı sorunu nedeni listede yok.');
+    const n = optStr(note);
+    if (n && n.length > 1000) fail('Not en fazla 1000 karakter olabilir.');
+    const ph = optStr(photo);
+    if (ph && !/^[\w-]+\.(png|jpe?g|webp)$/i.test(ph)) fail('Fotoğraf adı geçersiz.');
+    return [result || null, needs ? key : null, n, ph];
+  }
   // Tek işin bitişi: siparişe bağlıysa "Üretildi" kaydı (stoktan bir kez düşer); stok için baskı rafa girer
-  function finishOne(j, g, m, deduct_stock, label, ts) {
+  function finishOne(j, g, m, deduct_stock, label, ts, res) {
     if (j.order_item_id) {
       const it = db.get('SELECT * FROM order_items WHERE id=?', [j.order_item_id]);
       const o = db.get('SELECT * FROM orders WHERE id=?', [it.order_id]);
@@ -465,12 +484,14 @@ function createProduction(db, ctx) {
       // Stok için basılan ürün rafa girer (deneme baskısı girmez)
       if (j.kind === 'stok' && j.product_id) stockMoveInTx(j.product_id, j.variant_id, 'uretim', j.qty, { job_id: j.id }, `Stok için baskı${label}`);
     }
-    db.run(`UPDATE print_jobs SET status='bitti', finished_at=?, actual_grams=?, actual_minutes=?, updated_at=? WHERE id=?`, [ts, g, m, ts, j.id]);
+    db.run(`UPDATE print_jobs SET status='bitti', finished_at=?, actual_grams=?, actual_minutes=?, result=?, defect_reason=?, result_note=?, result_photo=?, updated_at=? WHERE id=?`, [ts, g, m, ...res, ts, j.id]);
   }
-  // Bitir: gerçek gram ve süre (tablada toplam; işlere tahmini payına göre bölünür)
-  function jobFinish({ id, grams, minutes, deduct_stock = true }) {
+  // Bitir: gerçek gram ve süre (tablada toplam; işlere tahmini payına göre bölünür). result: sorunsuz | kusurlu (tablada bütün işlere yazılır)
+  function jobFinish({ id, grams, minutes, deduct_stock = true, result, reason, note, photo }) {
     return db.tx(() => {
       const j0 = runningJob(id);
+      if (result === 'fire') fail('Fire, "Fire" düğmesiyle kaydedilir.');
+      const res = outcome(result, { reason, note, photo });
       const g = num(grams, 'Gerçek filament');
       if (g <= 0) fail('Gerçek filament miktarı sıfırdan büyük olmalı.');
       const m = Math.round(num(minutes, 'Gerçek süre'));
@@ -480,19 +501,22 @@ function createProduction(db, ctx) {
       const jobs = j0.plate_id ? plateMembers(j0.plate_id, ['basiyor']) : [j0];
       const gs = share(g, jobs.map((j) => j.grams_per * j.qty), 1);
       const ms = share(m, jobs.map((j) => j.minutes_per * j.qty || j.grams_per * j.qty), 0);
-      jobs.forEach((j, i) => finishOne(j, gs[i], ms[i], deduct_stock, label + (jobs.length > 1 ? ' — tabla' : ''), ts));
+      jobs.forEach((j, i) => finishOne(j, gs[i], ms[i], deduct_stock, label + (jobs.length > 1 ? ' — tabla' : ''), ts, res));
       freePrinter(j0.printer_id, ts);
-      audit('is_bitir', 'print_jobs', j0.id, { grams: g, minutes: m, plate: j0.plate_id || null, jobs: jobs.length });
+      audit('is_bitir', 'print_jobs', j0.id, { grams: g, minutes: m, plate: j0.plate_id || null, jobs: jobs.length, result: res[0], reason: res[1] });
       return jobGet(j0.id);
     });
   }
   // Fire: harcanan filament fire olarak bir kez düşer (siparişliyse siparişin gerçek maliyetine yazılır); iş(ler) yeniden basılmak üzere sıraya döner.
-  function jobWaste({ id, grams, reason }) {
+  // Başarısız deneme ayrı satır olarak saklanır (status='fire'): o denemenin tarifi, nedeni, notu ve fotoğrafı korunur.
+  function jobWaste({ id, grams, reason, note, photo }) {
     return db.tx(() => {
       const j0 = runningJob(id);
       const g = num(grams, 'Fire gramı');
       if (g <= 0) fail('Fire miktarı sıfırdan büyük olmalı.');
-      if (!str(reason)) fail('Fire nedeni zorunludur.');
+      const res = outcome('fire', { reason, note, photo });
+      const why = reasonLabel(res[1]) + (res[2] ? ` — ${res[2]}` : '');
+      let group = null; // tablada ortak: ilk fire satırının kimliği
       const printer = db.value('SELECT name FROM printers WHERE id=?', [j0.printer_id]);
       const jobs = j0.plate_id ? plateMembers(j0.plate_id, ['basiyor']) : [j0];
       const gs = share(g, jobs.map((j) => j.grams_per * j.qty), 1);
@@ -510,12 +534,19 @@ function createProduction(db, ctx) {
         }
         if (gs[i] > 0) {
           if (!splitGrams(mats, fil, gs[i]).length) fail(`"${j.title}" işine filament tanımlı değil; fireyi Filament sayfasından kaydedin.`);
-          consumeMaterials(mats, fil, gs[i], 'fire', orderId, itemId, `${prefix} — ${j.title}: ${str(reason)} (${printer})`, j.id);
+          consumeMaterials(mats, fil, gs[i], 'fire', orderId, itemId, `${prefix} — ${j.title}: ${why} (${printer})`, j.id);
         }
-        db.run(`UPDATE print_jobs SET status='sirada', started_at=NULL, position=0, updated_at=? WHERE id=?`, [ts, j.id]);
+        const fid = db.run(`INSERT INTO print_jobs(printer_id, kind, order_item_id, product_id, variant_id, title, qty, filament_id, grams_per, minutes_per, materials, status, started_at, finished_at,
+            actual_grams, recipe_snapshot, result, defect_reason, result_note, result_photo, attempt_of, created_at, updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,'fire',?,?,?,?,?,?,?,?,?,?,?)`,
+        [j.printer_id, j.kind, j.order_item_id, j.product_id, j.variant_id || null, j.title, j.qty, fil || null, j.grams_per, j.minutes_per, mats || null, j.started_at, ts,
+          gs[i], j.recipe_snapshot || null, ...res, j.id, ts, ts]).lastId;
+        group = group || fid;
+        if (jobs.length > 1) db.run('UPDATE print_jobs SET plate_id=? WHERE id=?', [group, fid]);
+        db.run(`UPDATE print_jobs SET status='sirada', started_at=NULL, recipe_snapshot=NULL, position=0, updated_at=? WHERE id=?`, [ts, j.id]);
       });
       freePrinter(j0.printer_id, ts);
-      audit('is_fire', 'print_jobs', j0.id, { grams: g, reason: str(reason), plate: j0.plate_id || null });
+      audit('is_fire', 'print_jobs', j0.id, { grams: g, reason: res[1], plate: j0.plate_id || null });
       return jobGet(j0.id);
     });
   }
@@ -527,6 +558,10 @@ function createProduction(db, ctx) {
       'printers.statuses': () => PRINTER_STATUSES,
       'production.board': board,
       'production.pending': pendingItems,
+      'production.defects': () => Object.values(REASON).map(({ key, label }) => ({ key, label })),
+      'production.workshop': workshop.record,
+      'products.printHistory': workshop.productHistory,
+      'filaments.printStats': workshop.filamentStats,
       'production.fit': ({ dims, bed }) => fitCheck(dims, bed),
     },
     write: {

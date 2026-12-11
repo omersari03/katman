@@ -511,6 +511,19 @@ ALTER TABLE filaments ADD COLUMN calib_note TEXT;
 ALTER TABLE products ADD COLUMN print_recipe TEXT;
 `;
 
+// v14: baskı sonucu ve tarif fotoğrafı — 0.18.0. Fire olan her deneme ayrı satırdır (status='fire', attempt_of=asıl iş);
+// asıl iş sıraya döner, böylece yeniden basılınca önceki denemenin ayarı ve nedeni silinmez.
+const v14 = `
+ALTER TABLE print_jobs ADD COLUMN recipe_snapshot TEXT;  -- iş başlarken ürün tarifinin kopyası (JSON)
+ALTER TABLE print_jobs ADD COLUMN result TEXT;           -- sorunsuz | kusurlu | fire | NULL (kayıtsız)
+ALTER TABLE print_jobs ADD COLUMN defect_reason TEXT;    -- advisor-rules.json → workshop.reasons[].key
+ALTER TABLE print_jobs ADD COLUMN result_note TEXT;
+ALTER TABLE print_jobs ADD COLUMN result_photo TEXT;     -- gorseller klasöründeki dosya adı
+ALTER TABLE print_jobs ADD COLUMN attempt_of INTEGER REFERENCES print_jobs(id);
+CREATE INDEX idx_jobs_product ON print_jobs(product_id, status);
+CREATE INDEX idx_jobs_filament ON print_jobs(filament_id, printer_id);
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -525,6 +538,7 @@ const migrations = [
   { version: 11, sql: v11 },
   { version: 12, sql: v12 },
   { version: 13, sql: v13 },
+  { version: 14, sql: v14 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

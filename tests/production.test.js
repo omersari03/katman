@@ -180,7 +180,7 @@ test('Fire: mevcut fire kaydı kullanılır, iş sıraya döner; yeniden basıl�
   const j = api['jobs.assign']({ item_id: item.id, printer_id: p1.id, qty: 1 });
   api['jobs.start']({ id: j.id });
   assert.throws(() => api['jobs.waste']({ id: j.id, grams: 30 }), /nedeni zorunlu/);
-  const w = api['jobs.waste']({ id: j.id, grams: 30, reason: 'Warping' });
+  const w = api['jobs.waste']({ id: j.id, grams: 30, reason: 'tabla' });
   assert.equal(w.status, 'sirada');
   assert.equal(w.fire_grams, 30);
   assert.equal(api['printers.get'](p1.id).status, 'bosta');

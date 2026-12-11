@@ -57,7 +57,7 @@ test('Tabla: aynı yazıcıdaki işler birlikte başlar, gram/süre payına gör
   const board = api['production.board']().printers[0].jobs;
   assert.ok(board.every((x) => x.status === 'basiyor'));
   // Fire 20 g → 15 / 5; ikisi de sıraya döner, tabla korunur
-  api['jobs.waste']({ id: ja.id, grams: 20, reason: 'Tabla kalktı' });
+  api['jobs.waste']({ id: ja.id, grams: 20, reason: 'tabla' });
   assert.equal(stock(api, kahve.id), 985);
   assert.equal(stock(api, beyaz.id), 995);
   api['jobs.start']({ id: ja.id });

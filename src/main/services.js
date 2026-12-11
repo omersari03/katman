@@ -1434,7 +1434,7 @@ function createServices(db) {
     return null;
   }
 
-  const production = require('./production').createProduction(db, { fail, str, optStr, num, nowTs, audit, settingsRaw, moveFilament, produceInTx, consumeMaterials, splitGrams, materialSplit, autoStatus, parseJson, stockMoveInTx });
+  const production = require('./production').createProduction(db, { fail, str, optStr, num, nowTs, audit, settingsRaw, moveFilament, produceInTx, consumeMaterials, splitGrams, materialSplit, autoStatus, parseJson, stockMoveInTx, today, addDays });
   const deletion = require('./deletion').createDeletion(db, { fail, audit });
   return {
     // salt okunur
