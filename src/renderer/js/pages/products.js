@@ -89,8 +89,10 @@ L.filamentPicker = (filaments, selectedId) => {
   const sel0 = filaments.find((f) => f.id === selectedId) || null;
   const pool = filaments.filter((f) => L.filamentInStock(f) || f.id === selectedId).sort(L.filamentSort);
   const uniq = (arr) => [...new Set(arr)].sort((a, b) => a.localeCompare(b, 'tr'));
-  const st = { material: sel0 ? sel0.material : '', brand: '', feature: '', id: sel0 ? sel0.id : null };
   const featOf = (f) => f.feature || NONE;
+  // Üç kutu yalnız filtredir, kaydedilen filament_id'dir; kutular seçili filamentin değerleriyle dolar
+  const stateOf = (f) => (f ? { material: f.material || '', brand: f.brand || '', feature: featOf(f), id: f.id } : { material: '', brand: '', feature: '', id: null });
+  const st = stateOf(sel0);
 
   const html = `<div class="c12 fil-picker">
     <input type="hidden" name="filament_id" value="${sel0 ? sel0.id : ''}">
@@ -109,7 +111,14 @@ L.filamentPicker = (filaments, selectedId) => {
     const opts = (vals, cur, allLabel, labelOf = (v) => v) => `<option value="">${allLabel}</option>`
       + vals.map((v) => `<option value="${L.esc(v)}" ${v === cur ? 'selected' : ''}>${L.esc(labelOf(v))}</option>`).join('');
 
-    const draw = () => {
+    const select = (fid) => {
+      if (st.id === fid) return;
+      st.id = fid;
+      hidden.value = fid || '';
+      hidden.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    // narrowed: kullanıcı bir filtre değeri seçti (Tümü'ye dönmek otomatik seçim yapmaz)
+    const draw = (narrowed = false) => {
       const byMat = pool.filter((f) => !st.material || f.material === st.material);
       const brands = uniq(byMat.map((f) => f.brand || '').filter(Boolean));
       if (st.brand && !brands.includes(st.brand)) st.brand = '';
@@ -117,6 +126,10 @@ L.filamentPicker = (filaments, selectedId) => {
       const feats = uniq(byBrand.map(featOf));
       if (st.feature && !feats.includes(st.feature)) st.feature = '';
       const list = byBrand.filter((f) => !st.feature || featOf(f) === st.feature);
+      // Filtreye uymayan eski seçim gizlice kaydedilmesin; tek renk kaldıysa o seçilsin
+      if (st.id && !list.some((f) => f.id === st.id)) select(null);
+      if (narrowed && list.length === 1) select(list[0].id);
+      q('colors').classList.remove('invalid');
 
       q('material').innerHTML = opts(uniq(pool.map((f) => f.material)), st.material, 'Tümü');
       q('brand').innerHTML = opts(brands, st.brand, 'Tüm markalar');
@@ -130,30 +143,36 @@ L.filamentPicker = (filaments, selectedId) => {
         q('colors').innerHTML = list.map((f) => {
           const sub = [!st.brand && f.brand, !st.feature && f.feature, !st.material && f.material].filter(Boolean).join(' · ');
           const stock = L.filamentInStock(f) ? L.grams(f.stock_g) : 'stokta yok';
-          return `<button type="button" class="fil-color ${f.id === st.id ? 'on' : ''} ${L.filamentInStock(f) ? '' : 'out'}" data-fid="${f.id}" title="${L.esc(f.name)}">
+          return `<button type="button" class="fil-color ${f.id === st.id ? 'on' : ''} ${L.filamentInStock(f) ? '' : 'out'}" data-fid="${f.id}" aria-pressed="${f.id === st.id}" title="${L.esc(f.name)}">
             <span class="swatch" style="background:${L.esc(f.color_hex || '#ddd')}"></span>
-            <span><b>${L.esc(f.color || f.name)}</b><small>${L.esc(sub ? `${sub} · ${stock}` : stock)}</small></span></button>`;
+            <span><b>${L.esc(f.color || f.name)}</b><small>${L.esc(sub ? `${sub} · ${stock}` : stock)}</small></span>${f.id === st.id ? '<span class="fil-sel-tag">✓ Seçili</span>' : ''}</button>`;
         }).join('');
       }
       const cur = filaments.find((f) => f.id === st.id);
       q('info').textContent = cur ? `— seçili: ${L.filamentLabel(cur)} (${L.money(cur.price_kg_kurus)}/kg)` : '— seçilmedi';
       L.$$('[data-fid]', box).forEach((b) => { b.onclick = () => {
         const fid = Number(b.dataset.fid);
-        st.id = st.id === fid ? null : fid; // aynı renge tekrar tıklamak seçimi kaldırır
-        hidden.value = st.id || '';
-        hidden.dispatchEvent(new Event('change', { bubbles: true }));
+        select(st.id === fid ? null : fid); // aynı renge tekrar tıklamak seçimi kaldırır
         draw();
       }; });
     };
-    q('material').onchange = (e) => { st.material = e.target.value; draw(); };
-    q('brand').onchange = (e) => { st.brand = e.target.value; draw(); };
-    q('feature').onchange = (e) => { st.feature = e.target.value; draw(); };
+    q('material').onchange = (e) => { st.material = e.target.value; draw(!!st.material); };
+    q('brand').onchange = (e) => { st.brand = e.target.value; draw(!!st.brand); };
+    q('feature').onchange = (e) => { st.feature = e.target.value; draw(!!st.feature); };
     draw();
-    // Dışarıdan seçim (ör. dilimlenmiş dosyadan doldurma)
-    return { set: (fid) => {
+    return {
+      // Kaydetmeden önce: filtre seçilmiş ama renk seçilmemişse kaydı durdurur
+      check: () => {
+        if (st.id || !(st.material || st.brand || st.feature)) return;
+        q('colors').classList.add('invalid');
+        q('colors').scrollIntoView({ block: 'center' });
+        throw new Error('Filament seçilmedi: Renk satırından bir renge tıklayın.');
+      },
+      // Dışarıdan seçim (ör. dilimlenmiş dosyadan doldurma)
+      set: (fid) => {
       const f = filaments.find((x) => x.id === fid) || null;
       if (f && !pool.includes(f)) pool.push(f);
-      st.id = f ? f.id : null; st.material = f ? f.material : ''; st.brand = ''; st.feature = '';
+      Object.assign(st, stateOf(f));
       hidden.value = st.id || '';
       hidden.dispatchEvent(new Event('change', { bubbles: true }));
       draw();
@@ -242,7 +261,11 @@ L.editProduct = async (id, after) => {
           return false;
         } }] : []),
       { label: 'Vazgeç' },
-      { label: 'Kaydet', cls: 'primary', onClick: async (root) => { await L.call('products.save', collect(root)); L.toast('Ürün kaydedildi.', 'success'); } },
+      { label: 'Kaydet', cls: 'primary', onClick: async (root) => {
+        const genel = L.$('[data-tab=genel]', root);
+        try { filApi.check(); } catch (e) { if (genel) genel.click(); filApi.check(); } // başka sekmedeyse önce formu göster
+        await L.call('products.save', collect(root)); L.toast('Ürün kaydedildi.', 'success');
+      } },
     ],
   });
   const root = m.root;

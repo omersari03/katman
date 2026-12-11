@@ -1,5 +1,14 @@
 # İlerleme raporu
 
+## Sürüm 0.16.4 — Ürün formunda filament seçimi (11.12.2026)
+- **Sorun:** Filament türü / Marka / Özellik yalnız filtreydi; renge tıklanmadan kaydedilince filament boş gidiyor, ürün yeniden açılınca Marka ve Özellik "Tümü" görünüyordu.
+- Açılışta ve dilimlenmiş dosyadan doldurmada üç kutu seçili filamentin değerleriyle dolar (özellik boşsa "Standart (özellik yok)").
+- Filtre seçimi listeyi tek renge indirirse o renk otomatik seçilir. "Tümü"ye dönmek otomatik seçim yapmaz (filament kaldırılabilsin).
+- Filtre seçili, renk seçili değilse Kaydet durur: "Filament seçilmedi: Renk satırından bir renge tıklayın." Renk alanı kırmızı çerçeveyle vurgulanır; başka sekmedeyse "Ürün bilgileri" açılır. Üç kutu da "Tümü" ise filamentsiz ürün eskisi gibi kaydedilir.
+- Filtre değişip seçili filament listeden çıkarsa seçim kalkar; eski filament gizlice kaydedilmez.
+- Seçili renkte yeşil "✓ Seçili" etiketi.
+- Testler: `tests/filament-picker.test.js` (6 yeni; gerçek core.js + products.js, sahte DOM). Toplam 136/136. Deneme modunda kaydet engeli, kaydetme, yeniden açma ve sekme geçişi denendi.
+
 ## Sürüm 0.16.3 — Yanlış destek alarmları (11.12.2026)
 - Dayanak: bilgi bankası "İkinci kanıt grubu". Filamix PLA+ ile desteksiz, sorunsuz basılan 3 model (BEAN buddy, spiral mumluk, obj_1) için danışman 2'sinde destek istiyordu; artık üçünde de PLA+ için "Desteksiz denenebilir".
 - **Yüzen ada sınıflandırması (printrisk):** her yerel en alçak nokta için alttaki yüzeye uzaklık ve ilk 1 mm yükseklikteki bağlı aşağı bakan alan ölçülür.
