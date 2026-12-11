@@ -1,5 +1,16 @@
 # İlerleme raporu
 
+## Sürüm 0.16.3 — Yanlış destek alarmları (11.12.2026)
+- Dayanak: bilgi bankası "İkinci kanıt grubu". Filamix PLA+ ile desteksiz, sorunsuz basılan 3 model (BEAN buddy, spiral mumluk, obj_1) için danışman 2'sinde destek istiyordu; artık üçünde de PLA+ için "Desteksiz denenebilir".
+- **Yüzen ada sınıflandırması (printrisk):** her yerel en alçak nokta için alttaki yüzeye uzaklık ve ilk 1 mm yükseklikteki bağlı aşağı bakan alan ölçülür.
+  - Uzaklık ≤ 2 × katman (0,2 mm'de 0,4 mm) → **eklem / dar boşluk** (`eklem_boslugu`); ada sayılmaz, bilgi uyarısı (G14a).
+  - Alan < 150 mm² → **küçük ada** (`kucuk_ada`); PLA/PLA+ için destek istemez, sarı uyarı "desteksiz denenebilir" (G14b). Diğer malzemelerde gerçek ada gibi G14.
+  - Kalanlar gerçek ada (`islands`) → G14 zorunlu destek.
+  - Not: istenen ölçü "en alçak noktanın 1 mm çevresinde < 5 mm²" idi; 1 mm yarıçaplı bölge en fazla ≈ 3,1 mm² olduğundan her ada küçük sayılırdı (20 × 20 mm düz tabanlı blok dâhil). Bunun yerine 1 mm bantta bağlı alan kullanıldı; eşik BEAN buddy'nin desteksiz basılan 6 adasına (58–108 mm²) göre 150 mm².
+- **Kısa köprü (G6/G4, yalnız PLA/PLA+):** sarkan yüzeyler örneklenir; iki yanı 8 yönden birinde ≤ 30 mm içinde gövdeye dayanan kısım kısa köprü, altındaki modele ≤ 2 katman kalan kısım eklem sayılır. Düz alt yüzeyler bölge bölge değerlendirilir (bölgenin ortanca açıklığı ≤ 30 mm ise tamamı köprü). PLA/PLA+'da bu alan sarkmadan ve "büyük düz alt yüzey"den düşülür; destek kararını tetiklemez, "Köprü: Köprü ayarı · fan %100" önerilir ve G6 destek uyarısı çıkmaz. PETG, ABS, ASA, TPU'da eski kural (eklem payı hariç).
+- Risk tablosunda "Küçük ada" ve "Eklem / dar boşluk" satırları; yeni risk alanları `largest_flat_open_cm2`, `overhang_near_cm2`, `overhang_bridged_cm2`, `island_info`.
+- Testler: `tests/voxels.js` ortak yardımcı; 7 yeni (0,4 mm eklem, 20 × 20 mm gerçek ada, PLA+ 27 mm köprü ↔ PETG/ABS/ASA/TPU, PLA+ 35 mm köprü, küçük ada PLA+ ↔ PETG, büyük ada PLA+, eklem danışman). Eski "kolun ucundan sarkan uç → ada" testi yeni tanıma göre "küçük ada" olarak güncellendi (uç 30 mm²). Toplam 130/130.
+
 ## Sürüm 0.16.2 — Danışman: G15 malzeme kısıtı, Filamix PLA+ (11.12.2026)
 - **G15 yalnız PLA/PLA+** (gerçek vazo kontrolünde eSUN PETG için de "Desteksiz denenebilir" çıkıyordu; kanıt yalnız Filamix PLA+). PETG, ABS, ASA ve TPU'da 0.16.0'daki destek önerisi aynen geçerli; yazıcıda o malzeme için test açısı girilmişse o kullanılır. Kural dosyasında G15'e `materials: ["PLA"]` eklendi; bilgi bankası metni de güncellendi (ayrı commit).
 - **Marka tablosu:** Filamix normal PLA+ satırı (nozul 210–230 °C, tabla 60 °C, kaynak "Makara etiketi (Ömer, 11.12.2026)"). Hyper PLA+ satırı önce eşleşir; adında/malzemesinde "PLA+" geçen diğer Filamix filamentleri bu satırı alır, düz PLA genel aralıkta kalır.

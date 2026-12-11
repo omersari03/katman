@@ -529,6 +529,8 @@ L.riskHtml = (r) => {
       ${row('En uzun konsol', r.cantilever_mm ? mm(r.cantilever_mm) : dash, '(tek ucu dayalı)')}
       ${row('Sarkma bölgesi', r.overhang_groups ? `${r.overhang_groups} bölge · en büyüğü ${L.num(r.largest_overhang_cm2, 2)} cm²` : dash)}
       ${row('Yüzen ada', r.islands ? `<b>${r.islands}</b>` : '0')}
+      ${r.kucuk_ada ? row('Küçük ada', `${r.kucuk_ada} (desteksiz denenebilir, PLA/PLA+)`) : ''}
+      ${r.eklem_boslugu ? row('Eklem / dar boşluk', `${r.eklem_boslugu} (ada sayılmadı)`) : ''}
       ${row('En küçük dikey detay', mm(r.min_detail_mm, 2))}
     </table>
     ${warns}

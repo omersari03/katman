@@ -160,12 +160,22 @@ function advise(input) {
   const tested = testedAngle(printer, mat.fam);
   const thr = tested ?? (M ? M.overhang_deg : 45);
   const thrCode = tested ? 'Test' : M ? M.overhang_code : 'G1';
-  const hist = Array.isArray(risk.overhang_hist_cm2) ? risk.overhang_hist_cm2 : null;
+  // Sarkma açı dağılımı (0.16.3): altında ≤ 2 katman mesafede model yüzeyi olan kısım (eklem) her malzemede,
+  // iki yanı ≤ 30 mm içinde gövdeye dayalı kısa köprü yalnız PLA/PLA+'da (G6/G4) sarkma sayılmaz.
+  const isPla = mat.fam === 'PLA';
+  const raw = Array.isArray(risk.overhang_hist_cm2) ? risk.overhang_hist_cm2 : null;
+  const nearH = Array.isArray(risk.overhang_near_cm2) ? risk.overhang_near_cm2 : null;
+  const brH = isPla && Array.isArray(risk.overhang_bridged_cm2) ? risk.overhang_bridged_cm2 : null;
+  const hist = raw ? raw.map((v, i) => Math.max(0, v - (nearH ? nearH[i] : 0) - (brH ? brH[i] : 0))) : null;
+  const bridgedArea = brH ? brH.reduce((a, v, i) => (i * 5 >= 45 ? a + v : a), 0) : 0;
   const sumFrom = (deg) => (hist ? hist.reduce((s, v, i) => (i * 5 >= deg ? s + v : s), 0) : null);
+  // Adalar (0.16.3): eklem boşlukları hiç sayılmaz; küçük adalar yalnız PLA/PLA+'da destek istemez (G14b)
+  const smallIsl = risk.small_islands || 0;
+  const islands = (risk.islands || 0) + (isPla ? 0 : smallIsl);
+  // Büyük düz alt yüzey (G4): PLA/PLA+'da kısa köprüyle taşınan kısım büyük düz yüzey sayılmaz
+  const flat = isPla && risk.largest_flat_open_cm2 != null ? risk.largest_flat_open_cm2 : risk.largest_flat_overhang_cm2 || 0;
   const beyond = sumFrom(thr);
   const over70 = sumFrom(T.g15_max_deg);
-  const islands = risk.islands || 0;
-  const flat = risk.largest_flat_overhang_cm2 || 0;
   const needed = islands > 0 || (beyond !== null ? beyond >= T.support_min_cm2 : (risk.overhang_groups || 0) > 0);
   let sText, sWhy, sConf, sCodes, sExtra;
   const thrWhy = tested
@@ -200,7 +210,14 @@ function advise(input) {
     if (tCode === 'G3') parts.push(`${risk.overhang_groups} dağınık sarkma bölgesi → ağaç destek`);
     sWhy = `${thrWhy}; ${parts.join('; ')}`;
   }
+  if (bridgedArea >= T.support_min_cm2) sWhy += `; ${fmt(bridgedArea)} cm² sarkma iki yanı gövdeye dayalı kısa köprü (≤ ${T.pla_bridge_mm} mm) sayıldı (G6/G4)`;
+  const nearArea = nearH ? nearH.reduce((a, v) => a + v, 0) : 0;
+  if (nearArea >= T.support_min_cm2) sWhy += `; ${fmt(nearArea)} cm² alt yüzey altındaki modele 2 katmandan yakın (eklem/dar boşluk), sarkma sayılmadı (G14a)`;
   add('support', 'Destek', sText, sWhy, sConf, sCodes, sExtra);
+  // Köprü ayarı (G6, PLA/PLA+, iki ucu dayalı ≤ 30 mm)
+  // G6 destek uyarısı yalnız en uzun köprü sınırın içindeyse kalkar; köprü ayarı satırı kısa köprü alanı varsa da çıkar
+  const bridgeShortPla = isPla && risk.bridge_mm > 5 && risk.bridge_mm <= T.pla_bridge_mm;
+  if (bridgeShortPla || (isPla && bridgedArea >= T.support_min_cm2 && !(risk.bridge_mm > T.pla_bridge_mm))) add('bridge', 'Köprü', 'Köprü ayarı · fan %100', `${risk.bridge_mm > 5 ? `iki ucu dayalı ${fmt(risk.bridge_mm)} mm köprü` : `${fmt(bridgedArea)} cm² kısa köprü`} (PLA/PLA+ için ≤ ${T.pla_bridge_mm} mm): destek yerine köprü ayarı (köprü hızı ve akışı, köprüde fan %100). Kanıt: Filamix PLA+ ≈ 27 mm köprü desteksiz basıldı`, 'Orta', 'G6');
   // Y5: dilimleyiciye yazılacak eşik (Orca ailesi ve PrusaSlicer tabladan ölçer)
   const fromBed = pb.family === 'orca' || pb.family === 'prusa';
   add('support_slicer', 'Destek eşiği (dilimleyiciye)', fromBed ? `${90 - thr}° (${pb.slicer}, tabladan)` : `${thr}° (dikeyden)`,
@@ -261,6 +278,7 @@ function advise(input) {
     printer_model: `${printer.brand || ''} ${printer.model || ''} ${printer.name || ''}`, bed_c: bedC,
     nozzle_mm: nozzle, two_lines_mm: Math.round(2 * line * 100) / 100, max_dim_mm: Math.round(maxDim),
     bridge_mm: risk.bridge_mm ?? null, min_wall_mm: risk.min_wall_mm ?? null, islands, overhang_groups: risk.overhang_groups ?? null,
+    bridge_short_pla: bridgeShortPla, small_islands: isPla ? smallIsl : 0, joint_gaps: risk.joint_gaps || 0, joint_gap_mm: fmt(2 * ((risk.params && Number(risk.params.layer_mm)) || 0.2)),
   };
   for (const r of RULES.rules) {
     if (r.kind !== 'warning' || !r.when.every((p) => test(p, facts))) continue;

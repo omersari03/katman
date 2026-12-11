@@ -5,28 +5,7 @@ const assert = require('node:assert/strict');
 const { analyzeRisk } = require('../src/main/printrisk');
 const { analyze } = require('../src/main/stl');
 
-// Dolu küplerden (voksel) kapalı yüzey üretir: yalnızca boş komşuya bakan yüzler, normaller dışa doğru.
-// boxes: [x0,y0,z0,x1,y1,z1] (voksel birimi, dolu), holes: aynı biçimde boşaltılacak kutular.
-// s: voksel ölçüsü mm olarak [sx, sy, sz].
-function voxels(boxes, { holes = [], s = [1, 1, 1] } = {}) {
-  const set = new Set();
-  const K = (x, y, z) => `${x},${y},${z}`;
-  for (const [x0, y0, z0, x1, y1, z1] of boxes) for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) set.add(K(x, y, z));
-  for (const [x0, y0, z0, x1, y1, z1] of holes) for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) set.delete(K(x, y, z));
-  const out = [];
-  const P = (x, y, z) => [x * s[0], y * s[1], z * s[2]];
-  const quad = (a, b, c, d) => { out.push(...a, ...b, ...c, ...a, ...c, ...d); };
-  for (const k of set) {
-    const [x, y, z] = k.split(',').map(Number);
-    if (!set.has(K(x, y, z - 1))) quad(P(x, y, z), P(x, y + 1, z), P(x + 1, y + 1, z), P(x + 1, y, z));
-    if (!set.has(K(x, y, z + 1))) quad(P(x, y, z + 1), P(x + 1, y, z + 1), P(x + 1, y + 1, z + 1), P(x, y + 1, z + 1));
-    if (!set.has(K(x - 1, y, z))) quad(P(x, y, z), P(x, y, z + 1), P(x, y + 1, z + 1), P(x, y + 1, z));
-    if (!set.has(K(x + 1, y, z))) quad(P(x + 1, y, z), P(x + 1, y + 1, z), P(x + 1, y + 1, z + 1), P(x + 1, y, z + 1));
-    if (!set.has(K(x, y - 1, z))) quad(P(x, y, z), P(x + 1, y, z), P(x + 1, y, z + 1), P(x, y, z + 1));
-    if (!set.has(K(x, y + 1, z))) quad(P(x, y + 1, z), P(x, y + 1, z + 1), P(x + 1, y + 1, z + 1), P(x + 1, y + 1, z));
-  }
-  return { pos: new Float32Array(out), triangles: out.length / 9 };
-}
+const voxels = require('./voxels');
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≉ ${b} (±${tol})`);
 const has = (r, code) => r.warnings.some((w) => w.code === code);
 
@@ -103,11 +82,38 @@ test('Risk: tek ucu dayalı kol (Γ) → konsol ≈ 15 mm, köprü yok', () => {
   assert.ok(has(r, 'cantilever'));
 });
 
-test('Risk: kolun ucundan aşağı sarkan uç → yüzen ada ≥ 1', () => {
+// 0.16.3: 3 × 10 mm'lik uç (30 mm²) küçük ada sayılır (ilk 1 mm'de aşağı bakan alan < 150 mm², G14b)
+test('Risk: kolun ucundan aşağı sarkan küçük uç (parmak ucu gibi) → küçük ada, gerçek ada değil', () => {
   const m = voxels([[0, 0, 0, 5, 10, 13], [5, 0, 10, 20, 10, 13], [17, 0, 6, 20, 10, 10]]);
   const r = analyzeRisk(m);
-  assert.ok(r.islands >= 1, `ada: ${r.islands}`);
+  assert.equal(r.islands, 0);
+  assert.equal(r.kucuk_ada, 1);
+  assert.equal(r.eklem_boslugu, 0);
+  assert.ok(has(r, 'small_island') && !has(r, 'island'));
+  near(r.island_info[0].area_mm2, 30, 1, 'ada alanı');
+});
+
+test('Risk: 20 × 20 mm düz tabanlı sarkan blok → gerçek yüzen ada', () => {
+  const m = voxels([[0, 0, 0, 5, 20, 30], [5, 0, 25, 30, 20, 30], [10, 0, 10, 30, 20, 25]]);
+  const r = analyzeRisk(m);
+  assert.equal(r.islands, 1);
+  assert.equal(r.kucuk_ada, 0);
   assert.ok(has(r, 'island'));
+});
+
+test('Risk: alttaki yüzeye 0,4 mm (2 katman) kalan eklem → ada değil, eklem boşluğu', () => {
+  // z voksel 0,2 mm: taban plakası 0–1,0 mm, uç 1,4 mm'de biter → boşluk 0,4 mm
+  const m = voxels([[0, 0, 0, 25, 10, 5], [0, 0, 5, 5, 10, 65], [5, 0, 50, 20, 10, 65], [15, 0, 7, 20, 10, 50]], { s: [1, 1, 0.2] });
+  const r = analyzeRisk(m, { layer_mm: 0.2 });
+  assert.equal(r.islands, 0);
+  assert.equal(r.kucuk_ada, 0);
+  assert.equal(r.eklem_boslugu, 1);
+  near(r.island_info[0].gap_mm, 0.4, 0.01, 'boşluk');
+  assert.ok(has(r, 'joint') && !has(r, 'island'));
+  // Aynı uç 1,0 mm boşlukla eklem sayılmaz
+  const r2 = analyzeRisk(voxels([[0, 0, 0, 25, 10, 5], [0, 0, 5, 5, 10, 65], [5, 0, 50, 20, 10, 65], [15, 0, 10, 20, 10, 50]], { s: [1, 1, 0.2] }), { layer_mm: 0.2 });
+  assert.equal(r2.eklem_boslugu, 0);
+  assert.equal(r2.islands + r2.kucuk_ada, 1);
 });
 
 test('Risk: mantar şekli → sarkma ve büyük düz alt yüzey var, yüzen ada yok', () => {

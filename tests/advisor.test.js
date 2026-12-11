@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { advise, RULES } = require('../src/main/advisor');
 const { analyzeRisk } = require('../src/main/printrisk');
+const voxels = require('./voxels');
 const { Database } = require('../src/main/db');
 const { createServices } = require('../src/main/services');
 
@@ -287,4 +288,71 @@ test('Filamix normal PLA+: marka tablosu 210–230 / 60 °C; Hyper PLA+ kendi sa
   assert.match(get(h, 'nozzle').reason, /190–230/);
   // Filamix, PLA+ olmayan düz PLA → genel aralık
   assert.match(get(advise({ ...base, filament: { brand: 'Filamix', material: 'PLA' } }), 'nozzle').reason, /genel aralığı/);
+});
+
+// 0.16.3 — bilgi bankası ikinci kanıt grubu: yanlış destek alarmları
+const PLAP = { name: 'Filamix PLA+', brand: 'Filamix', material: 'PLA+' };
+const adv = (r, material) => advise({ risk: r, dims: DIMS, printer: S1, filament: material === 'PLA+' ? PLAP : { material }, goal: 'dengeli', usage: 'dekoratif' });
+
+test('PLA+ ile 27 mm köprü: destek yok, köprü ayarı fan %100; PETG ile destek var', () => {
+  // iki ayak arası 27 mm, 10 mm genişliğinde düz alt yüzey (2,7 cm²)
+  const r = analyzeRisk(voxels([[0, 0, 0, 5, 10, 13], [32, 0, 0, 37, 10, 13], [5, 0, 10, 32, 10, 13]]), RP);
+  assert.ok(Math.abs(r.bridge_mm - 27) <= 0.5, `köprü ${r.bridge_mm}`);
+  assert.ok(r.largest_flat_overhang_cm2 >= 2.5, `düz ${r.largest_flat_overhang_cm2}`);
+  assert.equal(r.largest_flat_open_cm2, 0);
+  const a = adv(r, 'PLA+');
+  assert.equal(get(a, 'support').text, 'Yok');
+  assert.doesNotMatch(get(a, 'support').codes, /G4/);
+  assert.equal(get(a, 'bridge').text, 'Köprü ayarı · fan %100');
+  assert.ok(!codes(a).includes('G6'), codes(a).join());
+  assert.equal(RULES.thresholds.pla_bridge_mm, r.bridge_ok_mm);
+  for (const m of ['PETG', 'ABS', 'ASA', 'TPU']) {
+    const b = adv(r, m);
+    assert.notEqual(get(b, 'support').text, 'Yok', m);
+    assert.match(get(b, 'support').codes, /G4/, m);
+    assert.ok(codes(b).includes('G6') && !get(b, 'bridge'), m);
+  }
+});
+
+test('PLA+ ile 35 mm köprü (sınır üstü): destek kalır', () => {
+  const r = analyzeRisk(voxels([[0, 0, 0, 5, 10, 13], [40, 0, 0, 45, 10, 13], [5, 0, 10, 40, 10, 13]]), RP);
+  const a = adv(r, 'PLA+');
+  assert.notEqual(get(a, 'support').text, 'Yok');
+  assert.match(get(a, 'support').codes, /G4/);
+  assert.ok(codes(a).includes('G6') && !get(a, 'bridge'));
+});
+
+test('küçük ada (parmak ucu gibi): PLA+ ile sarı uyarı, destek yok; PETG ile G14', () => {
+  const r = analyzeRisk(voxels([[0, 0, 0, 5, 10, 13], [5, 0, 10, 20, 10, 13], [17, 0, 6, 20, 10, 10]]), RP);
+  assert.equal(r.kucuk_ada, 1);
+  const a = adv(r, 'PLA+');
+  const w = a.warnings.find((x) => x.code === 'G14b');
+  assert.ok(w && w.level === 'warn', codes(a).join());
+  assert.match(w.text, /desteksiz denenebilir/);
+  assert.ok(!codes(a).includes('G14'));
+  assert.doesNotMatch(get(a, 'support').codes, /G14/);
+  const b = adv(r, 'PETG');
+  assert.ok(codes(b).includes('G14') && !codes(b).includes('G14b'));
+  assert.match(get(b, 'support').codes, /G14/);
+});
+
+test('büyük gerçek ada: PLA+ ile de G14 zorunlu destek', () => {
+  const r = analyzeRisk(voxels([[0, 0, 0, 5, 20, 30], [5, 0, 25, 30, 20, 30], [10, 0, 10, 30, 20, 25]]), RP);
+  assert.equal(r.islands, 1);
+  const a = adv(r, 'PLA+');
+  assert.ok(codes(a).includes('G14'));
+  assert.match(get(a, 'support').codes, /G14/);
+  assert.notEqual(get(a, 'support').text, 'Yok');
+  assert.notEqual(get(a, 'support').text, 'Desteksiz denenebilir');
+});
+
+test('0,4 mm boşluklu eklem: ada yok, bilgi uyarısı, destek istemez', () => {
+  const r = analyzeRisk(voxels([[0, 0, 0, 25, 10, 5], [0, 0, 5, 5, 10, 65], [5, 0, 50, 20, 10, 65], [15, 0, 7, 20, 10, 50]], { s: [1, 1, 0.2] }), RP);
+  assert.equal(r.islands, 0);
+  const a = adv(r, 'PLA+');
+  const w = a.warnings.find((x) => x.code === 'G14a');
+  assert.ok(w && w.level === 'info');
+  assert.match(w.text, /eklem \/ dar boşluk/);
+  assert.ok(!codes(a).includes('G14'));
+  assert.doesNotMatch(get(a, 'support').codes, /G14/);
 });

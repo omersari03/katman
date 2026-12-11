@@ -8,6 +8,10 @@ const stl = require('./stl');
 const FLAT = 0.996;   // |nz| bundan büyükse yüzey yatay sayılır (~5°)
 const LEVEL = 0.99999; // "tam yatay" yüzey (dikey detay ölçümü için)
 const WALL_SAMPLES = 3000;
+const BRIDGE_OK_MM = 30;      // PLA/PLA+ için kısa köprü sınırı (G6; bilgi bankası ikinci kanıt grubu)
+const ISLAND_BAND = 1;        // küçük ada ölçümü: en alçak noktadan bu yüksekliğe kadar (mm)
+const ISLAND_SMALL_MM2 = 150; // küçük ada: bu bantta aşağı bakan bağlı alan bundan az (G14b). Kanıt: BEAN buddy'nin
+                              // desteksiz basılan 6 adası 58–108 mm²; 20 × 20 mm düz tabanlı ada 400 mm² ile gerçek ada kalır.
 
 // Tekrarlanabilir sonuç için sabit tohumlu sözde rastgele sayı
 function rng(seed) {
@@ -443,13 +447,66 @@ function bottomAnalysis(G, Q, P, bedEps) {
     if (notMin[r] || islandPts.has(r) && islandPts.get(r).full) continue;
     const o = t * 9;
     const full = pl.find(W.vid[t * 3 + 1]) === r && pl.find(W.vid[t * 3 + 2]) === r;
-    if (full) islandPts.set(r, { x: (pos[o] + pos[o + 3] + pos[o + 6]) / 3, y: (pos[o + 1] + pos[o + 4] + pos[o + 7]) / 3, z: vz[a], full: true });
-    else if (!islandPts.has(r)) islandPts.set(r, { x: pos[o], y: pos[o + 1], z: vz[a], full: false });
+    if (full) islandPts.set(r, { root: r, x: (pos[o] + pos[o + 3] + pos[o + 6]) / 3, y: (pos[o + 1] + pos[o + 4] + pos[o + 7]) / 3, z: vz[a], full: true });
+    else if (!islandPts.has(r)) islandPts.set(r, { root: r, x: pos[o], y: pos[o + 1], z: vz[a], full: false });
   }
-  let islands = 0;
+  // Ada sınıflandırması (0.16.3, bilgi bankası G14a/G14b):
+  //  - eklem boşluğu: altındaki yüzeye (model veya tabla) uzaklık ≤ 2 × katman → dilimleyici hemen üstüne basar
+  //  - küçük ada: en alçak noktanın çevresindeki aşağı bakan izdüşüm alanı küçük (parmak ucu gibi)
+  //  - kalanlar gerçek yüzen ada
+  const jointGap = 2 * P.layer_mm;
+  const pts = [];
   for (const p of islandPts.values()) {
     if (p.z - minZ < bedEps) continue;
-    if (!resting(p.x, p.y, p.z)) islands++;
+    if (resting(p.x, p.y, p.z)) continue;
+    const hb = Q.highestUpBelow(p.x, p.y, p.z + 1e-3);
+    p.gap = p.z - (hb === null ? minZ : Math.max(hb, minZ));
+    pts.push(p);
+  }
+  // Küçük ada ölçümü: adanın en alçak noktasından ISLAND_BAND mm yüksekliğe kadar uzanan, aşağı bakan
+  // ve birbirine bağlı yüzeylerin izdüşüm alanı (ilk katmanlarda havada basılacak alan). Parmak ucu gibi
+  // sivri uçlarda küçük, altı düz büyük adalarda büyük çıkar.
+  if (pts.length && pts.length <= 2000) {
+    const DOWN = -0.05;
+    const deg = new Int32Array(V + 1);
+    for (let t = 0; t < n; t++) if (nrm[t * 3 + 2] < DOWN) for (let k = 0; k < 3; k++) deg[W.vid[t * 3 + k] + 1]++;
+    for (let v = 0; v < V; v++) deg[v + 1] += deg[v];
+    const adj = new Int32Array(deg[V]);
+    const fillAt = deg.slice(0, V);
+    for (let t = 0; t < n; t++) if (nrm[t * 3 + 2] < DOWN) for (let k = 0; k < 3; k++) adj[fillAt[W.vid[t * 3 + k]]++] = t;
+    const byRoot = new Map(pts.map((p) => [p.root, []]));
+    for (let v = 0; v < V; v++) { const l = byRoot.get(pl.find(v)); if (l) l.push(v); }
+    const stamp = new Int32Array(n).fill(-1), vstamp = new Int32Array(V).fill(-1);
+    pts.forEach((p, idx) => {
+      const top = p.z + ISLAND_BAND, cap = ISLAND_SMALL_MM2 * 40;
+      const queue = byRoot.get(p.root).slice();
+      for (const v of queue) vstamp[v] = idx;
+      let a = 0;
+      for (let qi = 0; qi < queue.length && a < cap; qi++) {
+        const v = queue[qi];
+        for (let s0 = deg[v], e0 = deg[v + 1]; s0 < e0; s0++) {
+          const t = adj[s0];
+          if (stamp[t] === idx) continue;
+          stamp[t] = idx;
+          const o = t * 9;
+          const z0 = Math.min(pos[o + 2], pos[o + 5], pos[o + 8]), z1 = Math.max(pos[o + 2], pos[o + 5], pos[o + 8]);
+          if (z0 > top || z0 < p.z - 1e-3) continue; // bandın üstü veya adanın altına inen yüzey (tabla, gövde) sayılmaz
+          const frac = z1 - z0 < 1e-9 ? 1 : Math.min(1, (top - z0) / (z1 - z0));
+          a += area[t] * -nrm[t * 3 + 2] * frac;
+          for (let k = 0; k < 3; k++) { const w = W.vid[t * 3 + k]; if (vstamp[w] !== idx) { vstamp[w] = idx; queue.push(w); } }
+        }
+      }
+      p.band = a;
+    });
+  }
+  let islands = 0, jointGaps = 0, smallIslands = 0;
+  const islandInfo = [];
+  for (const p of pts) {
+    let kind;
+    if (p.gap <= jointGap + 1e-6) { kind = 'eklem'; jointGaps++; }
+    else if (p.band !== undefined && p.band < ISLAND_SMALL_MM2) { kind = 'kucuk'; smallIslands++; }
+    else { kind = 'ada'; islands++; }
+    islandInfo.push({ kind, z_mm: Math.round((p.z - minZ) * 100) / 100, gap_mm: Math.round(p.gap * 100) / 100, area_mm2: p.band === undefined ? null : Math.round(p.band * 10) / 10 });
   }
 
   // --- En küçük dikey detay: yan yana (3×3 hücre) duran tam yatay yüzeyler arasındaki en kısa Z farkı
@@ -487,8 +544,127 @@ function bottomAnalysis(G, Q, P, bedEps) {
   return {
     bridge_mm: bridge, cantilever_mm: cant,
     overhang_groups: groupCount, largest_overhang_mm2: largest, largest_flat_mm2: largestFlat,
-    islands, min_detail_mm: Number.isFinite(minDetail) ? minDetail : null,
+    islands, joint_gaps: jointGaps, small_islands: smallIslands, island_info: islandInfo, min_detail_mm: Number.isFinite(minDetail) ? minDetail : null,
   };
+}
+
+// ------------------------------------------------------------------ 7b: sarkmanın taşınıp taşınmadığı (0.16.3)
+// Aşağı bakan (tablaya oturmayan) üçgenler tabakalı örneklenir; her örnek için:
+//  - yakın: hemen altında (≤ 2 × katman) model yüzeyi var veya model içinde → sarkma sayılmaz (eklem, G14a)
+//  - köprü: dikeyden ≥ 45° ve aynı yükseklikte bir yönde (8 yön) iki yanda gövde var, açıklık ≤ BRIDGE_OK_MM
+//    → PLA/PLA+ için kısa köprü (G6/G4); danışman yalnız bu malzemelerde düşer
+// Sonuç, sarkma açı dağılımıyla aynı 5°'lik dilimlerde alan olarak döner.
+const BIN_SAMPLES = 300; // her 5°'lik dilimde alana göre ağırlıklı örnek sayısı
+// Köprü yönleri: dilimleyici köprü yönünü kendisi seçer; 22,5° aralıkla 8 yön denenir
+const BRIDGE_DIRS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]);
+function overhangSupport(G, Q, P, bedEps, okSpan) {
+  const { pos, n, nrm, area, minZ } = G;
+  const near = new Float64Array(18), bridged = new Float64Array(18);
+  const below = Math.max(P.layer_mm * 0.5, 0.05), gap = 2 * P.layer_mm;
+  // Dilimlere ayır (izdüşüm alanıyla)
+  const lists = Array.from({ length: 18 }, () => []);
+  for (let t = 0; t < n; t++) {
+    const nzt = nrm[t * 3 + 2];
+    if (nzt >= 0) continue;
+    const o = t * 9;
+    if ((pos[o + 2] + pos[o + 5] + pos[o + 8]) / 3 - minZ < bedEps) continue;
+    lists[Math.min(17, Math.floor((Math.asin(Math.min(1, -nzt)) * 180) / Math.PI / 5))].push(t);
+  }
+  const step = 1;
+  const solid = (x, y, z) => Q.inside(x, y, z);
+  // İlk gövde noktasına uzaklık: 1 mm adımla bulunur, son aralık ikiye bölmeyle ≈ 0,12 mm'ye inceltilir
+  const reach = (x, y, z, dx, dy, limit) => {
+    for (let k = 1; k <= limit; k++) {
+      if (!solid(x + dx * k * step, y + dy * k * step, z)) continue;
+      let lo = (k - 1) * step, hi = k * step;
+      for (let r = 0; r < 3; r++) { const mid = (lo + hi) / 2; if (solid(x + dx * mid, y + dy * mid, z)) hi = mid; else lo = mid; }
+      return hi;
+    }
+    return null;
+  };
+  // Bir noktadan geçen en kısa köprü açıklığı (8 yön); limit içinde bulunamazsa Infinity
+  const spanAt = (x, y, zq, limit) => {
+    let best = Infinity;
+    for (const [dx, dy] of BRIDGE_DIRS) {
+      const a = reach(x, y, zq, -dx, -dy, Math.ceil(Math.min(limit, best) / step));
+      if (a === null) continue;
+      const c = reach(x, y, zq, dx, dy, Math.ceil((Math.min(limit, best) - a) / step));
+      if (c !== null && a + c < best) best = a + c;
+    }
+    return best;
+  };
+  const pick = (t, out) => {
+    const o = t * 9;
+    let r1 = rnd(), r2 = rnd();
+    if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2; }
+    const r0 = 1 - r1 - r2;
+    out[0] = r0 * pos[o] + r1 * pos[o + 3] + r2 * pos[o + 6]; out[1] = r0 * pos[o + 1] + r1 * pos[o + 4] + r2 * pos[o + 7]; out[2] = r0 * pos[o + 2] + r1 * pos[o + 5] + r2 * pos[o + 8];
+    return out;
+  };
+  const isNear = (x, y, z) => { const hb = Q.highestUpBelow(x, y, z + 1e-3); return (hb !== null && z - hb <= gap + 1e-6) || Q.inside(x, y, z - below); };
+  const rnd = rng(9090);
+  const pt = [0, 0, 0];
+  // Düz alt yüzeyler (≥ 85°) bölge bölge: dilimleyici köprüyü bölge olarak basar. Bölgedeki noktaların
+  // ortanca köprü açıklığı ≤ sınır ise bölgenin tamamı kısa köprü sayılır (G4: "düz yüzey köprüyse").
+  const flatL = lists[17];
+  lists[17] = [];
+  if (flatL.length) {
+    const key = new Map();
+    const uf = unionFind(flatL.length * 3);
+    const vk = (i) => { const x = pos[i], y = pos[i + 1], z = pos[i + 2]; return `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`; };
+    flatL.forEach((t, q) => {
+      for (let k = 0; k < 3; k++) {
+        const kk = vk(t * 9 + k * 3);
+        const prev = key.get(kk);
+        if (prev === undefined) key.set(kk, q * 3 + k); else uf.union(prev, q * 3 + k);
+        uf.union(q * 3, q * 3 + k);
+      }
+    });
+    const groups = new Map();
+    flatL.forEach((t, q) => { const r = uf.find(q * 3); let g = groups.get(r); if (!g) groups.set(r, (g = [])); g.push(t); });
+    for (const g of groups.values()) {
+      let acc = 0;
+      const cum = new Float64Array(g.length);
+      for (let i = 0; i < g.length; i++) { acc += area[g[i]] * -nrm[g[i] * 3 + 2]; cum[i] = acc; }
+      if (!(acc > 0)) continue;
+      const N = Math.min(60, g.length * 3), w = acc / N;
+      const spans = [];
+      let nearW = 0;
+      for (let k = 0; k < N; k++) {
+        const target = ((k + rnd()) / N) * acc;
+        let lo = 0, hi = g.length - 1;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < target) lo = mid + 1; else hi = mid; }
+        const [x, y, z] = pick(g[lo], pt);
+        if (isNear(x, y, z)) { nearW += w; continue; }
+        spans.push(spanAt(x, y, z - below, okSpan * 1.5));
+      }
+      near[17] += nearW;
+      if (!spans.length) continue;
+      spans.sort((p, q) => p - q);
+      const med = spans[Math.floor(spans.length / 2)];
+      if (med <= okSpan + 1e-6) bridged[17] += acc - nearW;
+      else bridged[17] += spans.filter((v) => v <= okSpan + 1e-6).length * w;
+    }
+  }
+  lists.forEach((l, b) => {
+    if (!l.length) return;
+    const cum = new Float64Array(l.length);
+    let acc = 0;
+    for (let i = 0; i < l.length; i++) { acc += area[l[i]] * -nrm[l[i] * 3 + 2]; cum[i] = acc; }
+    if (!(acc > 0)) return;
+    const N = Math.min(BIN_SAMPLES, l.length), w = acc / N;
+    for (let k = 0; k < N; k++) {
+      // Tabakalı, alana göre ağırlıklı seçim
+      const target = ((k + rnd()) / N) * acc;
+      let lo = 0, hi = l.length - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < target) lo = mid + 1; else hi = mid; }
+      const [x, y, z] = pick(l[lo], pt);
+      if (isNear(x, y, z)) { near[b] += w; continue; }
+      if (b < 9) continue; // köprü yalnız dikeyden ≥ 45° yüzeylerde aranır
+      if (spanAt(x, y, z - below, okSpan) <= okSpan + 1e-6) bridged[b] += w;
+    }
+  });
+  return { near, bridged };
 }
 
 // ------------------------------------------------------------------ 8: yön puanlama
@@ -682,6 +858,10 @@ function analyzeRisk(mesh, params = {}) {
     const deg = (Math.asin(Math.min(1, -nzt)) * 180) / Math.PI;
     hist[Math.min(17, Math.floor(deg / 5))] += G.area[t] * -nzt;
   }
+  const okSpan = P.bridge_ok_mm > 0 ? P.bridge_ok_mm : BRIDGE_OK_MM;
+  const OS = overhangSupport(G, Q, P, bedEps, okSpan);
+  const flatBridged = OS.bridged[17], flatNear = OS.near[17];
+  const flatOpen = Math.max(0, B.largest_flat_mm2 - flatBridged - flatNear);
 
   const warnings = [];
   if (base.baseArea < 100 || (ratio !== null && ratio > 3) || ratio === null) {
@@ -701,8 +881,13 @@ function analyzeRisk(mesh, params = {}) {
   }
   if (B.bridge_mm > 5) warnings.push({ level: 'warn', code: 'bridge', text: `Yaklaşık ${tr(B.bridge_mm)} mm köprü (iki ucu dayalı, altı boş): sarkma riski.` });
   if (B.cantilever_mm > 5) warnings.push({ level: 'warn', code: 'cantilever', text: `Yaklaşık ${tr(B.cantilever_mm)} mm konsol (tek ucu dayalı, altı boş): destek olmadan sarkar.` });
-  if (B.largest_flat_mm2 >= 100) warnings.push({ level: 'warn', code: 'flat', text: `Altı boş, büyük ve düz bir alt yüzey var (${tr(B.largest_flat_mm2 / 100)} cm²): destek gerekir, alt yüzey pürüzlü çıkar.` });
+  if (B.largest_flat_mm2 >= 100) {
+    if (flatOpen < 100) warnings.push({ level: 'warn', code: 'flat', text: `Altı boş düz alt yüzey (${tr(B.largest_flat_mm2 / 100)} cm²) iki yanı gövdeye dayalı kısa köprü (≤ ${tr(okSpan)} mm): PLA/PLA+ köprü ayarıyla desteksiz basılabilir; diğer malzemelerde destek gerekir.` });
+    else warnings.push({ level: 'warn', code: 'flat', text: `Altı boş, büyük ve düz bir alt yüzey var (${tr(B.largest_flat_mm2 / 100)} cm²): destek gerekir, alt yüzey pürüzlü çıkar.` });
+  }
   if (B.islands > 0) warnings.push({ level: 'bad', code: 'island', text: `${B.islands} yüzen ada: altında model ya da tabla olmadan başlayan bölge var. Açıdan bağımsız olarak destek ister.` });
+  if (B.small_islands > 0) warnings.push({ level: 'warn', code: 'small_island', text: `${B.small_islands} küçük ada (ilk 1 mm'de ${tr(ISLAND_SMALL_MM2)} mm²'den az alan): küçük ada, desteksiz denenebilir (PLA/PLA+).` });
+  if (B.joint_gaps > 0) warnings.push({ level: 'info', code: 'joint', text: `${B.joint_gaps} baskı içi eklem / dar boşluk (altındaki yüzeye ${tr(2 * P.layer_mm, 2)} mm veya daha az): yüzen ada sayılmadı.` });
   if (B.min_detail_mm !== null && B.min_detail_mm < 2 * P.layer_mm) warnings.push({ level: 'info', code: 'detail', text: `En küçük dikey detay ${tr(B.min_detail_mm, 2)} mm, katman yüksekliğinin (${tr(P.layer_mm, 2)} mm) 2 katından az; bu detay belirsiz çıkabilir.` });
 
   return {
@@ -719,10 +904,19 @@ function analyzeRisk(mesh, params = {}) {
     overhang_groups: B.overhang_groups,
     largest_overhang_cm2: r2(B.largest_overhang_mm2 / 100),
     largest_flat_overhang_cm2: r2(B.largest_flat_mm2 / 100),
+    bridge_ok_mm: okSpan,
+    largest_flat_open_cm2: r2(flatOpen / 100),
     islands: B.islands,
+    eklem_boslugu: B.joint_gaps,
+    kucuk_ada: B.small_islands,
+    joint_gaps: B.joint_gaps,
+    small_islands: B.small_islands,
+    island_info: B.island_info.slice(0, 50),
     min_detail_mm: B.min_detail_mm === null ? null : r2(B.min_detail_mm),
     orientations,
     overhang_hist_cm2: Array.from(hist, (v) => Math.round(v) / 100),
+    overhang_near_cm2: Array.from(OS.near, (v) => Math.round(v) / 100),
+    overhang_bridged_cm2: Array.from(OS.bridged, (v) => Math.round(v) / 100),
     orientations_sampled: mesh.pos.length / 9 > FULL_LIMIT,
     warnings,
     params: { layer_mm: P.layer_mm, line_mm: P.line_mm, overhang_deg: P.overhang_deg, nozzle_mm: nozzle },
