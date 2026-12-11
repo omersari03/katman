@@ -240,6 +240,8 @@ L.editProduct = async (id, after) => {
           ${L.fieldHtml({ name: 'depth_mm', label: 'Derinlik', type: 'number', suffix: 'mm', value: p.depth_mm ?? '', col: 'c4' })}
           ${L.fieldHtml({ name: 'notes', label: 'Üretim / son işlem talimatları', type: 'textarea', value: p.notes || '' })}
         </div>
+        <div class="section-title">Baskı tarifi <span class="muted small" style="font-weight:400">— bu ürün hangi ayarlarla basılır; üretim hattındaki iş kartında görünür</span></div>
+        ${L.recipeHtml(p.print_recipe, { filaments, printers })}
         <div class="section-title">Varyasyonlar (renk, boyut, set…)</div>
         <p class="muted small" style="margin-top:-4px">Aynı ürünün farklı renkleri için ayrı ürün açmanıza gerek yok. Fiyat boşsa ürün fiyatı, filament boşsa ürünün filamenti kullanılır. Çok renkli üründe her ek rengin filamentini varyasyona göre değiştirebilirsiniz (renk kombinasyonu).</p>
         <div id="varList"></div><button class="btn sm mt-s" id="addVar">${L.icon('plus')} Varyasyon ekle</button>
@@ -278,6 +280,8 @@ L.editProduct = async (id, after) => {
       print_minutes: Math.round((v.print_h || 0) * 60 + (v.print_m || 0)), active: v.active ? 1 : 0, personalized: v.personalized ? 1 : 0,
       price_kurus: v.price_kurus || 0, manual_cost_kurus: v.manual_cost_kurus || 0, extras_kurus: v.extras_kurus || 0, packaging_kurus: v.packaging_kurus || 0 };
     delete out.print_h; delete out.print_m;
+    Object.keys(out).forEach((k) => { if (k.startsWith('rc_')) delete out[k]; });
+    out.print_recipe = L.recipeRead(r, p.print_recipe);
     out.materials = L.$$('[data-mrow]', r).map((row) => {
       const fid = L.$('[data-mf=fil]', row).value;
       const g = L.parseNum(L.$('[data-mf=g]', row).value);
@@ -477,6 +481,7 @@ L.editProduct = async (id, after) => {
     else L.toast(`${pr.name} için güç girilmemiş. Üretim → Yazıcılarım'dan "Ortalama güç" ekleyin; şimdilik alan değişmedi.`, 'warn', 4500);
   });
   setMode(p.cost_mode || 'auto');
+  L.recipeBind(root, { parts: () => stlSec.get().stl_parts, title: () => L.$('[name=name]', root).value.trim(), old: p.print_recipe });
 
   // sekmeler
   if (id) {
@@ -584,6 +589,109 @@ L.adviceHtml = (a) => {
     ${a.warnings.length ? `<div class="small" style="margin:10px 0 4px"><b>Uyarılar</b></div>
     <ul class="risk-warns">${a.warnings.map((w) => `<li style="--c:${levels[w.level] || 'var(--orange)'}"><b>${L.esc(w.code)}</b> · ${L.esc(w.text)}</li>`).join('')}</ul>` : ''}
     <p class="muted small" style="margin:6px 0 0">Öneridir, hiçbir yere uygulanmaz ve kaydedilmez. Temel profil yazıcı üreticisinin dilimleyici profilidir; tabloda yalnız ondan farklı düşünülecek değerler gerekçesiyle verilir. Kurallar: docs/BILGI-BANKASI.md.</p>`;
+};
+
+// ------------------------------------------------------------------ ürün baskı tarifi (0.17.0)
+// Alan adları rc_ ile başlar; destek eşiği Katman'da dikeyden saklanır (Y5), kopyalanan metinde tabladandır.
+L.RECIPE_NUM = ['layer_mm', 'walls', 'top_layers', 'bottom_layers', 'infill_pct', 'support_deg', 'brim_mm', 'nozzle_c', 'bed_c', 'fan_pct'];
+L.recipeHtml = (r, { filaments, printers }) => {
+  const v = r || {};
+  const n = (name, label, suffix, col = 'c3', extra = {}) => L.fieldHtml({ name: 'rc_' + name, label, type: 'number', suffix, value: String(v[name] ?? '').replace('.', ','), col, ...extra });
+  // Kaydı silinmiş yazıcı/filament "eski" değeriyle adından gösterilir
+  const picked = (list, id, name) => (list.some((x) => x.id === id) ? id : name ? 'eski' : '');
+  const pr = picked(printers, v.printer_id, v.printer_name), fi = picked(filaments, v.filament_id, v.filament_name);
+  const head = (cur, name) => [['', '— Seçilmedi —'], ...(cur === 'eski' ? [['eski', `${name} (silinmiş)`]] : [])];
+  return `<div class="recipe-tools">
+      <button type="button" class="btn sm" id="rcFill">${L.icon('calc')} Danışmandan doldur</button>
+      <label class="small">Hedef <select id="rcGoal">${L.ADV_GOALS.map(([k, l]) => `<option value="${k}" ${k === L.advPrefs.goal ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="small">Kullanım <select id="rcUsage">${L.ADV_USAGES.map(([k, l]) => `<option value="${k}" ${k === L.advPrefs.usage ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <span class="spacer"></span><button type="button" class="btn sm" id="rcCopy">${L.icon('copy')} Dilimleyiciye kopyala</button></div>
+    <p class="muted small" id="rcInfo" aria-live="polite" style="margin:6px 0">Danışman, ürünün 3D modeline, seçili yazıcı ve filamente göre öneri yazar; sonra istediğinizi değiştirebilirsiniz.</p>
+    <div class="form-grid">
+      ${L.fieldHtml({ name: 'rc_printer_id', label: 'Yazıcı', type: 'select', options: [...head(pr, v.printer_name), ...printers.filter((x) => x.active || x.id === v.printer_id).map((x) => [x.id, x.name])], value: pr, col: 'c6' })}
+      ${L.fieldHtml({ name: 'rc_filament_id', label: 'Filament', type: 'select', options: [...head(fi, v.filament_name), ...filaments.filter((x) => x.active || x.id === v.filament_id).sort(L.filamentSort).map((x) => [x.id, L.filamentLabel(x)])], value: fi, col: 'c6' })}
+      ${n('layer_mm', 'Katman yüksekliği', 'mm')}${n('walls', 'Duvar sayısı', '')}${n('top_layers', 'Üst katman', '')}${n('bottom_layers', 'Alt katman', '')}
+      ${n('infill_pct', 'Dolgu', '%')}${L.fieldHtml({ name: 'rc_infill_pattern', label: 'Dolgu deseni', value: v.infill_pattern || '', placeholder: 'Örn. Gyroid', col: 'c3' })}
+      ${L.fieldHtml({ name: 'rc_support', label: 'Destek', type: 'select', options: [['', '— Belirtilmedi —'], ['yok', 'Yok'], ['normal', 'Normal'], ['agac', 'Ağaç (organic)']], value: v.support || '', col: 'c3' })}
+      ${n('support_deg', 'Destek eşiği (dikeyden)', '°', 'c3', { help: ' ' })}
+      ${n('brim_mm', 'Brim (0 = yok)', 'mm')}${n('nozzle_c', 'Nozul', '°C')}${n('bed_c', 'Tabla', '°C')}${n('fan_pct', 'Fan', '%')}
+      ${L.fieldHtml({ name: 'rc_note', label: 'Tarif notu', type: 'textarea', value: v.note || '' })}
+      ${L.fieldHtml({ name: 'rc_result', label: 'Sonuç', type: 'select', options: [['denenmedi', 'Denenmedi'], ['sorunsuz', 'Sorunsuz'], ['sorunlu', 'Sorunlu']], value: v.result || 'denenmedi', col: 'c6' })}
+      ${L.fieldHtml({ name: 'rc_date', label: 'Tarih', type: 'date', value: v.date || '', col: 'c6' })}
+    </div>`;
+};
+// Formdaki tarif; old: kayıttaki tarif (silinmiş yazıcı/filamentin adı korunur)
+L.recipeRead = (root, old) => {
+  const o = old || {};
+  const val = (k) => L.$(`[name=rc_${k}]`, root).value.trim();
+  const out = { infill_pattern: val('infill_pattern'), support: val('support'), note: val('note'), result: val('result'), date: val('date') };
+  for (const k of L.RECIPE_NUM) {
+    const x = L.parseNum(val(k));
+    if (Number.isNaN(x)) throw new Error('Baskı tarifinde geçersiz sayı var.');
+    out[k] = x;
+  }
+  if (out.support === 'yok') out.support_deg = null;
+  for (const k of ['printer', 'filament']) {
+    const id = Number(val(k + '_id')) || null;
+    out[k + '_id'] = id;
+    out[k + '_name'] = val(k + '_id') === 'eski' ? o[k + '_name'] : null;
+  }
+  return out;
+};
+L.recipeBind = (root, { parts, title, old }) => {
+  const el = (k) => L.$(`[name=rc_${k}]`, root);
+  const put = (k, v) => { el(k).value = v === null || v === undefined ? '' : typeof v === 'number' ? String(v).replace('.', ',') : v; };
+  const info = L.$('#rcInfo', root);
+  const sync = () => {
+    const on = ['normal', 'agac'].includes(el('support').value);
+    const box = el('support_deg').closest('.field');
+    el('support_deg').disabled = !on;
+    const d = L.parseNum(el('support_deg').value);
+    L.$('small', box).textContent = on && d > 0 && d < 90 ? `Dilimleyiciye ${L.num(90 - d, 1)}° yazılır (tabladan)` : on ? 'Dilimleyiciye tabladan çevrilir' : 'Destek seçilince girilir';
+  };
+  el('support').addEventListener('change', sync);
+  el('support_deg').addEventListener('input', sync);
+  el('result').addEventListener('change', () => { if (el('result').value !== 'denenmedi' && !el('date').value) el('date').value = L.today(); });
+  sync();
+  L.$('#rcCopy', root).onclick = async () => {
+    let rec;
+    try { rec = L.recipeRead(root, old); } catch (e) { L.toast(e.message, 'error'); return; }
+    const text = await L.call('products.recipeText', { recipe: rec, title: title() });
+    const ok = await L.copyText(text);
+    L.toast(ok ? 'Tarif panoya kopyalandı.' : 'Kopyalanamadı.', ok ? 'success' : 'error');
+  };
+  const btn = L.$('#rcFill', root);
+  btn.onclick = async () => {
+    const list = parts();
+    if (!list.length) { L.toast('Danışman modele bakarak önerir: önce bu ürüne 3D model ekleyin.', 'error'); return; }
+    // Tarifte seçili değilse ürünün yazıcısı ve filamenti kullanılır
+    const printerId = Number(el('printer_id').value) || Number(L.$('[name=printer_id]', root).value) || null;
+    const filamentId = Number(el('filament_id').value) || Number(L.$('[name=filament_id]', root).value) || null;
+    if (!printerId || !filamentId) { L.toast('Danışman için tarifte yazıcı ve filament seçin.', 'error'); return; }
+    if (L.RECIPE_NUM.some((k) => el(k).value.trim()) && !(await L.confirm('Tarifteki ayarlar danışman önerisiyle değiştirilsin mi?', { detail: 'Elle yazdığınız not korunur; sonuç "Denenmedi" olur. Ürünü kaydetmeden kalıcı olmaz.' }))) return;
+    btn.disabled = true;
+    info.textContent = 'Model ölçülüyor, öneri hazırlanıyor…';
+    try {
+      // Çok parçalı üründe en ağır parça esas alınır
+      const x = list.reduce((a, b) => (b.analysis.part_g > a.analysis.part_g ? b : a));
+      const a = x.analysis;
+      const risk = await L.sys('sys.stlRisk', { file: x.file, filament_id: filamentId, rotate: a.params.rotate }, { quiet: true });
+      const r = await L.sys('sys.stlAdvise', { risk, dims: { width_mm: a.width_mm, depth_mm: a.depth_mm, height_mm: a.height_mm }, printer_id: printerId, filament_id: filamentId,
+        goal: L.$('#rcGoal', root).value, usage: L.$('#rcUsage', root).value, multicolor: false }, { quiet: true });
+      if (!root.isConnected) return;
+      const { note, ...vals } = r.recipe;
+      for (const k of [...L.RECIPE_NUM, 'infill_pattern', 'support']) put(k, vals[k]);
+      put('printer_id', printerId); put('filament_id', filamentId); put('result', 'denenmedi'); put('date', '');
+      // Elle yazılan not korunur; danışmanın önceki otomatik notu yenilenir
+      if (/^(Danışman: [^\n]*)?$/.test(el('note').value.trim())) put('note', note);
+      sync();
+      const missing = r.settings.filter((s) => (s.key === 'nozzle' || s.key === 'bed') && s.text === '—').map((s) => s.label);
+      info.textContent = `Danışman önerisi yazıldı${list.length > 1 ? ` (en ağır parça: ${x.name})` : ''}. Aralık verilen ayarlarda duvar ve dolgunun üst değeri, fanın ortası alındı. Kontrol edip ürünü kaydedin.${missing.length ? ` Boş kalan: ${missing.join(', ')}.` : ''}`;
+    } catch (e) {
+      info.textContent = `Öneri alınamadı: ${e.message || e}`;
+      L.toast('Danışman önerisi alınamadı.', 'error');
+    } finally { btn.disabled = false; }
+  };
 };
 L.copyText = async (text) => {
   try { await navigator.clipboard.writeText(text); return true; } catch (_) {

@@ -58,14 +58,23 @@ function brandRow(f, mat) {
   return rows.find((r) => r.series && text.includes(r.series)) || rows.find((r) => !r.series) || null;
 }
 
-// Sıcaklık kaynağı (F1): kart → marka/seri tablosu → malzeme genel aralığı. Güven üç kademe.
-function tempSource(kind, f, mat, brow) {
+// Kalibrasyon yazıcıya özeldir (0.17.0). Durum: bu | baska | yazici_secilmedi | belirsiz (yazıcı/nozul girilmemiş) | yok
+function calibState(f, printer) {
+  if (!f.calibrated) return 'yok';
+  if (!f.calib_printer_id || !(Number(f.calib_nozzle_c) > 0)) return 'belirsiz';
+  if (!printer.id) return 'yazici_secilmedi';
+  return Number(f.calib_printer_id) === Number(printer.id) ? 'bu' : 'baska';
+}
+const CAL_WHY = 'Filament kartı (kalibre)';
+const filled = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+
+// Sıcaklık kaynağı (F1): bu yazıcıdaki kalibrasyon → karttaki etiket → marka/seri tablosu → malzeme genel aralığı. Güven üç kademe.
+function tempSource(kind, f, mat, brow, cal) {
+  if (cal && filled(f[`calib_${kind}_c`])) { const v = Number(f[`calib_${kind}_c`]); return { r: [v, v], conf: 'Yüksek', why: CAL_WHY, code: 'F1', cal: true }; }
   const lo = f[`${kind}_min_c`], hi = f[`${kind}_max_c`];
   if (Number(lo) > 0 || Number(hi) > 0) {
     const r = [Number(lo) > 0 ? Number(lo) : Number(hi), Number(hi) > 0 ? Number(hi) : Number(lo)].sort((a, b) => a - b);
-    return f.calibrated
-      ? { r, conf: 'Yüksek', why: 'filament kartındaki kalibre edilmiş değer', code: 'F1' }
-      : { r, conf: 'Orta', why: 'filament kartındaki makara etiketi değeri (kalibre edilmemiş)', code: 'F1' };
+    return { r, conf: 'Orta', why: 'filament kartındaki makara etiketi değeri (kalibre edilmemiş)', code: 'F1' };
   }
   if (brow && brow[kind]) return { r: brow[kind], conf: 'Orta', why: `marka/seri tablosu: ${brow.src}`, code: 'F1' };
   const m = mat.fam && RULES.materials[mat.fam];
@@ -118,6 +127,10 @@ function advise(input) {
   const nozzle = Number(printer.nozzle_mm) > 0 ? Number(printer.nozzle_mm) : 0.4;
   const line = Number(input.line_mm) > 0 ? Number(input.line_mm) : 0.42;
   const maxDim = Math.max(Number(dims.width_mm) || 0, Number(dims.depth_mm) || 0, Number(dims.height_mm) || Number(risk.height_mm) || 0);
+  const calState = calibState(filament, printer);
+  const cal = calState === 'bu';
+  // Ürün tarifine kopyalanacak sayısal değerler (0.17.0). Aralıkta duvar ve dolgunun üst değeri, fanın ortası alınır.
+  const recipe = {};
   const settings = [];
   const warnings = [];
   const add = (key, label, text, reason, confidence, codes, extra) => settings.push({ key, label, text, reason, confidence, codes: [].concat(codes).filter(Boolean).join(' · '), ...extra });
@@ -135,6 +148,7 @@ function advise(input) {
   }
   const lMin = Math.round(nozzle * T.layer_min_x_nozzle * 100) / 100, lMax = Math.round(nozzle * T.layer_max_x_nozzle * 100) / 100;
   if (layer > lMax || layer < lMin) { layer = Math.min(lMax, Math.max(lMin, layer)); lWhy += `; ${fmt(nozzle)} mm nozul için ${fmt(lMin)}–${fmt(lMax)} mm aralığına sınırlandı`; }
+  recipe.layer_mm = Math.round(layer * 100) / 100;
   add('layer', 'Katman yüksekliği', `${mm2(layer)} mm`, lWhy, lConf, lCode);
 
   // --- Duvar (kullanım D1–D5 → hedefle birleşir; duvar önce)
@@ -144,16 +158,19 @@ function advise(input) {
   if (goal === 'kalite') { walls = [Math.max(walls[0], 3), Math.max(walls[1], 3)]; wCodes.push('Hedef: Kalite'); }
   let wWhy = `${U.label} kullanım (${U.code}): ${range(U.walls)} duvar; dayanımda önce duvar artırılır`;
   if (risk.min_wall_mm != null && ['fonksiyonel', 'yuk'].includes(usage) && risk.min_wall_mm < T.load_wall_mm) { wWhy += `; en ince duvar ${fmt(risk.min_wall_mm)} mm (G8)`; wCodes.push('G8'); }
+  recipe.walls = walls[1];
   add('walls', 'Duvar sayısı', range(walls), wWhy, 'Orta', wCodes);
 
   // --- Üst/alt (D7: ≈ 0,8–1,0 mm kabuk)
   const tb = Math.ceil(T.shell_mm / layer - 1e-9);
+  recipe.top_layers = tb; recipe.bottom_layers = tb;
   add('top_bottom', 'Üst / alt katman', `Üst ${tb} · Alt ${tb}`, `${mm2(layer)} mm katmanda ${tb} katman ≈ ${fmt(tb * layer)} mm kabuk (hedef 0,8–1,0 mm)`, 'Yüksek', 'D7');
 
   // --- Dolgu
   let infill = U.infill.slice(), pattern = U.pattern;
   const iCodes = [U.code];
   if (goal === 'dayanim') { infill = [Math.max(infill[0], G.infill[0]), Math.max(infill[1], G.infill[1])]; pattern = G.pattern; iCodes.push('Hedef: Dayanım'); }
+  recipe.infill_pct = infill[1]; recipe.infill_pattern = pattern.split(' veya ')[0];
   add('infill', 'Dolgu', `%${range(infill)} · ${pattern}`, `${U.label} kullanım (${U.code})${goal === 'dayanim' ? ' + Dayanım hedefi' : ''}; %50 üzeri yalnız sıkıştırma direnci gereken parçada anlamlı`, 'Orta', iCodes);
 
   // --- Destek (G14 → test açısı veya G2/G1 eşiği → G15 sınırdaki sarkma → G3/G4 türü → hedef)
@@ -213,6 +230,9 @@ function advise(input) {
   if (bridgedArea >= T.support_min_cm2) sWhy += `; ${fmt(bridgedArea)} cm² sarkma iki yanı gövdeye dayalı kısa köprü (≤ ${T.pla_bridge_mm} mm) sayıldı (G6/G4)`;
   const nearArea = nearH ? nearH.reduce((a, v) => a + v, 0) : 0;
   if (nearArea >= T.support_min_cm2) sWhy += `; ${fmt(nearArea)} cm² alt yüzey altındaki modele 2 katmandan yakın (eklem/dar boşluk), sarkma sayılmadı (G14a)`;
+  recipe.support = !needed || borderline ? 'yok' : type.startsWith('Ağaç') ? 'agac' : 'normal';
+  recipe.support_deg = recipe.support === 'yok' ? null : thr;
+  if (borderline) recipe.note = `Danışman: desteksiz denenebilir; sorun çıkarsa ${type} destek, eşik ${90 - thr}° (tabladan).`;
   add('support', 'Destek', sText, sWhy, sConf, sCodes, sExtra);
   // Köprü ayarı (G6, PLA/PLA+, iki ucu dayalı ≤ 30 mm)
   // G6 destek uyarısı yalnız en uzun köprü sınırın içindeyse kalkar; köprü ayarı satırı kısa köprü alanı varsa da çıkar
@@ -227,6 +247,7 @@ function advise(input) {
   const ratio = risk.aspect_ratio;
   const smallBase = risk.base_mm2 != null && risk.base_mm2 < T.brim_base_mm2;
   const tall = ratio == null ? risk.base_mm2 != null && risk.base_mm2 <= 0 : ratio > T.brim_ratio;
+  recipe.brim_mm = smallBase || tall || mat.fam === 'ABS' || mat.fam === 'ASA' ? T.brim_mm : 0;
   if (smallBase || tall) {
     add('brim', 'Brim', `${T.brim_mm} mm`, `taban ${fmt(risk.base_mm2, 0)} mm²${ratio != null ? `, yükseklik/kısa kenar ${fmt(ratio)}` : ''} (eşik 100 mm² / 3): devrilme veya kalkma riski; eşikler başlangıç varsayımıdır`, 'Düşük', 'G11');
   } else if (mat.fam === 'ABS' || mat.fam === 'ASA') {
@@ -238,23 +259,35 @@ function advise(input) {
   // --- Sıcaklıklar (F1 + üç kademeli güven; yazıcı sınırı aşılmaz)
   let bedC = null, hasNozzle = false;
   for (const [kind, label, max, pos] of [['nozzle', 'Nozul sıcaklığı', printer.max_nozzle_c, G.nozzle_pos], ['bed', 'Tabla sıcaklığı', printer.max_bed_c, 0.5]]) {
-    const src = tempSource(kind, filament, mat, brow);
+    const src = tempSource(kind, filament, mat, brow, cal);
     if (!src) {
       add(kind, label, '—', `${mat.fam === 'TPU' ? 'TPU için genel aralık yok' : 'malzeme tanınmadı'}: makara etiketindeki değeri filament kartına girin`, 'Düşük', 'F1');
       continue;
     }
     const p = pickTemp(src, pos, max, kind === 'nozzle' ? 'nozul' : 'tabla');
     if (kind === 'nozzle') hasNozzle = true; else bedC = p.v;
-    const posWhy = kind === 'nozzle' && pos > 0.5 ? ` (${G.label}: aralığın üst yarısı)` : '';
+    recipe[`${kind}_c`] = p.v;
+    const posWhy = kind === 'nozzle' && pos > 0.5 && !src.cal ? ` (${G.label}: aralığın üst yarısı)` : '';
     add(kind, label, `${fmt(p.v, 0)} °C`, `${src.why}: ${range(src.r, ' °C')}${posWhy}${p.notes.length ? '; ' + p.notes.join('; ') : ''}`, src.conf, src.code);
     if (p.over) warnings.push({ code: 'SINIR', level: 'bad', text: `${label}: ${mat.raw || 'bu malzeme'} en az ${fmt(src.r[0], 0)} °C ister, yazıcının sınırı ${fmt(max, 0)} °C. Bu yazıcı bu malzemeyi basamayabilir.`, confidence: 'Yüksek', source: 'Yazıcı kartı' });
   }
 
-  // --- Fan (F2 → marka → malzeme)
-  if (mat.hyper && mat.fam === 'PLA') add('fan', 'Fan', '%100', 'yüksek hız (Hyper) serisi: üretici değeri %100 (Filamix, Creality)', 'Orta', 'F2');
+  // --- Fan (kalibrasyon → F2 → marka → malzeme)
+  if (cal && filled(filament.calib_fan_pct)) add('fan', 'Fan', `%${fmt(Number(filament.calib_fan_pct))}`, CAL_WHY, 'Yüksek', 'F1');
+  else if (mat.hyper && mat.fam === 'PLA') add('fan', 'Fan', '%100', 'yüksek hız (Hyper) serisi: üretici değeri %100 (Filamix, Creality)', 'Orta', 'F2');
   else if (brow && brow.fan_pct) add('fan', 'Fan', `%${range(brow.fan_pct)}`, `marka/seri tablosu: ${brow.src}`, 'Orta', 'F1');
   else if (M && M.fan_pct) add('fan', 'Fan', `%${range(M.fan_pct)}`, `${mat.fam} başlangıç değeri (${M.fan_src})${mat.fam === 'ABS' || mat.fam === 'ASA' ? '; düşük fan çekmeyi azaltır' : ''}`, 'Orta', mat.fam === 'ABS' || mat.fam === 'ASA' ? 'M1' : 'F1');
   else if (M) add('fan', 'Fan', `Üretici profili (${M.fan})`, `${mat.fam} için sayısal kaynak yok; yazıcı üreticisinin profilindeki değer kullanılır (Y1)`, 'Düşük', 'Y1');
+
+  const fanNums = (settings.find((s) => s.key === 'fan' && s.text.startsWith('%')) || { text: '' }).text.match(/\d+(?:,\d+)?/g);
+  if (fanNums) { const n = fanNums.map((x) => Number(x.replace(',', '.'))); recipe.fan_pct = n.length > 1 ? Math.round((n[0] + n[1]) / 10) * 5 : n[0]; }
+
+  // --- Akış kalibrasyonu (yalnız bu yazıcıda kalibre edildiyse ve girildiyse)
+  if (cal) {
+    for (const [k, label, unit] of [['flow_ratio', 'Akış oranı', ''], ['pressure_advance', 'Basınç ilerlemesi (PA)', ''], ['max_flow_mm3s', 'En çok akış', ' mm³/s']]) {
+      if (filled(filament[k])) add(k, label, `${fmt(Number(filament[k]), 4)}${unit}`, CAL_WHY, 'Yüksek', 'F1');
+    }
+  }
 
   // --- Kurutma
   const dry = Number(filament.dry_c) > 0
@@ -274,7 +307,7 @@ function advise(input) {
     enclosure: printer.enclosure || null, enclosure_text: printer.enclosure ? String(printer.enclosure).toLocaleLowerCase('tr-TR') : 'bilinmiyor',
     multicolor: !!multicolor, unit: ui.unit, unit_none: !!ui.none, unit_tpu: ui.unit_tpu, unit_note: ui.unit_note, unit_max_dry_c: ui.unit_max_dry_c,
     unit_dry_short: !!(M && ui.unit_max_dry_c && M.dry_c[0] > ui.unit_max_dry_c), dry_need: M ? range(M.dry_c, ' °C') : '—',
-    usage, goal, calibrated: !!filament.calibrated, hygroscopic: !!(M && M.hygroscopic), has_nozzle_temp: hasNozzle,
+    usage, goal, calib_state: calState, calib_printer: filament.calib_printer_name || 'kayıtlı başka yazıcı', hygroscopic: !!(M && M.hygroscopic), has_nozzle_temp: hasNozzle,
     printer_model: `${printer.brand || ''} ${printer.model || ''} ${printer.name || ''}`, bed_c: bedC,
     nozzle_mm: nozzle, two_lines_mm: Math.round(2 * line * 100) / 100, max_dim_mm: Math.round(maxDim),
     bridge_mm: risk.bridge_mm ?? null, min_wall_mm: risk.min_wall_mm ?? null, islands, overhang_groups: risk.overhang_groups ?? null,
@@ -291,7 +324,7 @@ function advise(input) {
     filament: [filament.name, filament.brand, filament.material].filter(Boolean).join(' · '),
     goal: G.label, usage: U.label, multicolor: !!multicolor, slicer: pb.slicer, unit: ui.none ? 'birim yok' : ui.unit, unit_from: ui.from, threshold_deg: thr, tested: !!tested,
   };
-  return { settings, warnings, meta, text: toText({ settings, warnings, meta }) };
+  return { settings, warnings, meta, recipe, text: toText({ settings, warnings, meta }) };
 }
 
 // Panoya kopyalamak için düz metin

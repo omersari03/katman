@@ -115,9 +115,10 @@ test('sıcaklık kaynağı ve güveni: genel aralık Düşük, etiket Orta, kali
   assert.equal(label.confidence, 'Orta');
   assert.match(label.reason, /makara etiketi/);
   assert.equal(num(label.text), 240);
-  const cal = get(advise({ ...base, filament: { material: 'PETG', nozzle_min_c: 235, nozzle_max_c: 245, calibrated: 1 } }), 'nozzle');
+  const cal = get(advise({ ...base, filament: { material: 'PETG', nozzle_min_c: 235, nozzle_max_c: 245, calibrated: 1, calib_nozzle_c: 238, calib_printer_id: 1 } }), 'nozzle'); // 0.17.0: kalibrasyon yazıcıya özel
   assert.equal(cal.confidence, 'Yüksek');
-  assert.match(cal.reason, /kalibre edilmiş/);
+  assert.equal(cal.text, '238 °C');
+  assert.match(cal.reason, /Filament kartı \(kalibre\)/);
 });
 
 test('önerilen sıcaklık yazıcı sınırını asla aşmaz', () => {
@@ -159,7 +160,7 @@ test('filament kartı: baskı değerleri isteğe bağlı, kaydedilir ve doğrula
   const a = api['filaments.save']({ name: 'PLA', material: 'PLA', price_kg_kurus: 45000, initial_g: 0, min_g: 0 });
   assert.equal(a.nozzle_min_c, null);
   assert.equal(a.calibrated, 0);
-  const b = api['filaments.save']({ ...a, nozzle_min_c: 200, nozzle_max_c: '220', bed_min_c: 55, bed_max_c: 60, dry_c: 50, dry_h: 6, calibrated: 1 });
+  const b = api['filaments.save']({ ...a, nozzle_min_c: 200, nozzle_max_c: '220', bed_min_c: 55, bed_max_c: 60, dry_c: 50, dry_h: 6, calibrated: 1, calib_nozzle_c: 215 });
   assert.deepEqual([b.nozzle_min_c, b.nozzle_max_c, b.bed_min_c, b.bed_max_c, b.dry_c, b.dry_h, b.calibrated], [200, 220, 55, 60, 50, 6, 1]);
   assert.throws(() => api['filaments.save']({ ...b, nozzle_min_c: 240, nozzle_max_c: 200 }), /en düşük/);
   assert.throws(() => api['filaments.save']({ ...b, bed_max_c: 400 }), /0–150/);

@@ -124,6 +124,8 @@ function createDeletion(db, ctx) {
       // Ürünlerde yalnızca güç bilgisini doldurmak için seçili; ürünün kendi güç değeri korunur.
       const products = n('SELECT COUNT(*) FROM products WHERE printer_id=?', [id]);
       db.run('UPDATE products SET printer_id=NULL WHERE printer_id=?', [id]);
+      // Kalibrasyon yazıcıya özeldir: yazıcı silinince değerler durur ama hiçbir yazıcıda kullanılmaz
+      db.run('UPDATE filaments SET calib_printer_id=NULL WHERE calib_printer_id=?', [id]);
       db.run('DELETE FROM printers WHERE id=?', [id]);
       audit('yazici_sil', 'printers', id, { name: c.label, products_cleared: products });
       return { deleted: true, label: c.label, products_cleared: products };

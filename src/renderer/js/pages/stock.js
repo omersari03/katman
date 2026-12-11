@@ -30,9 +30,12 @@ L.pages.stok = async (view, params) => {
   if (params[0] === 'giris') { history.replaceState(null, '', '#/stok'); L.filamentMove(rows, null, load); }
 };
 
-L.editFilament = (fl, after) => {
+L.editFilament = async (fl, after) => {
   fl = fl || { material: 'PLA', color_hex: '#B8863B', min_g: 200 };
-  L.form({
+  const printers = await L.call('printers.list', { includeInactive: true });
+  const dec = (v) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
+  const CAL = 'Anycubic Slicer Next → Kalibrasyon menüsünden bulunur.';
+  const m = L.form({
     title: fl.id ? 'Filamenti düzenle' : 'Yeni filament', size: 'wide',
     intro: fl.id ? '<p class="muted small" style="margin-top:0">Kg fiyatı değişikliği yalnızca yeni siparişleri etkiler; geçmiş siparişlerin maliyeti korunur.</p>' : '',
     fields: [
@@ -51,11 +54,26 @@ L.editFilament = (fl, after) => {
       { name: 'bed_max_c', label: 'Tabla en yüksek', type: 'number', suffix: '°C', value: fl.bed_max_c ?? '', col: 'c3' },
       { name: 'dry_c', label: 'Kurutma sıcaklığı', type: 'number', suffix: '°C', value: fl.dry_c ?? '', col: 'c3' },
       { name: 'dry_h', label: 'Kurutma süresi', type: 'number', suffix: 'sa', value: fl.dry_h ?? '', col: 'c3' },
-      { name: 'calibrated', label: 'Kalibre edildi (bu yazıcıda denendi)', type: 'check', value: fl.calibrated, col: 'c6' },
+      { type: 'section', label: 'Kalibrasyon (isteğe bağlı — yazıcıya özeldir; danışman yalnız seçtiğiniz yazıcıda kullanır)' },
+      { name: 'calib_printer_id', label: 'Hangi yazıcıda kalibre edildi?', type: 'select', options: [['', '— Seçilmedi —'], ...printers.filter((x) => x.active || x.id === fl.calib_printer_id).map((x) => [x.id, x.name])], value: fl.calib_printer_id || '', col: 'c6', help: printers.length ? 'Aynı filament başka yazıcıda farklı değer ister.' : 'Önce Üretim → Yazıcılarım\'dan yazıcı ekleyin.' },
+      { name: 'calib_date', label: 'Kalibrasyon tarihi', type: 'date', value: fl.calib_date || '', col: 'c6', help: 'Testi yaptığınız gün.' },
+      { name: 'calib_nozzle_c', label: 'Nozul sıcaklığı', type: 'number', suffix: '°C', value: dec(fl.calib_nozzle_c), col: 'c4', help: `En temiz basılan sıcaklık (sıcaklık kulesi). ${CAL}` },
+      { name: 'calib_bed_c', label: 'Tabla sıcaklığı', type: 'number', suffix: '°C', value: dec(fl.calib_bed_c), col: 'c4', help: 'İlk katmanın iyi yapıştığı sıcaklık. Deneme baskısıyla bulunur.' },
+      { name: 'calib_fan_pct', label: 'Fan', type: 'number', suffix: '%', value: dec(fl.calib_fan_pct), col: 'c4', help: 'Sarkma ve katman bağı için en iyi fan hızı. Deneme baskısıyla bulunur.' },
+      { name: 'flow_ratio', label: 'Akış oranı', type: 'number', value: dec(fl.flow_ratio), placeholder: 'Örn. 0,98', col: 'c4', help: `Filamentin fazla veya eksik akmasını düzeltir. ${CAL}` },
+      { name: 'pressure_advance', label: 'Basınç ilerlemesi (PA)', type: 'number', value: dec(fl.pressure_advance), placeholder: 'Örn. 0,025', col: 'c4', help: `Köşelerin keskin çıkmasını sağlar. ${CAL}` },
+      { name: 'max_flow_mm3s', label: 'En çok akış', type: 'number', suffix: 'mm³/s', value: dec(fl.max_flow_mm3s), placeholder: 'Örn. 18', col: 'c4', help: `Filamentin yetişebildiği en yüksek hız sınırı. ${CAL}` },
+      { name: 'calib_note', label: 'Kalibrasyon notu', value: fl.calib_note || '', placeholder: 'Örn. 0,4 mm nozul, 0,20 mm katman' },
+      { name: 'calibrated', label: 'Kalibre edildi (önce nozul sıcaklığını girin)', type: 'check', value: fl.calibrated && fl.calib_nozzle_c, col: 'c6' },
       ...(fl.id ? [{ name: 'active', label: 'Aktif', type: 'check', value: fl.active, col: 'c4' }] : [{ name: 'initial_g', label: 'Mevcut stok (açılış)', type: 'number', suffix: 'g', value: 1000, col: 'c4' }]),
     ],
     onSubmit: async (v) => { await L.call('filaments.save', { ...v, calibrated: v.calibrated ? 1 : 0, id: fl.id || null, active: fl.id ? (v.active ? 1 : 0) : 1 }); L.toast('Filament kaydedildi.', 'success'); if (after) after(); },
   });
+  // İşaret yalnız kalibre nozul sıcaklığı girilince açılır
+  const noz = L.$('[name=calib_nozzle_c]', m.root), chk = L.$('[name=calibrated]', m.root);
+  const sync = () => { const ok = L.parseNum(noz.value) > 0; chk.disabled = !ok; if (!ok) chk.checked = false; chk.closest('label').style.opacity = ok ? '' : '.55'; };
+  noz.addEventListener('input', sync);
+  sync();
 };
 
 L.filamentMove = async (rows, preset, after) => {
@@ -90,12 +108,21 @@ L.filamentMove = async (rows, preset, after) => {
   sync();
 };
 
+// Filament kartında kalibrasyon özeti (girilmemişse boş)
+L.calibHtml = (f) => {
+  const parts = [['Nozul', f.calib_nozzle_c, ' °C'], ['Tabla', f.calib_bed_c, ' °C'], ['Fan %', f.calib_fan_pct, ''], ['Akış oranı', f.flow_ratio, ''], ['PA', f.pressure_advance, ''], ['En çok akış', f.max_flow_mm3s, ' mm³/s']]
+    .filter((x) => x[1] !== null && x[1] !== undefined).map(([l, v, u]) => `${l} <b>${L.num(v, 4)}${u}</b>`);
+  if (!parts.length && !f.calibrated) return '';
+  return `<div class="section-title">Kalibrasyon <span class="pill nodot" style="--c:${f.calibrated ? 'var(--green)' : 'var(--slate)'}">${f.calibrated ? 'Kalibre edildi' : 'İşaretlenmedi'}</span></div>
+    <p class="small" style="margin:0 0 10px">${parts.join(' · ') || 'Değer girilmemiş; Düzenle → Kalibrasyon bölümünü doldurun.'}<br><span class="muted">Yazıcı: ${L.esc(f.calib_printer_name || 'seçilmedi')}${f.calib_date ? ` · ${L.date(f.calib_date)}` : ''}${f.calib_note ? ` · ${L.esc(f.calib_note)}` : ''}</span></p>`;
+};
 L.openFilament = async (fl, after) => {
   const mv = await L.call('filaments.movements', fl.id);
   const KIND = { giris: ['Giriş', 'var(--green)'], tuketim: ['Üretim tüketimi', 'var(--blue)'], fire: ['Fire', 'var(--red)'], duzeltme: ['Düzeltme', 'var(--slate)'] };
   const m = L.modal({
     title: fl.name, size: 'wide', onClose: after,
     body: `<div class="grid g3"><div class="card stat"><div class="lbl">Fiziksel stok</div><div class="val">${L.grams(fl.stock_g)}</div></div><div class="card stat"><div class="lbl">Rezerve</div><div class="val">${L.grams(fl.reserved_g)}</div></div><div class="card stat"><div class="lbl">Kullanılabilir</div><div class="val">${L.grams(fl.available_g)}</div></div></div>
+      ${L.calibHtml(fl)}
       <div class="section-title">Stok hareketleri</div><div id="mv"></div>`,
     actions: [{ label: `${L.icon('trash')} Kalıcı sil`, cls: 'ghost danger', onClick: async (root, close) => {
       await L.deleteRecord('filaments', fl.id, { onDone: () => { close(); if (after) after(); }, alt: fl.active ? { label: 'Pasife al', run: async () => { await L.call('filaments.save', { ...fl, active: 0 }); L.toast('Filament pasife alındı.', 'success'); } } : null });

@@ -497,6 +497,20 @@ ALTER TABLE printers ADD COLUMN multi_unit TEXT;
 ALTER TABLE printers ADD COLUMN overhang_tests TEXT;
 `;
 
+// v13: filament kalibrasyonu (yazıcıya özel) ve ürün baskı tarifi (JSON) — 0.17.0. Hepsi isteğe bağlı.
+const v13 = `
+ALTER TABLE filaments ADD COLUMN calib_nozzle_c REAL;
+ALTER TABLE filaments ADD COLUMN calib_bed_c REAL;
+ALTER TABLE filaments ADD COLUMN calib_fan_pct REAL;
+ALTER TABLE filaments ADD COLUMN flow_ratio REAL;
+ALTER TABLE filaments ADD COLUMN pressure_advance REAL;
+ALTER TABLE filaments ADD COLUMN max_flow_mm3s REAL;
+ALTER TABLE filaments ADD COLUMN calib_printer_id INTEGER REFERENCES printers(id);
+ALTER TABLE filaments ADD COLUMN calib_date TEXT;
+ALTER TABLE filaments ADD COLUMN calib_note TEXT;
+ALTER TABLE products ADD COLUMN print_recipe TEXT;
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -510,6 +524,7 @@ const migrations = [
   { version: 10, sql: '', seed: seedV10 },
   { version: 11, sql: v11 },
   { version: 12, sql: v12 },
+  { version: 13, sql: v13 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

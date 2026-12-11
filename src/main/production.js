@@ -3,6 +3,7 @@
 // İşleri kullanıcı atar (otomatik atama yok). "Bitir" siparişteki mevcut "Üretildi" kaydını, "Fire" mevcut fire kaydını
 // kullanır; filament stoktan yalnızca bir kez düşer. Ürün maliyet hesabına dokunulmaz.
 const { parseCatalogCsv, FIELDS, NUMERIC } = require('./catalog');
+const recipe = require('./recipe');
 
 const PRINTER_STATUSES = [
   { key: 'bosta', label: 'Boşta' },
@@ -201,7 +202,7 @@ function createProduction(db, ctx) {
     return db.all(`SELECT j.*, pr.name AS printer_name, pr.bed_x_mm, pr.bed_y_mm, pr.bed_z_mm, pr.filament_id AS printer_filament_id, pr.status AS printer_status,
         f.name AS filament_name, f.material AS filament_material,
         oi.order_id, oi.variant_name, oi.qty AS item_qty, oi.produced_qty AS item_produced, o.order_no, o.ship_name, o.due_date, o.priority, o.status AS order_status,
-        COALESCE(oi.product_id, j.product_id) AS dims_product_id, pd.width_mm, pd.depth_mm, pd.height_mm, pd.image AS product_image,
+        COALESCE(oi.product_id, j.product_id) AS dims_product_id, pd.width_mm, pd.depth_mm, pd.height_mm, pd.image AS product_image, pd.print_recipe,
         (SELECT COALESCE(SUM(-m.grams),0) FROM filament_movements m WHERE m.job_id=j.id AND m.kind='fire') AS fire_grams
       FROM print_jobs j JOIN printers pr ON pr.id=j.printer_id
         LEFT JOIN filaments f ON f.id=j.filament_id
@@ -215,7 +216,14 @@ function createProduction(db, ctx) {
     if (fit.status === 'sigmaz') warnings.push(fit.message);
     if (j.status === 'sirada' && !j.materials && j.filament_id && j.printer_filament_id && j.filament_id !== j.printer_filament_id) warnings.push('Yazıcıda takılı filament bu işin filamentinden farklı.');
     if (j.order_status && ['iptal', 'iade'].includes(j.order_status) && ACTIVE.includes(j.status)) warnings.push('Sipariş iptal/iade edildi; bu işi sıradan kaldırın.');
-    return { ...j, filament_name: materialsLabel(j.materials, j.filament_name), multi: !!j.materials, kind_label: JOB_KINDS[j.kind], fit, warnings, est_grams: Math.round(j.grams_per * j.qty * 10) / 10, est_minutes: j.minutes_per * j.qty };
+    // Ürünün baskı tarifi (0.17.0): okunur satırlar; iş farklı yazıcı/filamentle basılacaksa not düşülür
+    const r = parseJson(j.print_recipe || 'null', null);
+    const notes = [];
+    if (r && r.printer_name && r.printer_id !== j.printer_id) notes.push(`Tarif başka yazıcı için hazırlanmış: ${r.printer_name}.`);
+    if (r && r.filament_name && j.filament_id && r.filament_id !== j.filament_id) notes.push(`Tarif başka filament için hazırlanmış: ${r.filament_name}.`);
+    const rPrinter = r && r.printer_id ? db.get('SELECT * FROM printers WHERE id=?', [r.printer_id]) : null;
+    const rv = r ? { summary: recipe.summary(r), lines: recipe.lines(r, rPrinter), result: r.result, result_text: recipe.resultText(r), notes } : null;
+    return { ...j, print_recipe: undefined, recipe: rv, filament_name: materialsLabel(j.materials, j.filament_name), multi: !!j.materials, kind_label: JOB_KINDS[j.kind], fit, warnings, est_grams: Math.round(j.grams_per * j.qty * 10) / 10, est_minutes: j.minutes_per * j.qty };
   }
   const jobGet = (id) => jobsQuery('j.id=?', [id])[0] || fail('İş bulunamadı.');
   const nextPos = (printerId) => db.value(`SELECT COALESCE(MAX(position),0)+1 FROM print_jobs WHERE printer_id=? AND status='sirada'`, [printerId]);

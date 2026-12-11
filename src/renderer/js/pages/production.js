@@ -185,6 +185,12 @@ function jobsHtml(jobs) {
   return out.join('');
 }
 
+// İş kartında ürünün baskı tarifi: özet satırı, tıklayınca bütün ayarlar. r: jobs[].recipe
+L.RECIPE_COLOR = { denenmedi: 'var(--slate)', sorunsuz: 'var(--green)', sorunlu: 'var(--red)' };
+L.jobRecipeHtml = (r, open = false) => (r ? `<details class="job-recipe" ${open ? 'open' : ''}><summary><b>Baskı tarifi</b> <span class="pill nodot" style="--c:${L.RECIPE_COLOR[r.result]}">${L.esc(r.result_text)}</span>${r.summary ? `<span class="job-recipe-sum">${L.esc(r.summary)}</span>` : ''}</summary>
+    <dl>${r.lines.map(([k, v]) => `<dt>${L.esc(k)}</dt><dd>${L.esc(v)}</dd>`).join('')}</dl></details>
+    ${r.notes.map((n) => `<div class="job-warn">${L.icon('alert')} ${L.esc(n)}</div>`).join('')}` : '');
+
 function jobCard(j, inPlate = false) {
   const run = j.status === 'basiyor';
   return `<div class="kcard jcard ${run ? 'running' : ''} ${inPlate ? 'in-plate' : ''}" data-job="${j.id}" data-status="${j.status}" draggable="${run || inPlate ? 'false' : 'true'}" style="--c:${run ? 'var(--blue)' : JOB_COLOR[j.kind]}">
@@ -192,6 +198,7 @@ function jobCard(j, inPlate = false) {
     <div class="who with-img">${L.prodImg(j.product_image, inPlate ? '' : 'lg')}<span>${L.esc(j.title)} <span class="muted">× ${j.qty}</span>${j.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span></div>
     <div class="items">${j.ship_name ? L.esc(j.ship_name) + ' · ' : ''}${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${j.filament_name ? ' · ' + L.esc(j.filament_name) : ''}${run && j.started_at ? `<br>Başladı: ${L.dateTime(j.started_at)}` : ''}${j.fire_grams ? `<br><span class="neg">Fire: ${L.grams(j.fire_grams)}</span>` : ''}</div>
     ${j.warnings.map((w) => `<div class="job-warn">${L.icon('alert')} ${L.esc(w)}</div>`).join('')}
+    ${L.jobRecipeHtml(j.recipe)}
     <div class="job-actions">${inPlate ? (run ? '' : `<button class="btn sm ghost" data-act="unplate" data-job="${j.id}">Tabladan çıkar</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`) : run
     ? `<button class="btn sm primary" data-act="finish" data-job="${j.id}">${L.icon('check')} Bitir</button><button class="btn sm" data-act="waste" data-job="${j.id}">Fire</button>`
     : `<button class="btn sm primary" data-act="start" data-job="${j.id}">Başlat</button><button class="btn sm ghost icon" data-act="up" data-job="${j.id}" title="Yukarı">↑</button><button class="btn sm ghost icon" data-act="down" data-job="${j.id}" title="Aşağı">↓</button>${j.qty > 1 ? `<button class="btn sm ghost" data-act="split" data-job="${j.id}" title="Adedi böl">Böl</button>` : ''}<button class="btn sm ghost" data-act="move" data-job="${j.id}" title="Başka yazıcıya taşı">Taşı</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`}</div></div>`;
@@ -288,6 +295,7 @@ L.openPrinter = async (id, onChange) => {
       <div>
         <div class="card" style="padding:14px"><h3>Şu an basılan</h3>${p.current ? `<dl class="kv"><dt>İş</dt><dd><b>${L.esc(p.current.title)}</b> × ${p.current.qty}${p.current.order_no ? ` · ${L.esc(p.current.order_no)}` : ` · ${L.esc(p.current.kind_label)}`}</dd>
           <dt>Başladı</dt><dd>${L.dateTime(p.current.started_at)}</dd><dt>Tahmin</dt><dd>${L.grams(p.current.est_grams)} · ${L.minutes(p.current.est_minutes)}</dd></dl>
+          ${L.jobRecipeHtml(p.current.recipe, true)}
           <div class="row mt-s"><button class="btn sm primary" id="curFinish">${L.icon('check')} Bitir</button><button class="btn sm" id="curWaste">Fire</button></div>` : '<div class="muted small">Şu an basılan iş yok.</div>'}</div>
         <div class="card mt" style="padding:14px"><h3>Sıradaki işler <small>${p.queue.length} iş · ${L.minutes(p.queue.reduce((a, j) => a + j.est_minutes, 0))}</small></h3>
           ${p.queue.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>İş</th><th class="n">Adet</th><th class="n">Tahmini g</th><th class="n">Süre</th><th></th></tr></thead><tbody>${p.queue.map(jobRow).join('')}</tbody></table></div>` : '<div class="muted small">Sıra boş.</div>'}</div>

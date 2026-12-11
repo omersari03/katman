@@ -349,6 +349,15 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .jcard.running { background: color-mix(in srgb, var(--blue) 7%, var(--surface)); cursor: default; }
 .jcard .top a { color: inherit; font-weight: 600; }
 .job-warn { margin-top: 6px; font-size: 11.5px; color: var(--red); display: flex; gap: 5px; align-items: flex-start; line-height: 1.3; }
+.job-recipe { margin-top: 6px; font-size: 12px; }
+.job-recipe summary { cursor: pointer; line-height: 1.5; }
+.job-recipe-sum { display: block; color: var(--muted); }
+.job-recipe dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0 0; }
+.job-recipe dt { color: var(--muted); }
+.job-recipe dd { margin: 0; font-weight: 500; white-space: pre-line; overflow-wrap: anywhere; }
+.recipe-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.recipe-tools label { display: flex; align-items: center; gap: 6px; }
+.recipe-tools select { width: auto; }
 .job-warn svg { width: 13px; height: 13px; flex: none; stroke: currentColor; margin-top: 1px; }
 .job-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .job-actions .btn.sm { padding: 4px 9px; }

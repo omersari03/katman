@@ -3,6 +3,7 @@
 // Her yazma işlemi db.tx() içinde atomik çalışır; hata olursa hiçbir şey kaydedilmez.
 const { computeUnitCost, priceAnalysis } = require('./cost');
 const { densityFor } = require('./stl');
+const recipe = require('./recipe');
 
 // ---------------------------------------------------------------- yardımcılar
 class UserError extends Error {}
@@ -132,7 +133,7 @@ function createServices(db) {
   function filamentsList({ includeInactive = false } = {}) {
     // Rezerve miktar fiziksel stoktan düşülmez; açık siparişlerin henüz üretilmemiş
     // adetlerinden hesaplanır. Sipariş iptal edilince kendiliğinden serbest kalır.
-    const rows = db.all(`SELECT f.*,
+    const rows = db.all(`SELECT f.*, (SELECT name FROM printers WHERE id=f.calib_printer_id) AS calib_printer_name,
         (SELECT COALESCE(SUM(-grams),0) FROM filament_movements m WHERE m.filament_id=f.id AND m.kind IN ('tuketim','fire') AND m.created_at >= ?) AS used_30d_g,
         (SELECT COALESCE(SUM((oi.qty - oi.produced_qty) * oi.weight_g),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id
            WHERE oi.filament_id=f.id AND oi.materials IS NULL AND o.status NOT IN ('iptal','iade','teslim','kargoda')) AS reserved_g
@@ -162,19 +163,43 @@ function createServices(db) {
     const bMin = opt(f.bed_min_c, 'Tabla en düşük sıcaklığı', 0, 150), bMax = opt(f.bed_max_c, 'Tabla en yüksek sıcaklığı', 0, 150);
     if (nMin != null && nMax != null && nMin > nMax) fail('Nozul sıcaklığında en düşük değer en yüksekten büyük olamaz.');
     if (bMin != null && bMax != null && bMin > bMax) fail('Tabla sıcaklığında en düşük değer en yüksekten büyük olamaz.');
-    return [nMin, nMax, bMin, bMax, opt(f.dry_c, 'Kurutma sıcaklığı', 30, 120), opt(f.dry_h, 'Kurutma süresi', 0.5, 48), f.calibrated ? 1 : 0];
+    return [nMin, nMax, bMin, bMax, opt(f.dry_c, 'Kurutma sıcaklığı', 30, 120), opt(f.dry_h, 'Kurutma süresi', 0.5, 48)];
+  }
+  // Kalibrasyon (v13): yazıcıya özeldir. Gönderilmeyen alan kayıttaki değerini korur.
+  const CALIB_NUM = [['calib_nozzle_c', 'Kalibre nozul sıcaklığı', 150, 500], ['calib_bed_c', 'Kalibre tabla sıcaklığı', 0, 150], ['calib_fan_pct', 'Kalibre fan', 0, 100],
+    ['flow_ratio', 'Akış oranı', 0.5, 1.5], ['pressure_advance', 'Basınç ilerlemesi (PA)', 0, 2], ['max_flow_mm3s', 'En çok akış', 0.5, 100]];
+  function calibFields(f, cur) {
+    const raw = (k) => (f[k] === undefined ? (cur ? cur[k] : null) : f[k]);
+    const out = {};
+    for (const [k, label, lo, hi] of CALIB_NUM) {
+      const s = String(raw(k) ?? '').trim();
+      const n = s === '' ? null : Number(s.replace(',', '.'));
+      if (n !== null && (!Number.isFinite(n) || n < lo || n > hi)) fail(`${label} ${String(lo).replace('.', ',')}–${String(hi).replace('.', ',')} arasında olmalı.`);
+      out[k] = n;
+    }
+    const pid = raw('calib_printer_id');
+    out.calib_printer_id = pid ? (db.get('SELECT id FROM printers WHERE id=?', [Number(pid)]) || fail('Kalibrasyon yazıcısı bulunamadı.')).id : null;
+    out.calib_date = optStr(raw('calib_date'));
+    if (out.calib_date && !recipe.isDate(out.calib_date)) fail('Kalibrasyon tarihi geçersiz.');
+    out.calib_note = optStr(raw('calib_note'));
+    out.calibrated = raw('calibrated') ? 1 : 0;
+    // 0.17.0 öncesinde sıcaklıksız işaretlenmiş kartlar (ör. "Pasife al") kaydedilebilsin; yeni işaret nozul ister
+    if (out.calibrated && out.calib_nozzle_c === null && !(cur && cur.calibrated && cur.calib_nozzle_c === null)) fail('"Kalibre edildi" için en az kalibre nozul sıcaklığını girin.');
+    return out;
   }
   function filamentSave(f) {
     return db.tx(() => {
+      const cal = calibFields(f, f.id ? db.get('SELECT * FROM filaments WHERE id=?', [f.id]) : null);
+      const calKeys = Object.keys(cal);
       const name = str(f.name) || fail('Filament adı zorunludur.');
       const vals = [name, str(f.material) || 'PLA', optStr(f.brand), optStr(f.feature), optStr(f.color), optStr(f.color_hex),
         kurus(f.price_kg_kurus, 'Kilogram fiyatı'), num(f.min_g, 'Minimum stok'), f.active === 0 ? 0 : 1,
-        ...printTemps(f), nowTs()];
+        ...printTemps(f), ...calKeys.map((k) => cal[k]), nowTs()];
       let id = f.id;
       if (id) {
-        db.run('UPDATE filaments SET name=?, material=?, brand=?, feature=?, color=?, color_hex=?, price_kg_kurus=?, min_g=?, active=?, nozzle_min_c=?, nozzle_max_c=?, bed_min_c=?, bed_max_c=?, dry_c=?, dry_h=?, calibrated=?, updated_at=? WHERE id=?', [...vals, id]);
+        db.run('UPDATE filaments SET name=?, material=?, brand=?, feature=?, color=?, color_hex=?, price_kg_kurus=?, min_g=?, active=?, nozzle_min_c=?, nozzle_max_c=?, bed_min_c=?, bed_max_c=?, dry_c=?, dry_h=?, ' + calKeys.map((k) => k + '=?').join(', ') + ', updated_at=? WHERE id=?', [...vals, id]);
       } else {
-        id = db.run('INSERT INTO filaments(name, material, brand, feature, color, color_hex, price_kg_kurus, min_g, active, nozzle_min_c, nozzle_max_c, bed_min_c, bed_max_c, dry_c, dry_h, calibrated, updated_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [...vals, nowTs()]).lastId;
+        id = db.run('INSERT INTO filaments(name, material, brand, feature, color, color_hex, price_kg_kurus, min_g, active, nozzle_min_c, nozzle_max_c, bed_min_c, bed_max_c, dry_c, dry_h, ' + calKeys.join(', ') + `, updated_at, created_at) VALUES (${[...vals, 0].map(() => '?').join(',')})`, [...vals, nowTs()]).lastId;
         const initial = num(f.initial_g, 'Başlangıç stoğu');
         if (initial > 0) moveFilament(id, 'giris', initial, null, null, 'Açılış stoğu');
       }
@@ -320,6 +345,7 @@ function createServices(db) {
     return {
       ...enrichProduct(p, s),
       stl_parts: stlPartsOf(p),
+      print_recipe: parseJson(p.print_recipe || 'null', null),
       materials: extraMaterialsOf(p),
       variants: db.all('SELECT * FROM product_variants WHERE product_id=? AND active=1 ORDER BY id', [id]).map((v) => ({ ...v, materials: parseJson(v.materials, null) })),
       stock: productStock(id),
@@ -422,6 +448,17 @@ function createServices(db) {
     }
     return `${pre}-${String(max + 1).padStart(4, '0')}`;
   }
+  // Baskı tarifi (v13): bkz. recipe.js
+  const recipeLook = {
+    printer: (id) => db.get('SELECT * FROM printers WHERE id=?', [id]),
+    filament: (id) => db.get('SELECT * FROM filaments WHERE id=?', [id]),
+  };
+  const recipeClean = (r) => recipe.clean(r, recipeLook, fail);
+  // Formdaki (kaydedilmemiş olabilir) tarifin panoya kopyalanacak metni
+  function recipeText({ recipe: r, title } = {}) {
+    const c = recipeClean(r) || fail('Baskı tarifi boş.');
+    return recipe.toText(c, c.printer_id ? recipeLook.printer(c.printer_id) : null, str(title));
+  }
   function productSave(p) {
     return db.tx(() => {
       const s = settingsRaw();
@@ -455,6 +492,8 @@ function createServices(db) {
         fields.stl_name = first ? first.name : null;
         fields.stl_analysis = first ? JSON.stringify(first.analysis) : null;
       }
+      // Tarif gönderilmediyse kayıttaki korunur
+      if (p.print_recipe !== undefined) { const rc = recipeClean(p.print_recipe); fields.print_recipe = rc ? JSON.stringify(rc) : null; }
       const keys = Object.keys(fields);
       let id = p.id;
       if (id) {
@@ -1408,6 +1447,7 @@ function createServices(db) {
     'filaments.movements': filamentMovements,
     'products.list': productsList,
     'products.get': productGet,
+    'products.recipeText': recipeText,
     'products.costPreview': costPreview,
     'products.skuSuggest': skuSuggest,
     'products.stock': productStock,

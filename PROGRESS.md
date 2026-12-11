@@ -1,5 +1,14 @@
 # İlerleme raporu
 
+## Sürüm 0.17.0 — Filament kalibrasyonu ve ürün baskı tarifi (11.12.2026)
+- **Veritabanı v13** (öncesinde otomatik yedek): filamentte `calib_nozzle_c`, `calib_bed_c`, `calib_fan_pct`, `flow_ratio`, `pressure_advance`, `max_flow_mm3s`, `calib_printer_id`, `calib_date`, `calib_note`; üründe `print_recipe` (JSON). Hepsi isteğe bağlı; göndermeyen kayıt mevcut değeri silmez.
+- **Filament kartı → Kalibrasyon:** her alanda kısa açıklama, yazıcı seçimi. "Kalibre edildi" kalibre nozul sıcaklığı girilince açılır (form ve servis). Yazıcı silinirse değerler durur, bağ kalkar.
+- **Danışman (F1):** filament seçili yazıcıda kalibreyse nozul, tabla, fan kalibrasyondan (güven Yüksek, "Filament kartı (kalibre)"); akış oranı, PA, en çok akış ayrı satır. Başka yazıcıda kalibreyse kullanılmaz, bilgi verilir (T5 · F1). Değişiklik: eski "kalibre edildi" işareti yazıcı ve kalibre nozul girilmeden artık Yüksek güven vermez.
+- **Ürün → Baskı tarifi** (`src/main/recipe.js`): "Danışmandan doldur" modeli ölçüp öneriyi yazar (duvar/dolguda aralığın üstü, fanda ortası; çok parçalıda en ağır parça); "Dilimleyiciye kopyala" sade metin verir. Eşik dikeyden saklanır, metinde tabladandır (Y5: 55° → 35°). Yazıcı/filament silinse de adı tarifte kalır.
+- **Üretim hattı iş kartı ve yazıcı ayrıntısı:** tarif özeti, açılınca bütün ayarlar; iş tarifinkinden farklı yazıcı veya filamentteyse uyarı.
+- Testler: `tests/recipe.test.js` (8 yeni). 0.16.0'ın iki testi yeni kalibrasyon kuralına göre güncellendi. Toplam 144/144. Deneme modunda filament formu, tarif doldurma/kopyalama/yeniden açma, iş kartı ve danışman penceresi denendi.
+- Bilinen: "büyük model 3 saniyenin altında" testi tek başına ≈ 2 sn; bilgisayar yoğunken sınırı aşabiliyor (0.16.3 ölçümleri süreyi uzattı).
+
 ## Sürüm 0.16.4 — Ürün formunda filament seçimi (11.12.2026)
 - **Sorun:** Filament türü / Marka / Özellik yalnız filtreydi; renge tıklanmadan kaydedilince filament boş gidiyor, ürün yeniden açılınca Marka ve Özellik "Tümü" görünüyordu.
 - Açılışta ve dilimlenmiş dosyadan doldurmada üç kutu seçili filamentin değerleriyle dolar (özellik boşsa "Standart (özellik yok)").
