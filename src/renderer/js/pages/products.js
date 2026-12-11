@@ -553,7 +553,7 @@ L.adviceHtml = (a) => {
   const levels = { bad: 'var(--red)', warn: 'var(--orange)', info: 'var(--blue)' };
   return `<table class="cost-table adv-table" style="width:100%">
       <thead><tr class="muted small"><th>Ayar</th><th>Öneri</th><th>Neden</th><th>Güven</th><th>Kural</th></tr></thead>
-      <tbody>${a.settings.map((s) => `<tr><td>${L.esc(s.label)}</td><td><b>${L.esc(s.text)}</b></td><td class="small">${L.esc(s.reason)}</td>
+      <tbody>${a.settings.map((s) => `<tr><td>${L.esc(s.label)}</td><td><b>${L.esc(s.text)}</b>${s.alt ? `<div class="small muted" style="margin-top:3px">İkinci seçenek: <b>${L.esc(s.alt)}</b></div>` : ''}</td><td class="small">${L.esc(s.reason)}${s.alt_reason ? `<div class="muted" style="margin-top:3px">İkinci seçenek: ${L.esc(s.alt_reason)}</div>` : ''}</td>
         <td><span class="pill nodot" style="--c:${conf[s.confidence] || 'var(--orange)'}">${L.esc(s.confidence)}</span></td><td class="muted small">${L.esc(s.codes)}</td></tr>`).join('')}</tbody>
     </table>
     ${a.warnings.length ? `<div class="small" style="margin:10px 0 4px"><b>Uyarılar</b></div>

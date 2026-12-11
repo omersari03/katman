@@ -36,6 +36,20 @@ function brandInfo(printer) {
   for (const [k, v] of Object.entries(RULES.printer_brands)) if (b && (b.includes(k.toLowerCase()) || k.toLowerCase().includes(b))) return { name: k, ...v };
   return { name: printer.brand || '', ...RULES.default_printer_brand };
 }
+// Çok renk birimi: Yazıcılarım'daki alan doluysa o, boşsa yazıcı markasından tahmin.
+function unitInfo(printer, pb) {
+  const u = String(printer.multi_unit || '').trim();
+  if (u === 'Yok') return { unit: 'yok', none: true, unit_max_dry_c: null, unit_tpu: 'yok', unit_note: '', from: 'kart' };
+  if (u) return { unit: u, none: false, ...(RULES.units[u] || RULES.units['Diğer']), from: 'kart' };
+  return { unit: pb.unit, none: false, unit_max_dry_c: pb.unit_max_dry_c, unit_tpu: pb.unit_tpu, unit_note: pb.unit_note, from: 'tahmin' };
+}
+// Yazıcı + malzeme için test edilmiş sarkma açısı (dikeyden, °); JSON metin veya nesne
+function testedAngle(printer, fam) {
+  let t = printer.overhang_tests;
+  if (typeof t === 'string') { try { t = JSON.parse(t); } catch (_) { t = null; } }
+  const v = t && fam ? Number(t[fam]) : NaN;
+  return Number.isFinite(v) && v > 0 && v < 90 ? v : null;
+}
 function brandRow(f, mat) {
   const fb = String(f.brand || '').toLowerCase();
   const text = `${f.name || ''} ${f.feature || ''} ${f.material || ''}`.toLowerCase();
@@ -99,13 +113,14 @@ function advise(input) {
   const mat = materialInfo(filament);
   const M = mat.fam ? RULES.materials[mat.fam] : null;
   const pb = brandInfo(printer);
+  const ui = unitInfo(printer, pb);
   const brow = brandRow(filament, mat);
   const nozzle = Number(printer.nozzle_mm) > 0 ? Number(printer.nozzle_mm) : 0.4;
   const line = Number(input.line_mm) > 0 ? Number(input.line_mm) : 0.42;
   const maxDim = Math.max(Number(dims.width_mm) || 0, Number(dims.depth_mm) || 0, Number(dims.height_mm) || Number(risk.height_mm) || 0);
   const settings = [];
   const warnings = [];
-  const add = (key, label, text, reason, confidence, codes) => settings.push({ key, label, text, reason, confidence, codes: [].concat(codes).filter(Boolean).join(' · ') });
+  const add = (key, label, text, reason, confidence, codes, extra) => settings.push({ key, label, text, reason, confidence, codes: [].concat(codes).filter(Boolean).join(' · '), ...extra });
 
   // --- Katman (hedef → geometri G9/G10; nozula göre sınır)
   let layer = G.layer, lCode = [`Hedef: ${G.label}`], lWhy = `${G.label} hedef profili ${mm2(G.layer)} mm`, lConf = 'Orta';
@@ -141,35 +156,49 @@ function advise(input) {
   if (goal === 'dayanim') { infill = [Math.max(infill[0], G.infill[0]), Math.max(infill[1], G.infill[1])]; pattern = G.pattern; iCodes.push('Hedef: Dayanım'); }
   add('infill', 'Dolgu', `%${range(infill)} · ${pattern}`, `${U.label} kullanım (${U.code})${goal === 'dayanim' ? ' + Dayanım hedefi' : ''}; %50 üzeri yalnız sıkıştırma direnci gereken parçada anlamlı`, 'Orta', iCodes);
 
-  // --- Destek (G14 → G2/G1 eşiği → G3/G4 türü → hedef)
-  const thr = M ? M.overhang_deg : 45;
-  const thrCode = M ? M.overhang_code : 'G1';
+  // --- Destek (G14 → test açısı veya G2/G1 eşiği → G15 sınırdaki sarkma → G3/G4 türü → hedef)
+  const tested = testedAngle(printer, mat.fam);
+  const thr = tested ?? (M ? M.overhang_deg : 45);
+  const thrCode = tested ? 'Test' : M ? M.overhang_code : 'G1';
   const hist = Array.isArray(risk.overhang_hist_cm2) ? risk.overhang_hist_cm2 : null;
-  const beyond = hist ? hist.reduce((s, v, i) => (i * 5 >= thr ? s + v : s), 0) : null;
+  const sumFrom = (deg) => (hist ? hist.reduce((s, v, i) => (i * 5 >= deg ? s + v : s), 0) : null);
+  const beyond = sumFrom(thr);
+  const over70 = sumFrom(T.g15_max_deg);
   const islands = risk.islands || 0;
+  const flat = risk.largest_flat_overhang_cm2 || 0;
   const needed = islands > 0 || (beyond !== null ? beyond >= T.support_min_cm2 : (risk.overhang_groups || 0) > 0);
-  let sText, sWhy, sConf, sCodes;
-  const thrWhy = `${mat.fam || 'bilinmeyen malzeme'} için eşik ${thr}° (dikeyden, ${thrCode}${thrCode === 'G2' && mat.fam === 'PLA' ? '; Filamix PLA+ vazo kanıtı' : ''})`;
+  let sText, sWhy, sConf, sCodes, sExtra;
+  const thrWhy = tested
+    ? `${mat.fam} için eşik ${thr}° (dikeyden): sarkma testinizle belirlendi`
+    : `${mat.fam || 'bilinmeyen malzeme'} için eşik ${thr}° (dikeyden, ${thrCode}${thrCode === 'G2' && mat.fam === 'PLA' ? '; Filamix PLA+ vazo kanıtı' : ''})`;
+  // Destekli seçeneğin türü (G4 → G3 → hedef)
+  let type = 'Normal', tCode = null;
+  if (flat >= T.flat_large_cm2) { type = 'Normal (grid)'; tCode = 'G4'; }
+  else if ((risk.overhang_groups || 0) >= T.tree_min_groups) { type = 'Ağaç (organic)'; tCode = 'G3'; }
+  else if (G.support === 'agac') { type = 'Ağaç (organic)'; tCode = `Hedef: ${G.label}`; }
+  // G15: test açısı yoksa; eşiği aşan sarkmanın tamamı eşik–70° arasında, 70° üstü < 1 cm², ada ve büyük düz yüzey yok
+  const borderline = needed && !tested && hist && islands === 0 && thr < T.g15_max_deg
+    && over70 < T.g15_over_max_cm2 && flat < T.flat_large_cm2;
   if (!needed) {
-    sText = 'Yok'; sConf = thrCode === 'G1' ? 'Yüksek' : 'Orta'; sCodes = [thrCode];
+    sText = 'Yok'; sConf = tested ? 'Yüksek' : thrCode === 'G1' ? 'Yüksek' : 'Orta'; sCodes = [thrCode];
     sWhy = `${thrWhy}; eşiği aşan sarkma ${beyond !== null ? fmt(beyond) + ' cm²' : 'yok'} (< ${fmt(T.support_min_cm2)} cm²), yüzen ada yok`;
+  } else if (borderline) {
+    sText = 'Desteksiz denenebilir'; sConf = 'Orta'; sCodes = ['G15', thrCode];
+    sWhy = `${thrWhy}; eşiği aşan sarkma ${fmt(beyond)} cm², tamamı ${thr}–${T.g15_max_deg}° arasında (${T.g15_max_deg}° üstü ${fmt(over70)} cm² < ${fmt(T.g15_over_max_cm2)} cm²), yüzen ada ve büyük düz alt yüzey yok. Kanıt: Filamix PLA+ vazo 45–70° arası ≈ 72 cm² desteksiz basıldı (tek kanıt)`;
+    sExtra = { alt: `Destekli: ${type} · eşik ${thr}°`, alt_reason: `Sarkan kenarlar sarkar veya pürüzlü çıkarsa${tCode ? ` (${tCode})` : ''}` };
   } else {
-    let type = 'Normal', tCode = null;
-    const flat = risk.largest_flat_overhang_cm2 || 0;
-    if (flat >= T.flat_large_cm2) { type = 'Normal (grid)'; tCode = 'G4'; }
-    else if ((risk.overhang_groups || 0) >= T.tree_min_groups) { type = 'Ağaç (organic)'; tCode = 'G3'; }
-    else if (G.support === 'agac') { type = 'Ağaç (organic)'; tCode = `Hedef: ${G.label}`; }
     sText = `${type} · eşik ${thr}°`;
     sCodes = [islands > 0 ? 'G14' : null, thrCode, tCode];
-    sConf = islands > 0 ? 'Yüksek' : 'Orta';
+    sConf = islands > 0 || tested ? 'Yüksek' : 'Orta';
     const parts = [];
     if (islands > 0) parts.push(`${islands} yüzen ada (açıdan bağımsız destek ister)`);
     if (beyond !== null && beyond >= T.support_min_cm2) parts.push(`eşiği aşan sarkma ${fmt(beyond)} cm²`);
+    if (over70 !== null && over70 >= T.g15_over_max_cm2 && !tested) parts.push(`${T.g15_max_deg}° üstü ${fmt(over70)} cm²`);
     if (tCode === 'G4') parts.push(`büyük düz alt yüzey ${fmt(flat)} cm² → normal destek`);
     if (tCode === 'G3') parts.push(`${risk.overhang_groups} dağınık sarkma bölgesi → ağaç destek`);
     sWhy = `${thrWhy}; ${parts.join('; ')}`;
   }
-  add('support', 'Destek', sText, sWhy, sConf, sCodes);
+  add('support', 'Destek', sText, sWhy, sConf, sCodes, sExtra);
   // Y5: dilimleyiciye yazılacak eşik (Orca ailesi ve PrusaSlicer tabladan ölçer)
   const fromBed = pb.family === 'orca' || pb.family === 'prusa';
   add('support_slicer', 'Destek eşiği (dilimleyiciye)', fromBed ? `${90 - thr}° (${pb.slicer}, tabladan)` : `${thr}° (dikeyden)`,
@@ -216,7 +245,7 @@ function advise(input) {
   if (dry) {
     const when = M && M.hygroscopic ? 'Baskı öncesi' : 'Nem belirtisinde (çıtırtı, ipçiklenme)';
     let why = `${dry.why}${M && !M.hygroscopic ? '; PLA az nem çeker, belirti görülürse kurutun (M5)' : '; nem çeken malzeme'}`;
-    if (multicolor && pb.unit_max_dry_c) why += `; ${pb.unit} en çok ${pb.unit_max_dry_c} °C${dry.c[0] > pb.unit_max_dry_c ? ' — yetmez, ayrı kurutucu (A1)' : ' — birimde kurutulabilir'}`;
+    if (multicolor && ui.unit_max_dry_c) why += `; ${ui.unit} en çok ${ui.unit_max_dry_c} °C${dry.c[0] > ui.unit_max_dry_c ? ' — yetmez, ayrı kurutucu (A1)' : ' — birimde kurutulabilir'}`;
     add('dry', 'Kurutma', `${when}: ${range(dry.c, ' °C')}${dry.h ? `, ${range(dry.h, ' sa')}` : ''}`, why, dry.conf, M && !M.hygroscopic ? 'M5' : 'F1');
   }
 
@@ -224,7 +253,8 @@ function advise(input) {
   const facts = {
     material: mat.fam || up(mat.raw), material_raw: mat.raw, hard_material: mat.hard,
     enclosure: printer.enclosure || null, enclosure_text: printer.enclosure ? String(printer.enclosure).toLocaleLowerCase('tr-TR') : 'bilinmiyor',
-    multicolor: !!multicolor, unit: pb.unit, unit_tpu: pb.unit_tpu, unit_note: pb.unit_note,
+    multicolor: !!multicolor, unit: ui.unit, unit_none: !!ui.none, unit_tpu: ui.unit_tpu, unit_note: ui.unit_note, unit_max_dry_c: ui.unit_max_dry_c,
+    unit_dry_short: !!(M && ui.unit_max_dry_c && M.dry_c[0] > ui.unit_max_dry_c), dry_need: M ? range(M.dry_c, ' °C') : '—',
     usage, goal, calibrated: !!filament.calibrated, hygroscopic: !!(M && M.hygroscopic), has_nozzle_temp: hasNozzle,
     printer_model: `${printer.brand || ''} ${printer.model || ''} ${printer.name || ''}`, bed_c: bedC,
     nozzle_mm: nozzle, two_lines_mm: Math.round(2 * line * 100) / 100, max_dim_mm: Math.round(maxDim),
@@ -239,7 +269,7 @@ function advise(input) {
   const meta = {
     printer: [printer.name, printer.brand && printer.model ? `${printer.brand} ${printer.model}` : null].filter(Boolean).join(' — '),
     filament: [filament.name, filament.brand, filament.material].filter(Boolean).join(' · '),
-    goal: G.label, usage: U.label, multicolor: !!multicolor, slicer: pb.slicer, unit: pb.unit, threshold_deg: thr,
+    goal: G.label, usage: U.label, multicolor: !!multicolor, slicer: pb.slicer, unit: ui.none ? 'birim yok' : ui.unit, unit_from: ui.from, threshold_deg: thr, tested: !!tested,
   };
   return { settings, warnings, meta, text: toText({ settings, warnings, meta }) };
 }
@@ -250,7 +280,10 @@ function toText({ settings, warnings, meta }) {
   L.push(`Baskı Danışmanı — ${meta.printer || 'yazıcı'} · ${meta.filament || 'filament'}`);
   L.push(`Hedef: ${meta.goal} · Kullanım: ${meta.usage}${meta.multicolor ? ` · Çok renkli (${meta.unit})` : ''}`);
   L.push('');
-  for (const s of settings) L.push(`${s.label}: ${s.text}  — ${s.reason} [${s.confidence}${s.codes ? ', ' + s.codes : ''}]`);
+  for (const s of settings) {
+    L.push(`${s.label}: ${s.text}  — ${s.reason} [${s.confidence}${s.codes ? ', ' + s.codes : ''}]`);
+    if (s.alt) L.push(`  İkinci seçenek: ${s.alt} — ${s.alt_reason}`);
+  }
   if (warnings.length) {
     L.push('', 'Uyarılar:');
     for (const w of warnings) L.push(`- [${w.code}] ${w.text}`);

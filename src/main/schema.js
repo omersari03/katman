@@ -490,6 +490,13 @@ ALTER TABLE filaments ADD COLUMN dry_h REAL;
 ALTER TABLE filaments ADD COLUMN calibrated INTEGER NOT NULL DEFAULT 0;
 `;
 
+// v12: yazıcıda isteğe bağlı çok renk birimi ve malzeme başına test edilmiş sarkma açısı
+// (JSON: {"PLA":60,...}; dikeyden °) — Baskı Danışmanı (0.16.1). Boşsa danışman tahmin/kurallarla devam eder.
+const v12 = `
+ALTER TABLE printers ADD COLUMN multi_unit TEXT;
+ALTER TABLE printers ADD COLUMN overhang_tests TEXT;
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -502,6 +509,7 @@ const migrations = [
   { version: 9, sql: v9 },
   { version: 10, sql: '', seed: seedV10 },
   { version: 11, sql: v11 },
+  { version: 12, sql: v12 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

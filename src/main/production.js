@@ -115,6 +115,25 @@ function createProduction(db, ctx) {
       ${includeInactive ? '' : 'WHERE p.active=1'} ORDER BY p.active DESC, p.position, p.id`)
       .map((p) => ({ ...p, status_label: PRINTER_LABEL[p.status] }));
   }
+  const RULES = require('./advisor-rules.json');
+  // Çok renk birimi ve test edilmiş sarkma açıları (v12). undefined → mevcut değer korunur.
+  function printerAdvisorFields(p, cur) {
+    let unit = p.multi_unit === undefined ? (cur ? cur.multi_unit : null) : optStr(p.multi_unit);
+    if (unit && !RULES.unit_options.includes(unit)) fail('Çok renk birimi listede yok.');
+    let tests = p.overhang_tests === undefined ? (cur ? cur.overhang_tests : null) : p.overhang_tests;
+    if (typeof tests === 'string') { try { tests = tests.trim() ? JSON.parse(tests) : null; } catch (_) { fail('Sarkma testi değerleri okunamadı.'); } }
+    const out = {};
+    if (tests && typeof tests === 'object') {
+      for (const m of RULES.tested_materials) {
+        const raw = tests[m];
+        if (raw === null || raw === undefined || String(raw).trim() === '') continue;
+        const v = Number(String(raw).replace(',', '.'));
+        if (!Number.isFinite(v) || v < 10 || v > 89) fail(`${m} sarkma açısı 10–89° arasında olmalı.`);
+        out[m] = v;
+      }
+    }
+    return [unit, Object.keys(out).length ? JSON.stringify(out) : null];
+  }
   function printerSave(p) {
     return db.tx(() => {
       const name = str(p.name) || fail('Yazıcı adı zorunludur.');
@@ -136,13 +155,13 @@ function createProduction(db, ctx) {
       if (id) {
         const cur = db.get('SELECT * FROM printers WHERE id=?', [id]) || fail('Yazıcı bulunamadı.');
         checkStatusChange(cur, status);
-        db.run(`UPDATE printers SET name=?, catalog_id=?, ${PRINTER_TECH.map((k) => k + '=?').join(', ')}, nozzle_mm=?, filament_id=?, note=?, status=?, active=?, updated_at=? WHERE id=?`,
-          [name, catalogId, ...PRINTER_TECH.map((k) => tech[k]), nozzle, filamentId, optStr(p.note), status, p.active === 0 || p.active === false ? 0 : 1, ts, id]);
+        db.run(`UPDATE printers SET name=?, catalog_id=?, ${PRINTER_TECH.map((k) => k + '=?').join(', ')}, nozzle_mm=?, filament_id=?, note=?, status=?, active=?, multi_unit=?, overhang_tests=?, updated_at=? WHERE id=?`,
+          [name, catalogId, ...PRINTER_TECH.map((k) => tech[k]), nozzle, filamentId, optStr(p.note), status, p.active === 0 || p.active === false ? 0 : 1, ...printerAdvisorFields(p, cur), ts, id]);
       } else {
         const pos = db.value('SELECT COALESCE(MAX(position),0)+1 FROM printers');
-        id = db.run(`INSERT INTO printers(name, catalog_id, ${PRINTER_TECH.join(', ')}, nozzle_mm, filament_id, note, status, position, created_at, updated_at)
-          VALUES (?,?,${PRINTER_TECH.map(() => '?').join(',')},?,?,?,?,?,?,?)`,
-        [name, catalogId, ...PRINTER_TECH.map((k) => tech[k]), nozzle, filamentId, optStr(p.note), status === 'basiyor' ? 'bosta' : status, pos, ts, ts]).lastId;
+        id = db.run(`INSERT INTO printers(name, catalog_id, ${PRINTER_TECH.join(', ')}, nozzle_mm, filament_id, note, status, position, multi_unit, overhang_tests, created_at, updated_at)
+          VALUES (?,?,${PRINTER_TECH.map(() => '?').join(',')},?,?,?,?,?,?,?,?,?)`,
+        [name, catalogId, ...PRINTER_TECH.map((k) => tech[k]), nozzle, filamentId, optStr(p.note), status === 'basiyor' ? 'bosta' : status, pos, ...printerAdvisorFields(p, null), ts, ts]).lastId;
       }
       audit(p.id ? 'yazici_guncelle' : 'yazici_ekle', 'printers', id, { name });
       return printerGet(id);

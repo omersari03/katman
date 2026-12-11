@@ -1,9 +1,9 @@
 'use strict';
 // Test modeli: ince duvarlı (1,2 mm), 24 yivli, üstte açılan ağızlı kapalı vazo (178 mm).
-// U × V çözünürlüğünde; varsayılan ≈ 435 bin üçgen.
-module.exports = function vase({ U = 720, V = 150, H = 178, wall = 1.2, floor = 2 } = {}) {
+// U × V çözünürlüğünde; varsayılan ≈ 435 bin üçgen. flare: ağzın mm başına açılımı (1,5 → ağız ≈ 45–55° sarkar).
+module.exports = function vase({ U = 720, V = 150, H = 178, wall = 1.2, floor = 2, flare = 1.5 } = {}) {
   const out = [];
-  const R = (th, z) => 30 + 8 * Math.sin((Math.PI * z) / H) + 1.5 * Math.sin(24 * th) + (z > H - 18 ? (z - (H - 18)) * 1.5 : 0);
+  const R = (th, z) => 30 + 8 * Math.sin((Math.PI * z) / H) + 1.5 * Math.sin(24 * th) + (z > H - 18 ? (z - (H - 18)) * flare : 0);
   const P = (i, z, d) => { const th = (i / U) * 2 * Math.PI, r = R(th, z) - d; return [r * Math.cos(th), r * Math.sin(th), z]; };
   const tri = (a, b, c) => out.push(...a, ...b, ...c);
   for (let j = 0; j < V; j++) {

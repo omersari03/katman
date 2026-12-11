@@ -138,7 +138,7 @@ test('yüzen ada açıdan bağımsız destek ister (G14); dağınık sarkma ağa
   const a = advise({ risk: { ...PLAIN, islands: 2 }, dims: DIMS, printer: S1, filament: { material: 'PLA' } });
   assert.match(get(a, 'support').codes, /G14/);
   assert.equal(get(a, 'support').confidence, 'Yüksek');
-  const hist = new Array(18).fill(0); hist[13] = 6;
+  const hist = new Array(18).fill(0); hist[15] = 6; // 75–80°: G15 sınırının (70°) üstü
   const b = advise({ risk: { ...PLAIN, overhang_groups: 7, overhang_hist_cm2: hist }, dims: DIMS, printer: S1, filament: { material: 'PLA' } });
   assert.match(get(b, 'support').text, /Ağaç/);
   assert.match(get(b, 'support').codes, /G3/);
@@ -162,4 +162,93 @@ test('filament kartı: baskı değerleri isteğe bağlı, kaydedilir ve doğrula
   assert.deepEqual([b.nozzle_min_c, b.nozzle_max_c, b.bed_min_c, b.bed_max_c, b.dry_c, b.dry_h, b.calibrated], [200, 220, 55, 60, 50, 6, 1]);
   assert.throws(() => api['filaments.save']({ ...b, nozzle_min_c: 240, nozzle_max_c: 200 }), /en düşük/);
   assert.throws(() => api['filaments.save']({ ...b, bed_max_c: 400 }), /0–150/);
+});
+
+// ---------------------------------------------------------------- 0.16.1
+test('G15: ağzı 55–70° sarkan PLA+ vazo → "Desteksiz denenebilir" (Orta), destekli ikinci seçenek', () => {
+  const r = analyzeRisk(require('./vase-model')({ U: 240, V: 60, flare: 2 }), RP);
+  const h = r.overhang_hist_cm2, sum = (a, b) => h.slice(a / 5, b / 5).reduce((s, v) => s + v, 0);
+  assert.ok(sum(55, 70) > 50, `55–70° ${sum(55, 70)} cm²`); // gerçek vazodaki gibi büyük, sınırdaki sarkma
+  assert.ok(sum(70, 90) < 1);
+  const a = advise({ risk: r, dims: { width_mm: 100, depth_mm: 100, height_mm: 178 }, printer: S1, filament: { name: 'Filamix PLA+', brand: 'Filamix', material: 'PLA+' }, goal: 'dengeli', usage: 'dekoratif' });
+  const s = get(a, 'support');
+  assert.equal(s.text, 'Desteksiz denenebilir');
+  assert.equal(s.confidence, 'Orta');
+  assert.match(s.codes, /^G15/);
+  assert.match(s.alt, /^Destekli: .*eşik 55°/);
+  assert.match(a.text, /İkinci seçenek: Destekli/);
+});
+
+test('G15 uygulanmaz: 70° üstü büyük sarkma, yüzen ada veya büyük düz alt yüzey varsa destek önerisi kalır', () => {
+  const r = analyzeRisk(require('./vase-model')({ U: 240, V: 60, flare: 5 }), RP);
+  assert.ok(r.overhang_hist_cm2.slice(14).reduce((s, v) => s + v, 0) > 100);
+  const fil = { brand: 'Filamix', material: 'PLA+' };
+  const big = get(advise({ risk: r, dims: {}, printer: S1, filament: fil }), 'support');
+  assert.match(big.text, /eşik 55°/);
+  assert.ok(!big.alt);
+  // Sınırdaki sarkma + yüzen ada → G14 ile destek
+  const hist = new Array(18).fill(0); hist[12] = 40;
+  const isl = get(advise({ risk: { ...PLAIN, islands: 1, overhang_groups: 1, overhang_hist_cm2: hist }, dims: DIMS, printer: S1, filament: fil }), 'support');
+  assert.match(isl.codes, /G14/);
+  assert.notEqual(isl.text, 'Desteksiz denenebilir');
+  // Sınırdaki sarkma + büyük düz alt yüzey → normal destek (G4)
+  const flat = get(advise({ risk: { ...PLAIN, overhang_groups: 1, largest_flat_overhang_cm2: 5, overhang_hist_cm2: hist }, dims: DIMS, printer: S1, filament: fil }), 'support');
+  assert.match(flat.text, /^Normal/);
+  assert.match(flat.codes, /G4/);
+});
+
+test('test edilmiş sarkma açısı G2/G15 yerine geçer (güven Yüksek, "sarkma testinizle")', () => {
+  const hist = new Array(18).fill(0); hist[12] = 40; // 60–65° arası 40 cm²
+  const risk = { ...PLAIN, overhang_groups: 1, overhang_hist_cm2: hist };
+  const fil = { material: 'PLA' };
+  // Test açısı 65° → eşiği aşan sarkma yok → destek yok
+  const ok = get(advise({ risk, dims: DIMS, printer: { ...S1, overhang_tests: '{"PLA":65}' }, filament: fil }), 'support');
+  assert.equal(ok.text, 'Yok');
+  assert.equal(ok.confidence, 'Yüksek');
+  assert.match(ok.reason, /sarkma testinizle belirlendi/);
+  assert.equal(ok.codes, 'Test');
+  // Test açısı 50° → G15 uygulanmaz, destek önerilir
+  const a = advise({ risk, dims: DIMS, printer: { ...S1, overhang_tests: { PLA: 50 } }, filament: fil });
+  assert.match(get(a, 'support').text, /eşik 50°/);
+  assert.match(get(a, 'support_slicer').text, /^40°/);
+  // Başka malzemenin testi PLA'yı etkilemez
+  const other = get(advise({ risk, dims: DIMS, printer: { ...S1, overhang_tests: { PETG: 70 } }, filament: fil }), 'support');
+  assert.equal(other.text, 'Desteksiz denenebilir');
+});
+
+test('çok renk birimi: yazıcıdaki alan marka tahmininin yerine geçer; boşsa tahmin', () => {
+  const abs = { material: 'ABS' }, tpu = { material: 'TPU' };
+  const base = { risk: PLAIN, dims: DIMS, multicolor: true };
+  // ACE 2 Pro 65 °C kurutur → ABS için A1 yok; TPU uyumu bilinmiyor → yumuşak uyarı
+  const ace2 = advise({ ...base, printer: { ...S1, multi_unit: 'ACE 2 Pro' }, filament: abs });
+  assert.ok(!codes(ace2).includes('A1'));
+  const t2 = advise({ ...base, printer: { ...S1, multi_unit: 'ACE 2 Pro' }, filament: tpu }).warnings.find((w) => w.code === 'A2 · Y2');
+  assert.equal(t2.level, 'warn');
+  // CFS (Anycubic yazıcıda bile) → TPU beslenemez
+  const cfs = advise({ ...base, printer: { ...S1, multi_unit: 'CFS' }, filament: tpu }).warnings.find((w) => w.code === 'A2 · Y2');
+  assert.equal(cfs.level, 'bad');
+  assert.match(cfs.text, /CFS/);
+  // "Yok" → birim uyarıları yok, bilgi notu var
+  const none = advise({ ...base, printer: { ...S1, multi_unit: 'Yok' }, filament: abs });
+  assert.ok(!codes(none).includes('A1'));
+  assert.ok(codes(none).includes('Birim'));
+  // Boş → markadan tahmin (Anycubic → ACE Pro)
+  assert.ok(codes(advise({ ...base, printer: S1, filament: abs })).includes('A1'));
+});
+
+test('yazıcı kartı: çok renk birimi ve test açıları kaydedilir, doğrulanır, başka kayıtta korunur (v12)', async () => {
+  const db = await Database.open(null);
+  const api = createServices(db);
+  const p = api['printers.save']({ name: 'S1', multi_unit: 'ACE Pro', overhang_tests: { PLA: '60', PETG: '', ABS: 45 } });
+  assert.equal(p.multi_unit, 'ACE Pro');
+  assert.deepEqual(JSON.parse(p.overhang_tests), { PLA: 60, ABS: 45 });
+  // Alanları göndermeyen kayıt (ör. kullanımdan kaldır) değerleri silmez
+  const q = api['printers.save']({ id: p.id, name: 'S1', active: 1 });
+  assert.equal(q.multi_unit, 'ACE Pro');
+  assert.deepEqual(JSON.parse(q.overhang_tests), { PLA: 60, ABS: 45 });
+  const e = api['printers.save']({ id: p.id, name: 'S1', multi_unit: '', overhang_tests: {} });
+  assert.equal(e.multi_unit, null);
+  assert.equal(e.overhang_tests, null);
+  assert.throws(() => api['printers.save']({ name: 'X', multi_unit: 'Uydurma' }), /listede yok/);
+  assert.throws(() => api['printers.save']({ name: 'X', overhang_tests: { PLA: 95 } }), /10–89/);
 });

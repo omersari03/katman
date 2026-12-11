@@ -1,5 +1,12 @@
 # İlerleme raporu
 
+## Sürüm 0.16.1 — Danışman düzeltmeleri (11.12.2026)
+- **G15 sınırdaki sarkma** (bilgi bankası güncellemesi): eşiği aşan sarkmanın tamamı eşik–70° arasındaysa, 70° üstü 1 cm²'den azsa, yüzen ada ve büyük düz alt yüzey yoksa öneri "Desteksiz denenebilir" (güven Orta, G15). Destekli seçenek aynı satırda "İkinci seçenek" olarak görünür ve kopyalanan metne girer. Dayanak: Filamix PLA+ vazo (45–70° ≈ 72 cm²) Kobra S1'de desteksiz sorunsuz basıldı; 0.16.0 bu vazoya destek öneriyordu. 70° üstü büyük sarkma, yüzen ada veya büyük düz alt yüzey varsa destek önerisi değişmedi.
+- **Yazıcılarım → Çok renk birimi** (isteğe bağlı: Yok / ACE Pro / ACE 2 Pro / AMS / AMS lite / AMS 2 Pro / CFS / MMU3 / Diğer). Doluysa danışman marka tahmini yerine bunu kullanır; boşsa tahmin sürer. Kurutma (A1) birimin en yüksek kurutma sıcaklığına göre (ACE Pro 55 °C, ACE 2 Pro 65 °C); TPU uyumu bilgi bankasında olmayan birimlerde (ACE 2 Pro, AMS, AMS 2 Pro, Diğer) kesin hüküm yerine "üreticiyi kontrol edin" uyarısı. "Yok" seçiliyken çok renk işaretlenirse not düşer.
+- **Yazıcılarım → Test edilmiş sarkma açısı** (malzeme başına PLA/PETG/ABS/ASA/TPU, dikeyden 10–89°). Doluysa o yazıcı + malzeme için G2 ve G15 yerine kullanılır; "Neden"de "sarkma testinizle belirlendi", güven Yüksek; dilimleyiciye yazılacak açı da buna göre.
+- Veritabanı v12 (`printers.multi_unit`, `printers.overhang_tests`), güncelleme öncesi otomatik yedek. Alanları göndermeyen kayıtlar (ör. kullanımdan kaldırma) değerleri silmez. Yazıcı ayrıntısında da görünür.
+- Testler: 5 yeni (G15 vazosu, G15'in uygulanmadığı üç durum, test açısı, çok renk birimi, yazıcı kartı v12). `tests/vase-model.js`'e isteğe bağlı `flare` (ağız açılımı; varsayılan aynı). 0.16.0'daki G3 testinin sarkması 65–70°'den 75–80°'ye taşındı (yeni G15 kuralı 65–70°'yi doğru olarak "desteksiz denenebilir" sayıyor). Toplam 121/121.
+
 ## Sürüm 0.16.0 — Baskı Danışmanı: ayar önerisi, gerekçe ve güven (11.12.2026)
 - Model analizi penceresinde yeni **Baskı Danışmanı** bölümü. Seçimler: yazıcı (Yazıcılarım), filament, hedef (Kalite / Dengeli / Hız / Dayanım / Seri üretim), kullanım (Dekoratif / Standart / Fonksiyonel / Yük taşıyan / Esnek), çok renkli.
 - Çıktı bir tablo: Ayar | Öneri | Neden | Güven | Kural. Kapsadığı ayarlar: katman, duvar, üst/alt, dolgu ve desen, destek ve eşik, dilimleyiciye yazılacak eşik (Orca ailesi tabladan ölçer, Y5), brim, nozul/tabla sıcaklığı, fan, kurutma. Altında ayrı bir **Uyarılar** listesi; **Kopyala** düğmesi düz metni panoya alır.

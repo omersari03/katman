@@ -307,6 +307,8 @@ L.openPrinter = async (id, onChange) => {
         <dt>Maks. oda</dt><dd>${p.max_chamber_c ? mm(p.max_chamber_c) + ' °C' : '—'}</dd>
         <dt>Ortalama güç</dt><dd>${p.power_w ? L.num(p.power_w, 0) + ' W' : '—'}</dd>
         <dt>Nozzle çapı</dt><dd>${p.nozzle_mm ? L.num(p.nozzle_mm, 2) + ' mm' : '—'}</dd>
+        <dt>Çok renk birimi</dt><dd>${L.esc(p.multi_unit || '—')}</dd>
+        <dt>Test edilmiş sarkma</dt><dd>${L.esc(Object.entries(L.printerTests(p)).map(([k, x]) => `${k} ${L.num(x)}°`).join(' · ') || '—')}</dd>
         <dt>Takılı filament</dt><dd>${L.esc(p.filament_name || '—')}</dd></dl>
         ${p.note ? `<div class="note-box mt-s">${L.esc(p.note)}</div>` : ''}</div></div>
     </div>`;
@@ -322,6 +324,9 @@ L.openPrinter = async (id, onChange) => {
 };
 
 // ---------------------------------------------------------------- yazıcılarım
+L.MULTI_UNITS = ['Yok', 'ACE Pro', 'ACE 2 Pro', 'AMS', 'AMS lite', 'AMS 2 Pro', 'CFS', 'MMU3', 'Diğer'];
+L.TESTED_MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU'];
+L.printerTests = (p) => { try { return (p && p.overhang_tests && JSON.parse(p.overhang_tests)) || {}; } catch (_) { return {}; } };
 L.printerForm = async (p, done) => {
   const [catalog, filaments] = await Promise.all([L.call('printerCatalog.list'), L.call('filaments.list')]);
   const v = p || { status: 'bosta' };
@@ -345,11 +350,17 @@ L.printerForm = async (p, done) => {
       { name: 'filament_id', label: 'Takılı filament', type: 'select', options: [['', '— Takılı değil —'], ...filaments.filter((f) => f.active || f.id === v.filament_id).sort(L.filamentSort).map((f) => L.filamentOption(f))], value: v.filament_id || '', col: 'c4' },
       { name: 'status', label: 'Durum', type: 'select', options: Object.entries(L.PRINTER_LABEL), value: v.status || 'bosta', col: 'c4' },
       { name: 'note', label: 'Not', value: v.note || '' },
+      { type: 'section', label: 'Baskı Danışmanı için (isteğe bağlı)' },
+      { name: 'multi_unit', label: 'Çok renk birimi', type: 'select', options: [['', '— Belirtilmedi (markadan tahmin) —'], ...L.MULTI_UNITS], value: v.multi_unit || '', col: 'c4', help: 'Danışman kurutma ve TPU uyarılarını bu birime göre verir.' },
+      { type: 'section', label: 'Test edilmiş sarkma açısı (dikeyden °; sarkma testiyle bulduğunuz, desteksiz temiz basılan en büyük açı). Doluysa danışman bu yazıcı + malzeme için bunu kullanır.' },
+      ...L.TESTED_MATERIALS.map((mt) => ({ name: `ot_${mt}`, label: mt, type: 'number', suffix: '°', value: L.printerTests(v)[mt] ?? '', col: 'c2' })),
       ...(p ? [{ name: 'active', label: 'Kullanımda (pasif yazıcı üretim hattında görünmez)', type: 'check', value: p.active !== 0 }] : []),
     ],
     onSubmit: async (f) => {
       if (!String(f.name || '').trim()) { L.toast('Yazıcı adı zorunludur.', 'error'); return false; }
-      const saved = await L.call('printers.save', { ...f, id: p ? p.id : null, catalog_id: f.catalog_id ? Number(f.catalog_id) : null, filament_id: f.filament_id ? Number(f.filament_id) : null, active: p ? (f.active ? 1 : 0) : 1 });
+      const overhang_tests = {};
+      for (const mt of L.TESTED_MATERIALS) { if (f[`ot_${mt}`] !== null && f[`ot_${mt}`] !== '') overhang_tests[mt] = f[`ot_${mt}`]; delete f[`ot_${mt}`]; }
+      const saved = await L.call('printers.save', { ...f, overhang_tests, id: p ? p.id : null, catalog_id: f.catalog_id ? Number(f.catalog_id) : null, filament_id: f.filament_id ? Number(f.filament_id) : null, active: p ? (f.active ? 1 : 0) : 1 });
       L.toast(`${saved.name} kaydedildi.`, 'success');
       if (done) done(saved);
     },
