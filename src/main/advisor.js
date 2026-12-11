@@ -176,8 +176,10 @@ function advise(input) {
   if (flat >= T.flat_large_cm2) { type = 'Normal (grid)'; tCode = 'G4'; }
   else if ((risk.overhang_groups || 0) >= T.tree_min_groups) { type = 'Ağaç (organic)'; tCode = 'G3'; }
   else if (G.support === 'agac') { type = 'Ağaç (organic)'; tCode = `Hedef: ${G.label}`; }
-  // G15: test açısı yoksa; eşiği aşan sarkmanın tamamı eşik–70° arasında, 70° üstü < 1 cm², ada ve büyük düz yüzey yok
-  const borderline = needed && !tested && hist && islands === 0 && thr < T.g15_max_deg
+  // G15: test açısı yoksa, yalnız PLA/PLA+; eşiği aşan sarkmanın tamamı eşik–70° arasında, 70° üstü < 1 cm², ada ve büyük düz yüzey yok
+  // G15 yalnız kuraldaki malzemelerde (PLA/PLA+; kanıt yalnız Filamix PLA+)
+  const g15Mats = (RULES.rules.find((r) => r.code === 'G15') || {}).materials || [];
+  const borderline = needed && !tested && hist && g15Mats.includes(mat.fam) && islands === 0 && thr < T.g15_max_deg
     && over70 < T.g15_over_max_cm2 && flat < T.flat_large_cm2;
   if (!needed) {
     sText = 'Yok'; sConf = tested ? 'Yüksek' : thrCode === 'G1' ? 'Yüksek' : 'Orta'; sCodes = [thrCode];

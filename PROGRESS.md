@@ -1,5 +1,10 @@
 # İlerleme raporu
 
+## Sürüm 0.16.2 — Danışman: G15 malzeme kısıtı, Filamix PLA+ (11.12.2026)
+- **G15 yalnız PLA/PLA+** (gerçek vazo kontrolünde eSUN PETG için de "Desteksiz denenebilir" çıkıyordu; kanıt yalnız Filamix PLA+). PETG, ABS, ASA ve TPU'da 0.16.0'daki destek önerisi aynen geçerli; yazıcıda o malzeme için test açısı girilmişse o kullanılır. Kural dosyasında G15'e `materials: ["PLA"]` eklendi; bilgi bankası metni de güncellendi (ayrı commit).
+- **Marka tablosu:** Filamix normal PLA+ satırı (nozul 210–230 °C, tabla 60 °C, kaynak "Makara etiketi (Ömer, 11.12.2026)"). Hyper PLA+ satırı önce eşleşir; adında/malzemesinde "PLA+" geçen diğer Filamix filamentleri bu satırı alır, düz PLA genel aralıkta kalır.
+- Testler: 2 yeni (sınırdaki vazo PLA+ ↔ PETG/ABS/ASA/TPU ve PETG test açısı; Filamix PLA+ 220/60 °C, güven Orta, Hyper ayrımı). Toplam 123/123.
+
 ## Sürüm 0.16.1 — Danışman düzeltmeleri (11.12.2026)
 - **G15 sınırdaki sarkma** (bilgi bankası güncellemesi): eşiği aşan sarkmanın tamamı eşik–70° arasındaysa, 70° üstü 1 cm²'den azsa, yüzen ada ve büyük düz alt yüzey yoksa öneri "Desteksiz denenebilir" (güven Orta, G15). Destekli seçenek aynı satırda "İkinci seçenek" olarak görünür ve kopyalanan metne girer. Dayanak: Filamix PLA+ vazo (45–70° ≈ 72 cm²) Kobra S1'de desteksiz sorunsuz basıldı; 0.16.0 bu vazoya destek öneriyordu. 70° üstü büyük sarkma, yüzen ada veya büyük düz alt yüzey varsa destek önerisi değişmedi.
 - **Yazıcılarım → Çok renk birimi** (isteğe bağlı: Yok / ACE Pro / ACE 2 Pro / AMS / AMS lite / AMS 2 Pro / CFS / MMU3 / Diğer). Doluysa danışman marka tahmini yerine bunu kullanır; boşsa tahmin sürer. Kurutma (A1) birimin en yüksek kurutma sıcaklığına göre (ACE Pro 55 °C, ACE 2 Pro 65 °C); TPU uyumu bilgi bankasında olmayan birimlerde (ACE 2 Pro, AMS, AMS 2 Pro, Diğer) kesin hüküm yerine "üreticiyi kontrol edin" uyarısı. "Yok" seçiliyken çok renk işaretlenirse not düşer.

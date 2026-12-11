@@ -252,3 +252,39 @@ test('yazıcı kartı: çok renk birimi ve test açıları kaydedilir, doğrulan
   assert.throws(() => api['printers.save']({ name: 'X', multi_unit: 'Uydurma' }), /listede yok/);
   assert.throws(() => api['printers.save']({ name: 'X', overhang_tests: { PLA: 95 } }), /10–89/);
 });
+
+// ---------------------------------------------------------------- 0.16.2
+test('G15 yalnız PLA/PLA+: aynı sınırdaki vazo PETG ile destek önerisi alır', () => {
+  const r = analyzeRisk(require('./vase-model')({ U: 240, V: 60, flare: 2 }), RP);
+  const dims = { width_mm: 100, depth_mm: 100, height_mm: 178 };
+  const pla = get(advise({ risk: r, dims, printer: S1, filament: { brand: 'Filamix', material: 'PLA+' } }), 'support');
+  assert.equal(pla.text, 'Desteksiz denenebilir');
+  for (const material of ['PETG', 'ABS', 'ASA', 'TPU']) {
+    const s = get(advise({ risk: r, dims, printer: S1, filament: { brand: 'eSUN', material } }), 'support');
+    assert.notEqual(s.text, 'Desteksiz denenebilir', material);
+    assert.match(s.text, /eşik 45°/, material);
+    assert.doesNotMatch(s.codes, /G15/, material);
+    assert.ok(!s.alt, material);
+  }
+  // PETG için test açısı girilmişse o kullanılır
+  const t = get(advise({ risk: r, dims, printer: { ...S1, overhang_tests: { PETG: 75 } }, filament: { material: 'PETG' } }), 'support');
+  assert.equal(t.text, 'Yok');
+  assert.match(t.reason, /sarkma testinizle/);
+});
+
+test('Filamix normal PLA+: marka tablosu 210–230 / 60 °C; Hyper PLA+ kendi satırını alır', () => {
+  const base = { risk: PLAIN, dims: DIMS, printer: S1, goal: 'dengeli', usage: 'standart' };
+  const a = advise({ ...base, filament: { name: 'Filamix PLA+ Beyaz', brand: 'Filamix', material: 'PLA+' } });
+  const noz = get(a, 'nozzle'), bed = get(a, 'bed');
+  assert.equal(noz.text, '220 °C');
+  assert.equal(bed.text, '60 °C');
+  for (const s of [noz, bed]) {
+    assert.equal(s.confidence, 'Orta');
+    assert.match(s.reason, /marka\/seri tablosu: Makara etiketi \(Ömer, 11\.12\.2026\)/);
+  }
+  const h = advise({ ...base, filament: { name: 'Filamix Hyper PLA+', brand: 'Filamix', material: 'PLA+' } });
+  assert.match(get(h, 'bed').reason, /Hyper PLA\+/);
+  assert.match(get(h, 'nozzle').reason, /190–230/);
+  // Filamix, PLA+ olmayan düz PLA → genel aralık
+  assert.match(get(advise({ ...base, filament: { brand: 'Filamix', material: 'PLA' } }), 'nozzle').reason, /genel aralığı/);
+});
