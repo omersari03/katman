@@ -126,8 +126,9 @@ Atölyede üç marka kullanılıyor: Filamix, eSUN ve Porima; malzemeler PLA, PE
 | eSUN | PETG | 230–260 | 75–91 | Kobra S1 Anycubic genel değerinden (60–70) daha sıcak tabla ister |
 | eSUN | ABS+ | 230–270 | 95–111 | Fan %0, kapalı kasa, 200 mm/s altı |
 | eSUN | ASA+ | 250–280 | 100–110 | Kobra S1 sınırlarının (320 / 120 °C) içinde |
+| Filamix | PLA+ | 210–230 | 60 | Makara etiketi (Ömer, 11.12.2026); vazo kanıtı bu filamentle |
 | Filamix | Hyper PLA+ | 190–230 | 45–60 | Yüksek hız serisi; fan %100 |
-| Filamix | PLA+, Hyper PETG, TPU 95A | — | — | Makara etiketinden girilecek |
+| Filamix | Hyper PETG, TPU 95A | — | — | Makara etiketinden girilecek |
 | Porima | PLA | Etikete göre (satıcı bilgisi çelişkili) | Etikete göre | Bkz. Türk filament üreticileri |
 | Porima | PETG | 230–260 | 70–100 |  |
 | Porima | ABS | — | — | Makara etiketinden girilecek |
@@ -149,7 +150,7 @@ Geometri kuralları modelin şeklinden çıkar ve en güvenilir kısımdır. Kat
 
 | Kod | Ölçüm | Eşik | Ayar | Gerekçe | Güven |
 | --- | --- | --- | --- | --- | --- |
-| G1 | Sarkma açısı (dikeyden) | > 45° | Destek aç | 45°'de her katman altındakine yaklaşık %50 oturur; temkinli eşik budur. Yazıcılar ayara göre 45–60° basabilir. | Yüksek |
+| G1 | Sarkma açısı (dikeyden) | > 45° | Destek aç | 45°'de her katman altındakine yaklaşık %50 oturur; temkinli eşik budur; yalnızca malzeme bilinmiyorsa kullanılır (biliniyorsa G2). Yazıcılar ayara göre 45–60° basabilir. | Yüksek |
 | G2 | Sarkma açısı + malzeme | PLA/PLA+ 55° (kanıt: Filamix PLA+ vazo), ABS/ASA 45° | Eşiği malzemeye göre ayarla; malzeme biliniyorsa G1'in yerine geçer | PLA iyi soğutmayla daha dik sarkmayı kaldırır; ABS/ASA daha az soğutulduğu için daha düşük eşik ister. | Orta |
 | G3 | Sarkma bölgelerinin dağılımı | Çok sayıda küçük, dağınık bölge (figür, hayvan) | Ağaç (organic) destek | Dallar yalnız uçlardan değer; daha az iz ve malzeme. | Orta |
 | G4 | Sarkma bölgelerinin şekli | Büyük ve düz alt yüzey (mekanik parça) | Normal (grid) destek | Düz alt yüzeyi daha düzgün taşır. | Orta |
@@ -166,6 +167,8 @@ Geometri kuralları modelin şeklinden çıkar ve en güvenilir kısımdır. Kat
 **Yön seçimi (G0):** OrcaSlicer'ın otomatik yön özelliği aday yönleri üretir ve her birini sarkma alanı, tabla teması, destek ara yüzeyi ve kontur karmaşıklığına göre puanlar; en düşük puanı seçer. Katman'ın yön önerisi aynı ölçütleri kullanacak. Dayanım önemliyse yön, yükün katmanları ayırmayacağı şekilde seçilmeli (bkz. Dayanım kuralları).
 
 **Açı birimi tuzağı:** Katman açıyı dikeyden ölçüyor (45°). Bambu Studio ve OrcaSlicer ailesi (Anycubic Slicer Next dahil) destek eşiğini tabladan ölçer; varsayılanı 30°'dir. Ayar önerisi Anycubic'e yazılırken bu dönüşüm doğru yapılmalı.
+
+**Sınırdaki sarkma (G15, güven: Orta):** Malzeme eşiğini aşan sarkmanın tamamı eşik ile 70° arasındaysa, 70°'nin üstü 1 cm²'den azsa, yüzen ada ve büyük düz alt yüzey yoksa danışman "destek gerekli" demez. Bunun yerine "desteksiz denenebilir" der ve destekli seçeneği ikinci seçenek olarak gösterir. Dayanak: Filamix PLA+ ile Kobra S1'de basılan vazoda 45–70° arası ≈ 72 cm² sarkma desteksiz ve sorunsuz basıldı (tek kanıt). Yazıcı + malzeme için sarkma testi yapıldığında test sonucu bu kuralın ve G2'nin yerine geçer.
 
 Kaynaklar: [Prusa — 3D baskı için modelleme](https://help.prusa3d.com/en/article/modeling-with-3d-printing-in-mind_164135/), [UMD — 45° kuralı](https://dozuki.umd.edu/Guide/PrusaSlicer:+Generating+Supports+II/907), [Polymaker — destek yapıları](https://wiki.polymaker.com/the-basics/3d-slicers/support-structures), [PrintPal — ağaç ve normal destek](https://printpal.io/wiki/supports-guide), [Hubs — FDM tasarımı](https://3dhubs.com/knowledge-base/how-design-parts-fdm-3d-printing?action/), [Xometry — FDM rehberi](https://www.xometry.com/blog/fdm-mini-guide), [OrcaSlicer — katman yüksekliği](https://www.orcaslicer.com/wiki/print_settings/quality/quality_settings_layer_height), [Prusa — brim](https://help.prusa3d.com/article/skirt-and-brim_133969), [OrcaSlicer — otomatik yön](https://www.orcaslicer.com/wiki/print_prepare/prepare_auto_orient)
 
