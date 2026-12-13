@@ -24,16 +24,16 @@ L.pages.panel = async (view) => {
     <li><a href="#/stok">Filament</a> ekleyin (kg fiyatı ve stok).</li><li><a href="#/urunler">Ürünlerinizi</a> gramaj ve baskı süresiyle ekleyin; maliyet otomatik hesaplanır.</li>
     <li><a href="#/yeni-siparis">Yeni sipariş</a> ekranından ilk siparişinizi oluşturun.</li></ol></div></div>` : ''}
   <div class="grid g4">
-    ${stat('Bugünkü satış', L.money(d.today_summary.revenue_kurus), `${d.today_summary.order_count} sipariş`, 'cart', 'var(--gold)', '#/siparisler')}
-    ${stat('Son 7 gün', L.money(d.week_summary.revenue_kurus), `${d.week_summary.order_count} sipariş`, 'trend', 'var(--blue)')}
-    ${stat('Bu ay ciro', L.money(m.revenue_kurus), `Yıllık: ${L.money(d.year_summary.revenue_kurus)}`, 'chart', 'var(--purple)', '#/raporlar')}
+    ${stat('Bugünkü satış', L.money(d.today_summary.revenue_kurus), `${d.today_summary.order_count} sipariş`, 'cart', 'var(--accent)', '#/siparisler')}
+    ${stat('Son 7 gün', L.money(d.week_summary.revenue_kurus), `${d.week_summary.order_count} sipariş`, 'trend', 'var(--accent)')}
+    ${stat('Bu ay ciro', L.money(m.revenue_kurus), `Yıllık: ${L.money(d.year_summary.revenue_kurus)}`, 'chart', 'var(--accent)', '#/raporlar')}
     ${stat('Bekleyen tahsilat', L.money(d.receivables_kurus), 'Müşterilerden alacak', 'clock', 'var(--orange)', '#/siparisler/odeme-acik')}
   </div>
   <div class="grid g4 mt">
     ${stat('Seçili aralık brüt kâr', pc(r.gross_profit_kurus), `Marj ${L.pct(r.gross_margin)} · Ciro ${L.money(r.revenue_kurus)}`, 'money', 'var(--green)')}
-    ${stat('Vergi öncesi işletme kârı', pc(r.operating_profit_kurus), `Giderler ${L.money(r.expense_pl_kurus)} · Marj ${L.pct(r.operating_margin)}`, 'wallet', 'var(--teal)', '#/finans')}
+    ${stat('Vergi öncesi işletme kârı', pc(r.operating_profit_kurus), `Giderler ${L.money(r.expense_pl_kurus)} · Marj ${L.pct(r.operating_margin)}`, 'wallet', 'var(--green)', '#/finans')}
     ${stat('Tahsil edilen (aralık)', L.money(r.collected_kurus - r.refunds_kurus), `İadeler ${L.money(r.refunds_kurus)}`, 'check', 'var(--cyan)', '#/finans')}
-    ${stat('Kasa + banka', L.money(d.cash_total_kurus), d.accounts.map((a) => `${L.esc(a.name)}: ${L.moneyShort(a.balance_kurus)}`).join(' · '), 'wallet', 'var(--bronze)', '#/finans')}
+    ${stat('Kasa + banka', L.money(d.cash_total_kurus), d.accounts.map((a) => `${L.esc(a.name)}: ${L.moneyShort(a.balance_kurus)}`).join(' · '), 'wallet', 'var(--cyan)', '#/finans')}
   </div>
   <div class="grid g-2-1 mt">
     <div class="card"><h3>Satış ve tahsilat <small>son 30 gün / seçili aralık</small></h3><div id="salesChart"></div></div>
@@ -55,7 +55,7 @@ L.pages.panel = async (view) => {
   L.chart(L.$('#salesChart', view), {
     labels: series.map((x) => x.date.slice(8, 10) + '.' + x.date.slice(5, 7)),
     series: [
-      { name: 'Ciro', color: 'var(--gold)', values: series.map((x) => x.revenue_kurus) },
+      { name: 'Ciro', color: 'var(--accent)', values: series.map((x) => x.revenue_kurus) },
       { name: 'Tahsilat', color: 'var(--cyan)', type: 'line', values: series.map((x) => x.collected_kurus) },
     ],
   });

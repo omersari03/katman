@@ -4,28 +4,28 @@
 L.print = {};
 const PRINT_CSS = `
   * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #3B2A1E; margin: 0; font-size: 12px; }
-  .serif { font-family: 'Palatino Linotype', Georgia, serif; }
-  .head { display: flex; align-items: center; gap: 16px; border-bottom: 2px solid #B8863B; padding-bottom: 12px; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #2B2340; margin: 0; font-size: 12px; }
+  .serif { font-weight: 600; }
+  .head { display: flex; align-items: center; gap: 16px; border-bottom: 2px solid #7B2FE0; padding-bottom: 12px; }
   .head img { width: 74px; height: 74px; border-radius: 50%; object-fit: cover; }
-  .head h1 { font-family: 'Palatino Linotype', Georgia, serif; font-weight: 500; font-size: 24px; margin: 0; color: #8A5A2B; letter-spacing: 2px; }
-  .muted { color: #8C7563; }
+  .head h1 { font-weight: 700; font-size: 24px; margin: 0; color: #5E1FB8; }
+  .muted { color: #6A6280; }
   table { width: 100%; border-collapse: collapse; margin-top: 14px; }
-  th { text-align: left; background: #F4E6CC; color: #8A5A2B; padding: 7px 8px; font-size: 11px; }
-  td { padding: 7px 8px; border-bottom: 1px solid #EADBC8; vertical-align: top; }
+  th { text-align: left; background: #EFE6FD; color: #5E1FB8; padding: 7px 8px; font-size: 11px; }
+  td { padding: 7px 8px; border-bottom: 1px solid #E4E0F0; vertical-align: top; }
   .n { text-align: right; white-space: nowrap; }
   .tot td { border: 0; padding: 3px 8px; }
-  .tot .big td { font-size: 16px; font-weight: 700; border-top: 2px solid #B8863B; padding-top: 8px; }
-  .box { border: 1px solid #EADBC8; border-radius: 10px; padding: 10px 12px; }
+  .tot .big td { font-size: 16px; font-weight: 700; border-top: 2px solid #7B2FE0; padding-top: 8px; }
+  .box { border: 1px solid #E4E0F0; border-radius: 10px; padding: 10px 12px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
-  .foot { margin-top: 26px; text-align: center; color: #8C7563; font-size: 11px; }
+  .foot { margin-top: 26px; text-align: center; color: #6A6280; font-size: 11px; }
 `;
 const docHtml = (title, body, extraCss = '') => `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${L.esc(title)}</title><style>${PRINT_CSS}${extraCss}</style></head><body>${body}</body></html>`;
 
 L.print.orderSummary = (o) => {
   const s = L.state.settings;
   const body = `
-  <div class="head"><img src="${L.logoUrl()}"><div style="flex:1"><h1>${L.esc(s.business_name)}</h1><div class="muted serif" style="font-style:italic">${L.esc(s.business_tagline || '')}</div></div>
+  <div class="head"><img src="${L.logoUrl()}"><div style="flex:1"><h1>${L.esc(s.business_name)}</h1><div class="muted">${L.esc(s.business_tagline || '')}</div></div>
     <div style="text-align:right"><div class="serif" style="font-size:18px">Sipariş Özeti</div><div><b>${L.esc(o.order_no)}</b></div><div class="muted">${L.date(o.order_date)}</div></div></div>
   <div class="grid">
     <div class="box"><div class="muted" style="font-size:10px;letter-spacing:1px">ALICI</div><b>${L.esc(o.ship_name)}</b><br>${L.esc(o.ship_phone || '')}<br>${L.esc(o.ship_address || '')}<br>${L.esc([o.ship_district, o.ship_city].filter(Boolean).join(' / '))} ${L.esc(o.ship_postal || '')}</div>
@@ -59,18 +59,18 @@ L.print.shippingLabel = (o) => {
     <div class="meta"><div>Sipariş: <b>${L.esc(o.order_no)}</b></div><div>${L.esc(o.cargo_company || '')} ${L.esc(o.tracking_no || '')}</div><div>${o.balance_kurus && o.payment_status !== 'Tamamı ödendi' ? `Tahsil edilecek: <b>${L.money(o.balance_kurus)}</b>` : ''}</div></div>
   </div>`;
   const css = `@page { size: 100mm 150mm; margin: 4mm; }
-    .label { width: 92mm; height: 142mm; border: 2px dashed #B8863B; border-radius: 6mm; padding: 6mm; display: flex; flex-direction: column; gap: 6mm; }
-    .from { display: flex; gap: 4mm; font-size: 10px; border-bottom: 1px solid #EADBC8; padding-bottom: 4mm; }
+    .label { width: 92mm; height: 142mm; border: 2px dashed #7B2FE0; border-radius: 6mm; padding: 6mm; display: flex; flex-direction: column; gap: 6mm; }
+    .from { display: flex; gap: 4mm; font-size: 10px; border-bottom: 1px solid #E4E0F0; padding-bottom: 4mm; }
     .from img { width: 16mm; height: 16mm; border-radius: 50%; object-fit: cover; }
     .to { flex: 1; } .to .name { font-size: 20px; font-weight: 700; margin: 2mm 0; } .to .addr { font-size: 15px; line-height: 1.35; } .to .tel { font-size: 15px; margin-top: 3mm; font-weight: 600; }
-    .meta { border-top: 1px solid #EADBC8; padding-top: 3mm; font-size: 11px; display: grid; gap: 1mm; }`;
+    .meta { border-top: 1px solid #E4E0F0; padding-top: 3mm; font-size: 11px; display: grid; gap: 1mm; }`;
   return docHtml(`Kargo etiketi ${o.order_no}`, body, css);
 };
 
 L.print.productionSheet = (o) => {
   const body = `<div class="head"><h1 style="font-size:20px">Üretim Föyü</h1><div style="margin-left:auto;text-align:right"><b>${L.esc(o.order_no)}</b><br>${L.esc(o.ship_name)}<br>${o.due_date ? 'Teslim: ' + L.date(o.due_date) : ''}${o.priority === 'acil' ? '<br><b style="color:#EF4444">ACİL</b>' : ''}</div></div>
   <table><thead><tr><th>Ürün</th><th>Varyasyon</th><th class="n">Adet</th><th class="n">Üretilen</th><th class="n">Gramaj (adet)</th><th class="n">Süre (adet)</th><th>Not</th><th>✓</th></tr></thead><tbody>
-  ${o.items.map((i) => `<tr><td><b>${L.esc(i.name)}</b></td><td>${L.esc(i.variant_name || '')}</td><td class="n">${i.qty}</td><td class="n">${i.produced_qty}</td><td class="n">${L.num(i.weight_g, 1)} g</td><td class="n">${L.minutes(i.print_minutes)}</td><td>${L.esc(i.note || '')}</td><td style="width:30px;border:1px solid #EADBC8"></td></tr>`).join('')}
+  ${o.items.map((i) => `<tr><td><b>${L.esc(i.name)}</b></td><td>${L.esc(i.variant_name || '')}</td><td class="n">${i.qty}</td><td class="n">${i.produced_qty}</td><td class="n">${L.num(i.weight_g, 1)} g</td><td class="n">${L.minutes(i.print_minutes)}</td><td>${L.esc(i.note || '')}</td><td style="width:30px;border:1px solid #E4E0F0"></td></tr>`).join('')}
   </tbody></table>${o.note ? `<div class="box" style="margin-top:14px"><b>Sipariş notu:</b> ${L.esc(o.note)}</div>` : ''}`;
   return docHtml(`Üretim ${o.order_no}`, `<div style="padding:8px">${body}</div>`);
 };
@@ -79,7 +79,7 @@ L.print.productionSheet = (o) => {
 L.print.quote = (q) => {
   const s = L.state.settings;
   const body = `
-  <div class="head"><img src="${L.logoUrl()}"><div style="flex:1"><h1>${L.esc(s.business_name)}</h1><div class="muted serif" style="font-style:italic">${L.esc(s.business_tagline || '')}</div></div>
+  <div class="head"><img src="${L.logoUrl()}"><div style="flex:1"><h1>${L.esc(s.business_name)}</h1><div class="muted">${L.esc(s.business_tagline || '')}</div></div>
     <div style="text-align:right"><div class="serif" style="font-size:18px">Fiyat Teklifi</div><div><b>${L.esc(q.no)}</b></div><div class="muted">${L.date(q.date)}</div></div></div>
   <div class="grid">
     <div class="box"><div class="muted" style="font-size:10px;letter-spacing:1px">SAYIN</div><b>${L.esc(q.customer || '—')}</b>${q.contact ? `<br>${L.esc(q.contact)}` : ''}</div>

@@ -565,7 +565,7 @@ L.riskHtml = (r) => {
       ${row('En ince duvar', mm(r.min_wall_mm, 2), r.thin_wall_pct ? `(yüzeyin %${L.num(r.thin_wall_pct, 1)}'i ${L.num(2 * r.params.line_mm, 2)} mm altı)` : '')}
       ${row('En uzun köprü', r.bridge_mm ? mm(r.bridge_mm) : dash, '(iki ucu dayalı)')}
       ${row('En uzun konsol', r.cantilever_mm ? mm(r.cantilever_mm) : dash, '(tek ucu dayalı)')}
-      ${row('Sarkma bölgesi', r.overhang_groups ? `${r.overhang_groups} bölge · en büyüğü ${L.num(r.largest_overhang_cm2, 2)} cm²` : dash)}
+      ${row('Sarkma bölgesi', r.overhang_groups ? `${L.num(r.overhang_groups)} bölge · en büyüğü ${L.num(r.largest_overhang_cm2, 2)} cm²` : dash)}
       ${row('Yüzen ada', r.islands ? `<b>${r.islands}</b>` : '0')}
       ${r.kucuk_ada ? row('Küçük ada', `${r.kucuk_ada} (desteksiz denenebilir, PLA/PLA+)`) : ''}
       ${r.eklem_boslugu ? row('Eklem / dar boşluk', `${r.eklem_boslugu} (ada sayılmadı)`) : ''}
@@ -741,12 +741,21 @@ L.ADV_GOALS = [['kalite', 'Kalite'], ['dengeli', 'Dengeli'], ['hiz', 'Hız'], ['
 L.ADV_USAGES = [['dekoratif', 'Dekoratif'], ['standart', 'Standart'], ['fonksiyonel', 'Fonksiyonel'], ['yuk', 'Yük taşıyan'], ['esnek', 'Esnek (TPU)']];
 L.advPrefs = L.advPrefs || { goal: 'dengeli', usage: 'standart', multicolor: false };
 
+// Uzun sürebilen model işi (arka planda hesaplanır): yenisi başlayınca veya pencere kapanınca eskisi durdurulur.
+L.modelJob = () => {
+  let id = null;
+  const cancel = () => { if (!id) return; L.sys('sys.stlCancel', { job: id }, { quiet: true }).catch(() => {}); id = null; };
+  return { start: () => { cancel(); id = L.uuid(); return id; }, done: (j) => { if (id === j) id = null; }, cancel };
+};
+L.BIG_MODEL = 500000; // üçgen; bundan büyük modellerde bekleme süresi ayrıca belirtilir
+
 // STL sonucunu gösterir; kullanıcı hangi değerlerin ürüne yazılacağını seçer.
 // res: { file, name, analysis, mesh }. Promise -> { analysis, mesh, apply: {...}, image } | null
 L.stlDialog = (res, { filamentId, printerId = null, productId = null, color, hasImage, note = '', noSupport = false }) => new Promise((resolve) => {
   let cur = res;
   let done = false;
   const opt = { highlight: true };
+  const riskJob = L.modelJob(), anJob = L.modelJob();
   const metrics = (a) => {
     const P = a.params;
     const row = (l, v) => `<tr><td>${l}</td><td>${v}</td></tr>`;
@@ -765,10 +774,11 @@ L.stlDialog = (res, { filamentId, printerId = null, productId = null, color, has
   };
   const m = L.modal({
     title: `Model analizi — ${L.esc(res.name || 'model')}`, size: 'xwide',
-    onClose: () => { if (!done) resolve(null); },
+    onClose: () => { riskJob.cancel(); anJob.cancel(); if (!done) resolve(null); },
     body: `<div class="grid g-2-1">
       <div>
         <div class="stl-stage"><canvas id="stlCv" width="720" height="520"></canvas>
+          <div class="stl-busy" id="stlBusy" role="status" hidden><span class="spin"></span> Yeni yöne göre hesaplanıyor…</div>
           <div class="stl-hint">Döndürmek için sürükleyin · <span style="color:#E2583E">■</span> destek gereken yüzeyler</div></div>
         <div class="row mt-s">
           <label class="field" style="flex:1"><span>Baskı yönü</span><select id="stlRot">${L.STL_ROTATIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
@@ -813,7 +823,7 @@ L.stlDialog = (res, { filamentId, printerId = null, productId = null, color, has
   });
   const root = m.root;
   const cv = L.$('#stlCv', root);
-  const viewer = L.stl.viewer(cv, () => cur.mesh, () => ({ color, highlight: opt.highlight, inverted: cur.analysis.inverted, overhangSin: -Math.sin((cur.analysis.params.overhang_deg * Math.PI) / 180) }));
+  const viewer = L.stl.viewer(cv, (light) => (light && cur.light) || cur.mesh, () => ({ color, highlight: opt.highlight, inverted: cur.analysis.inverted, overhangSin: -Math.sin((cur.analysis.params.overhang_deg * Math.PI) / 180) }));
   const show = () => { L.$('#stlMetrics', root).innerHTML = metrics(cur.analysis); };
   // Baskı riskleri: ayrı ve salt okunur; ürüne yazılmaz. Yön değişince yeniden hesaplanır.
   let riskSeq = 0;
@@ -861,23 +871,41 @@ L.stlDialog = (res, { filamentId, printerId = null, productId = null, color, has
     if (!box || !cur.file) return;
     const seq = ++riskSeq;
     lastRisk = null; loadAdvice();
-    box.innerHTML = '<p class="muted small" style="margin:4px 0">Baskı riskleri hesaplanıyor…</p>';
+    const big = cur.analysis.triangles > L.BIG_MODEL;
+    box.innerHTML = `<p class="muted small busy-line"><span class="spin"></span> Baskı riskleri hesaplanıyor…${big ? ' Model çok ayrıntılı olduğu için yarım dakikayı bulabilir; beklemeden ürüne aktarabilirsiniz.' : ''}</p>`;
+    const job = riskJob.start();
     try {
-      const r = await L.sys('sys.stlRisk', { file: cur.file, filament_id: filamentId, rotate: L.$('#stlRot', root).value }, { quiet: true });
+      const r = await L.sys('sys.stlRisk', { file: cur.file, filament_id: filamentId, rotate: cur.analysis.params.rotate, job }, { quiet: true });
+      riskJob.done(job);
       if (seq !== riskSeq || !root.isConnected) return;
       box.innerHTML = L.riskHtml(r);
       lastRisk = r; loadAdvice();
       L.$$('[data-rot]', box).forEach((b) => { b.onclick = () => { L.$('#stlRot', root).value = b.dataset.rot; reanalyze(); }; });
     } catch (e) {
-      if (seq !== riskSeq) return;
+      if (seq !== riskSeq || !root.isConnected) return;
       box.innerHTML = `<div class="note-box">Baskı riskleri hesaplanamadı: ${L.esc(e.message || String(e))}</div>`;
       const adv = L.$('#stlAdvice', root); if (adv) adv.innerHTML = '<p class="muted small" style="margin:4px 0">Baskı riski ölçülemediği için öneri verilemiyor.</p>';
     }
   };
+  let anSeq = null; // son başlatılan hesap; eskisinin sonucu kullanılmaz
   const reanalyze = async () => {
-    const r = await L.sys('sys.stlAnalyze', { file: cur.file, filament_id: filamentId, rotate: L.$('#stlRot', root).value });
-    cur = { ...cur, ...r };
-    show(); viewer.redraw();
+    const sel = L.$('#stlRot', root), apply = L.$('.modal-foot .btn.primary', root), busy = L.$('#stlBusy', root);
+    const job = anSeq = anJob.start();
+    riskJob.cancel(); riskSeq++;
+    // Hesap bitene kadar eski yönün değerleri aktarılmasın
+    busy.hidden = false; apply.disabled = true;
+    try {
+      const r = await L.sys('sys.stlAnalyze', { file: cur.file, filament_id: filamentId, rotate: sel.value, job }, { quiet: true });
+      if (anSeq !== job || !root.isConnected) return;
+      cur = { ...cur, ...r };
+      show(); viewer.redraw();
+    } catch (e) {
+      if (anSeq !== job || !root.isConnected) return;
+      L.toast(e.message || 'Model yeniden hesaplanamadı.', 'error');
+      sel.value = cur.analysis.params.rotate || 'none';
+    }
+    anJob.done(job);
+    busy.hidden = true; apply.disabled = false;
     loadRisk();
   };
   L.$('#stlRot', root).value = res.analysis.params.rotate || 'none';
@@ -986,9 +1014,9 @@ L.stlSection = (root, p, ctx) => {
           const a = x.analysis;
           const stale = fm && a.params.density && Math.abs(L.stlDensity(fm.material) - a.params.density) > 0.005;
           return `<div class="stl-card stl-part" data-pi="${i}">
-          <canvas data-mini="${i}" width="170" height="120"></canvas>
+          <canvas data-mini="${i}" width="340" height="240"></canvas>
           <div style="flex:1;min-width:0">
-            <div class="row"><b class="ellipsis" title="${L.esc(x.name)}">${parts.length > 1 ? `<span class="muted">${i + 1}.</span> ` : ''}${L.esc(x.name)}</b><span class="spacer"></span>
+            <div class="row"><b class="ellipsis stl-name" title="${L.esc(x.name)}">${parts.length > 1 ? `<span class="muted">${i + 1}.</span> ` : ''}${L.esc(x.name)}</b><span class="spacer"></span>
               <label class="stl-qty" title="Bu parçadan üründe kaç adet var">Adet <input type="number" min="1" max="999" step="1" data-pq="${i}" value="${x.qty}"></label>
               <button class="btn sm" data-pcol="${i}" title="Parçalara veya yüzeylere stoktaki filamentlerden renk verin">${L.icon('palette')} Renk ver</button>
               <button class="btn sm" data-pre="${i}" title="Baskı yönünü değiştir, yeniden hesapla">${L.icon('refresh')} Yeniden hesapla</button>
@@ -1020,11 +1048,15 @@ L.stlSection = (root, p, ctx) => {
       if (reAll) reAll.onclick = async (e) => {
         e.preventDefault();
         reAll.disabled = true;
+        reAll.textContent = 'Hesaplanıyor…';
         const prevE = expected(totals());
+        try {
         for (const x of parts) {
           const r = await L.sys('sys.stlAnalyze', { file: x.file, filament_id: fil()?.id || null, rotate: x.analysis.params.rotate });
+          if (!box.isConnected) return;
           x.analysis = r.analysis; x.mesh = r.mesh;
         }
+        } catch (_) { changed(); return; } // hata iletisi gösterildi; hesaplanan parçalar ekranda kalır
         syncFields(prevE); changed();
         L.toast('Bütün parçalar seçili filamente göre yeniden hesaplandı.', 'success');
       };
@@ -1039,7 +1071,9 @@ L.stlSection = (root, p, ctx) => {
       L.$$('[data-pcol]', box).forEach((b) => { b.onclick = async (e) => {
         e.preventDefault();
         const x = parts[Number(b.dataset.pcol)];
+        b.disabled = true;
         const res = await L.colorDialog(x, { filaments: ctx.filaments, mainFilamentId: fil()?.id || null });
+        b.disabled = false;
         if (!res) return;
         x.color = res;
         changed();
@@ -1081,9 +1115,9 @@ L.stlSection = (root, p, ctx) => {
       const cv = L.$(`[data-mini="${i}"]`, box);
       if (!cv) continue;
       if (!x.mesh) {
-        try { const r = await L.sys('sys.stlAnalyze', { file: x.file, filament_id: fil()?.id || null, rotate: x.analysis.params.rotate }, { quiet: true }); x.mesh = r.mesh; } catch (err) {
+        try { x.mesh = await L.sys('sys.stlThumb', { file: x.file, rotate: x.analysis.params.rotate }, { quiet: true }); } catch (err) {
           const c2 = L.$(`[data-mini="${i}"]`, box);
-          if (c2) c2.replaceWith(Object.assign(document.createElement('div'), { className: 'stl-missing muted small', textContent: 'Model dosyası veri klasöründe bulunamadı.' }));
+          if (c2) c2.replaceWith(Object.assign(document.createElement('div'), { className: 'stl-missing muted small', textContent: err.message || 'Model gösterilemedi.' }));
           continue;
         }
       }
@@ -1110,9 +1144,50 @@ L.stlSection = (root, p, ctx) => {
     changed();
     L.toast(multi ? 'Parça eklendi, toplam değerler ürüne aktarıldı. Kaydetmeyi unutmayın.' : 'STL değerleri ürüne aktarıldı. Kaydetmeyi unutmayın.', 'success');
   };
+  // Model işi sürerken kutunun üstünde durum satırı: ne yapıldığı, geçen süre ve vazgeçme.
+  // Program bu sırada kullanılabilir. Ürün formu kapanırsa iş durdurulur. Vazgeçilirse veya hata olursa null döner.
+  const job = L.modelJob();
+  let busyBar = null;
+  const withBusy = async (text, fn) => {
+    if (busyBar) { L.toast('Önceki model işlemi sürüyor; bitmesini bekleyin veya vazgeçin.', 'info'); return null; }
+    const bar = busyBar = Object.assign(document.createElement('div'), { className: 'stl-busybar' });
+    bar.innerHTML = `<span class="spin"></span><div><b role="status"></b><div class="muted small"><span data-sec>0 sn</span> · Hesap arka planda yapılıyor, formu doldurmaya devam edebilirsiniz.</div></div><button type="button" class="btn sm">Vazgeç</button>`;
+    const label = L.$('b', bar);
+    label.textContent = text;
+    box.before(bar);
+    const t0 = Date.now();
+    let stopped = false;
+    const stop = () => { stopped = true; job.cancel(); };
+    const tick = setInterval(() => {
+      L.$('[data-sec]', bar).textContent = `${Math.round((Date.now() - t0) / 1000)} sn`;
+      if (!box.isConnected) stop();
+    }, 500);
+    L.$('button', bar).onclick = stop;
+    try {
+      const r = await fn(job.start(), { say: (t) => { label.textContent = t; }, stopped: () => stopped });
+      return stopped || !box.isConnected ? null : r;
+    } catch (e) {
+      if (!stopped) L.toast(e.message || 'Model işlemi tamamlanamadı.', 'error');
+      return null;
+    } finally { clearInterval(tick); bar.remove(); busyBar = null; }
+  };
   const importStl = async (paths) => {
-    L.toast('Model dosyası analiz ediliyor… Büyük STEP dosyalarında bu bir dakikayı bulabilir; bu sırada programı kullanmaya devam edebilirsiniz.', 'info', 6000);
-    const res = await L.sys('sys.stlImport', { paths: paths || null, filament_id: fil()?.id || null });
+    if (busyBar) { L.toast('Önceki model işlemi sürüyor; bitmesini bekleyin veya vazgeçin.', 'info'); return; }
+    const list = paths || await L.sys('sys.stlPick');
+    if (!list || !list.length) return;
+    if (list.length > 60) { L.toast('Bir seferde en fazla 60 model dosyası eklenebilir.', 'error'); return; }
+    const nameOf = (s) => String(s).split(/[\\/]/).pop();
+    const failed = [];
+    const res = await withBusy('Model okunuyor…', async (id, ui) => {
+      const out = [];
+      for (let i = 0; i < list.length && !ui.stopped(); i++) {
+        ui.say(`${list.length > 1 ? `${i + 1} / ${list.length} · ` : ''}${nameOf(list[i])} okunuyor ve hesaplanıyor…`);
+        // Bir dosya okunamazsa diğerleri yine eklenir
+        try { out.push(await L.sys('sys.stlImport', { path: list[i], filament_id: fil()?.id || null, job: id }, { quiet: true })); } catch (e) { if (!ui.stopped()) failed.push(e.message); }
+      }
+      return out;
+    });
+    if (failed.length) L.toast(failed.slice(0, 3).join(' ') + (failed.length > 3 ? ` (ve ${failed.length - 3} dosya daha)` : ''), 'error', 6000);
     if (!res || !res.length) return;
     if (res.length === 1) { await run(res[0]); return; }
     // Birden çok dosya: hepsi varsayılan yönle eklenir; yönü değiştirmek için parçada "Yeniden hesapla".
@@ -1124,7 +1199,8 @@ L.stlSection = (root, p, ctx) => {
   };
   const reopen = async (i) => {
     const x = parts[i];
-    const r = await L.sys('sys.stlAnalyze', { file: x.file, filament_id: fil()?.id || null, rotate: x.analysis.params.rotate });
+    const r = await withBusy(`${x.name} hesaplanıyor…`, (job) => L.sys('sys.stlAnalyze', { file: x.file, filament_id: fil()?.id || null, rotate: x.analysis.params.rotate, job }, { quiet: true }));
+    if (!r) return;
     await run({ ...r, name: x.name }, i);
   };
   L.$('[name=filament_id]', root).addEventListener('change', () => { if (parts.length) draw(); });

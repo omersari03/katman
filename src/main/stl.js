@@ -1,6 +1,7 @@
 'use strict';
 // STL okuma ve baskı tahmini. Dilimleyici değildir: hacim, yüzey ve çıkıntı analizinden
 // gramaj, destek ve süreyi tahmin eder. Kullanıcı dilimleyici sonucuyla kalibre edebilir.
+const { columnGrid, weld, isClosed } = require('./meshgrid');
 
 const DENSITY = { // g/cm³
   PLA: 1.24, 'PLA+': 1.24, PETG: 1.27, ABS: 1.04, ASA: 1.07, TPU: 1.21, PA: 1.14, NAYLON: 1.14, NYLON: 1.14, PC: 1.2, HIPS: 1.04, PVA: 1.23,
@@ -78,10 +79,13 @@ const ROTATIONS = {
 function rotate(pos, key) {
   const f = ROTATIONS[key];
   if (!f || key === 'none') return pos;
+  const a = f(1, 0, 0), b = f(0, 1, 0), c = f(0, 0, 1);
   const out = new Float32Array(pos.length);
   for (let i = 0; i < pos.length; i += 3) {
-    const r = f(pos[i], pos[i + 1], pos[i + 2]);
-    out[i] = r[0]; out[i + 1] = r[1]; out[i + 2] = r[2];
+    const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+    out[i] = a[0] * x + b[0] * y + c[0] * z;
+    out[i + 1] = a[1] * x + b[1] * y + c[1] * z;
+    out[i + 2] = a[2] * x + b[2] * y + c[2] * z;
   }
   return out;
 }
@@ -130,7 +134,8 @@ function analyze(mesh, params = {}) {
   const volume = Math.min(Math.abs(signedVol), (maxX - minX) * (maxY - minY) * (maxZ - minZ));
 
   // skip_watertight: yalnızca yön karşılaştırması (printrisk) için; kapalılık yönden bağımsızdır.
-  const watertight = n <= 400000 && !P.skip_watertight ? isClosed(pos) : null;
+  // mesh.closed: aynı model başka yönde daha önce incelendiyse sonuç yeniden kullanılır.
+  const watertight = typeof mesh.closed === 'boolean' ? mesh.closed : P.skip_watertight ? null : isClosed(pos);
 
   // Kabuk (duvar + üst/alt) ve dolgu hacmi
   const wallTh = P.walls * P.line_mm;
@@ -147,7 +152,8 @@ function analyze(mesh, params = {}) {
   // Destek: aşağı bakan, eşikten yatık yüzeyler. Altındaki model yüzeyine (yoksa tablaya) kadar.
   const overhangLimit = -Math.sin((P.overhang_deg * Math.PI) / 180);
   const bedEps = Math.max(P.layer_mm, 0.1);
-  const grid = buildUpGrid(pos, nz, n, minX, minY, maxX, maxY);
+  const sample = Math.max(Math.max(maxX - minX, maxY - minY, 1) / 128, 0.5); // örnekleme aralığı (mm)
+  const grid = columnGrid(pos, n, (t) => nz[t], (v) => v > 0.02, { minX, minY, minZ, maxX, maxY, maxZ }, 1e-6);
   let supportVol = 0;
   let overhangArea = 0;
   for (let t = 0; t < n; t++) {
@@ -155,7 +161,7 @@ function analyze(mesh, params = {}) {
     const o = t * 9;
     const proj = area[t] * -nz[t];
     // Büyük yüzeyler birden çok noktadan örneklenir (her örnek eşit alan temsil eder).
-    const k = Math.max(1, Math.min(12, Math.ceil(Math.sqrt(proj) / grid.cell)));
+    const k = Math.max(1, Math.min(12, Math.ceil(Math.sqrt(proj) / sample)));
     const w = proj / (k * k);
     let supported = 0;
     for (let i = 0; i < k; i++) {
@@ -167,7 +173,7 @@ function analyze(mesh, params = {}) {
           const z = a * pos[o + 2] + b * pos[o + 5] + c * pos[o + 8];
           if (z - minZ < bedEps) continue; // tablaya oturan bölge
           // Aynı yükseklikte yukarı bakan yüzey varsa (birleşik gövde) destek gerekmez.
-          const below = grid.highestBelow(x, y, z + 1e-3);
+          const below = grid.highestUpBelow(x, y, z + 1e-3);
           const h = z - (below === null ? minZ : below);
           if (h < bedEps) continue;
           supported += w;
@@ -209,97 +215,14 @@ function analyze(mesh, params = {}) {
   };
 }
 
-function isClosed(pos) {
-  const q = (v) => Math.round(v * 1e4);
-  const ids = new Map();
-  const id = (i) => {
-    const k = q(pos[i]) + ',' + q(pos[i + 1]) + ',' + q(pos[i + 2]);
-    let v = ids.get(k);
-    if (v === undefined) { v = ids.size; ids.set(k, v); }
-    return v;
-  };
-  const edges = new Map();
-  const add = (a, b) => {
-    if (a === b) return;
-    const k = a < b ? a * 4294967296 + b : b * 4294967296 + a;
-    edges.set(k, (edges.get(k) || 0) + 1);
-  };
-  for (let o = 0; o < pos.length; o += 9) {
-    const a = id(o), b = id(o + 3), c = id(o + 6);
-    if (a === b || b === c || c === a) continue; // dejenere (sıfır alanlı) üçgen
-    add(a, b); add(b, c); add(c, a);
-  }
-  for (const c of edges.values()) if (c % 2 !== 0) return false;
-  return true;
-}
-
-// Yukarı bakan üçgenleri XY ızgarasına dağıt: bir noktanın altındaki en yüksek yüzeyi bulmak için.
-function buildUpGrid(pos, nz, n, minX, minY, maxX, maxY) {
-  const span = Math.max(maxX - minX, maxY - minY, 1);
-  const cell = Math.max(span / 128, 0.5);
-  const gw = Math.max(1, Math.ceil((maxX - minX) / cell) + 1);
-  const gh = Math.max(1, Math.ceil((maxY - minY) / cell) + 1);
-  const cells = new Map();
-  for (let t = 0; t < n; t++) {
-    if (nz[t] <= 0.02) continue;
-    const o = t * 9;
-    const x0 = Math.min(pos[o], pos[o + 3], pos[o + 6]), x1 = Math.max(pos[o], pos[o + 3], pos[o + 6]);
-    const y0 = Math.min(pos[o + 1], pos[o + 4], pos[o + 7]), y1 = Math.max(pos[o + 1], pos[o + 4], pos[o + 7]);
-    const i0 = Math.floor((x0 - minX) / cell), i1 = Math.min(gw - 1, Math.floor((x1 - minX) / cell));
-    const j0 = Math.floor((y0 - minY) / cell), j1 = Math.min(gh - 1, Math.floor((y1 - minY) / cell));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = j * gw + i;
-      let a = cells.get(k);
-      if (!a) { a = []; cells.set(k, a); }
-      a.push(t);
-    }
-  }
-  return {
-    cell,
-    highestBelow(x, y, zMax) {
-      const i = Math.floor((x - minX) / cell), j = Math.floor((y - minY) / cell);
-      const list = cells.get(j * gw + i);
-      if (!list) return null;
-      let best = null;
-      for (const t of list) {
-        const o = t * 9;
-        const z = zAt(pos, o, x, y);
-        if (z !== null && z <= zMax && (best === null || z > best)) best = z;
-      }
-      return best;
-    },
-  };
-}
-function zAt(p, o, x, y) {
-  const x1 = p[o], y1 = p[o + 1], x2 = p[o + 3], y2 = p[o + 4], x3 = p[o + 6], y3 = p[o + 7];
-  const d = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3);
-  if (Math.abs(d) < 1e-12) return null;
-  const a = ((y2 - y3) * (x - x3) + (x3 - x2) * (y - y3)) / d;
-  const b = ((y3 - y1) * (x - x3) + (x1 - x3) * (y - y3)) / d;
-  const c = 1 - a - b;
-  const e = -1e-6;
-  if (a < e || b < e || c < e) return null;
-  return a * p[o + 2] + b * p[o + 5] + c * p[o + 8];
-}
-
-
 // ------------------------------------------------------------------ renklendirme verisi
 // Gövdeler: 3MF'te nesne/parça; STL ve STEP'te birbirine değmeyen kapalı parçalar (bağlı bileşenler).
 // En fazla MAX_BODIES gövde; fazlası (ör. yüzlerce harf) "Diğer küçük parçalar" olarak birleşir.
 const MAX_BODIES = 200;
 function connectedBodies(pos) {
   const n = pos.length / 9;
-  const q = (v) => Math.round(v * 1e3);
-  const ids = new Map();
-  const vid = new Int32Array(n * 3);
-  for (let i = 0; i < n * 3; i++) {
-    const o = i * 3;
-    const k = q(pos[o]) + ',' + q(pos[o + 1]) + ',' + q(pos[o + 2]);
-    let v = ids.get(k);
-    if (v === undefined) { v = ids.size; ids.set(k, v); }
-    vid[i] = v;
-  }
-  const parent = new Int32Array(ids.size);
+  const { vid, count } = weld(pos, 1e3);
+  const parent = new Int32Array(count);
   for (let i = 0; i < parent.length; i++) parent[i] = i;
   const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
@@ -363,14 +286,4 @@ function colorData(mesh) {
   const paint = mesh.colors ? mesh.colors.paint.map(([t, m]) => [t, [...m.entries()]]) : [];
   return { labels, bodies, paint, filamentColors: mesh.colors ? mesh.colors.filamentColors : [] };
 }
-// Önizleme için en fazla `max` üçgen
-function previewPositions(pos, max = 1500000) {
-  const n = pos.length / 9;
-  if (n <= max) return pos;
-  const step = n / max;
-  const out = new Float32Array(max * 9);
-  for (let i = 0; i < max; i++) out.set(pos.subarray(Math.floor(i * step) * 9, Math.floor(i * step) * 9 + 9), i * 9);
-  return out;
-}
-
-module.exports = { colorData, connectedBodies, MAX_BODIES, parseStl, parseModel, parseModelAsync, MODEL_EXTS, analyze, rotate, densityFor, previewPositions, DEFAULT_PARAMS, ROTATIONS };
+module.exports = { colorData, connectedBodies, MAX_BODIES, parseStl, parseModel, parseModelAsync, MODEL_EXTS, analyze, rotate, densityFor, DEFAULT_PARAMS, ROTATIONS };

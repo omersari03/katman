@@ -36,14 +36,14 @@ async function buildXlsx(table, meta, file) {
   wb.creator = meta.business;
   wb.created = new Date();
   const ws = wb.addWorksheet(table.title.slice(0, 31));
-  ws.addRow([meta.business]).font = { bold: true, size: 14, color: { argb: 'FF8A5A2B' } };
+  ws.addRow([meta.business]).font = { bold: true, size: 14, color: { argb: 'FF5E1FB8' } };
   ws.addRow([table.title]).font = { bold: true, size: 12 };
   ws.addRow([`Tarih aralığı: ${trDate(meta.from)} – ${trDate(meta.to)}`, '', `Oluşturma: ${trDate(meta.created.slice(0, 10))} ${meta.created.slice(11, 16)}`]);
   ws.addRow([]);
   const head = ws.addRow(cols.map((c) => c.label));
   head.eachCell((c) => {
     c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB8863B' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF7B2FE0' } };
     c.alignment = { vertical: 'middle' };
   });
   table.rows.forEach((r, ri) => {
@@ -103,18 +103,18 @@ function buildReportHtml(table, meta) {
   const tot = totalsRow(table, cols);
   return `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${esc(table.title)}</title>
 <style>
-  body { font-family: 'Segoe UI', Arial, sans-serif; color: #3B2A1E; font-size: 10.5px; margin: 0; }
-  header { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #B8863B; padding-bottom: 10px; margin-bottom: 12px; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #2B2340; font-size: 10.5px; margin: 0; }
+  header { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #7B2FE0; padding-bottom: 10px; margin-bottom: 12px; }
   header img { width: 58px; height: 58px; border-radius: 50%; object-fit: cover; }
-  h1 { font-family: 'Palatino Linotype', Georgia, serif; font-size: 20px; margin: 0; color: #8A5A2B; font-weight: 500; }
-  .meta { color: #7a6656; margin-top: 3px; }
+  h1 { font-size: 20px; margin: 0; color: #5E1FB8; font-weight: 700; }
+  .meta { color: #6A6280; margin-top: 3px; }
   table { width: 100%; border-collapse: collapse; }
-  th { background: #B8863B; color: #fff; text-align: left; padding: 6px; font-weight: 600; }
-  td { padding: 5px 6px; border-bottom: 1px solid #EADBC8; }
-  tr:nth-child(even) td { background: #FBF6EF; }
+  th { background: #7B2FE0; color: #fff; text-align: left; padding: 6px; font-weight: 600; }
+  td { padding: 5px 6px; border-bottom: 1px solid #E4E0F0; }
+  tr:nth-child(even) td { background: #FAF9FD; }
   .n { text-align: right; white-space: nowrap; }
-  tfoot td { font-weight: 700; border-top: 2px solid #B8863B; background: #F6EEE4; }
-  .empty { padding: 30px; text-align: center; color: #9b8775; }
+  tfoot td { font-weight: 700; border-top: 2px solid #7B2FE0; background: #F3F1FA; }
+  .empty { padding: 30px; text-align: center; color: #6A6280; }
 </style></head><body>
 <header>${logo ? `<img src="${logo}">` : ''}<div><h1>${esc(meta.business)} — ${esc(table.title)}</h1>
 <div class="meta">Tarih aralığı: ${trDate(meta.from)} – ${trDate(meta.to)} · Oluşturma: ${trDate(meta.created.slice(0, 10))} ${meta.created.slice(11, 16)}</div></div></header>

@@ -1,7 +1,7 @@
 {
   "name": "katman",
   "productName": "Katman",
-  "version": "0.18.0",
+  "version": "0.19.1",
   "description": "Katman — 3D baskı atölyeleri için sipariş, üretim, stok ve finans takip programı",
   "main": "src/main/main.js",
   "author": "omersari03",
@@ -35,6 +35,14 @@
     ],
     "asarUnpack": [
       "src/main/step-worker.js",
+      "src/main/step.js",
+      "src/main/model-worker.js",
+      "src/main/stl.js",
+      "src/main/threemf.js",
+      "src/main/gcode.js",
+      "src/main/printrisk.js",
+      "src/main/meshgrid.js",
+      "src/main/meshsimplify.js",
       "node_modules/occt-import-js/**"
     ],
     "win": {

@@ -26,7 +26,7 @@ L.bindResultPhoto = (root) => {
 };
 const mm = (v) => (v === null || v === undefined || v === '' ? '—' : L.num(v, 0));
 const bedText = (p) => (p.bed_x_mm && p.bed_y_mm && p.bed_z_mm ? `${mm(p.bed_x_mm)} × ${mm(p.bed_y_mm)} × ${mm(p.bed_z_mm)} mm` : 'Baskı alanı girilmemiş');
-const JOB_COLOR = { siparis: 'var(--gold)', stok: 'var(--teal)', deneme: 'var(--purple)' };
+const JOB_COLOR = { siparis: 'var(--accent)', stok: 'var(--teal)', deneme: 'var(--purple)' };
 
 // ---------------------------------------------------------------- üretim hattı
 L.pages.uretim = async (view) => {
@@ -37,7 +37,7 @@ L.pages.uretim = async (view) => {
     <div class="actions"><button class="btn primary" id="plateBtn" hidden>${L.icon('layersplus')} Tabla yap</button><button class="btn" id="manualJob">${L.icon('plus')} Elle iş ekle</button><a class="btn ghost" href="#/yazicilar">${L.icon('printer3d')} Yazıcılarım</a></div></div>
   <div class="line-layout">
     <div class="kcol line-pending" id="pendingCol"><div class="kcol-head"><b>Atanmayı bekleyenler</b><b class="muted">${data.pending.reduce((a, p) => a + p.remaining, 0)} adet</b></div>
-      <div class="kcol-body">${data.pending.length ? data.pending.map((it) => `<div class="kcard" draggable="true" data-item="${it.item_id}" style="--c:${it.priority === 'acil' ? 'var(--red)' : 'var(--gold)'}">
+      <div class="kcol-body">${data.pending.length ? data.pending.map((it) => `<div class="kcard" draggable="true" data-item="${it.item_id}" style="--c:${it.priority === 'acil' ? 'var(--red)' : 'var(--accent)'}">
         <div class="top"><span>${L.esc(it.order_no)}</span><span>${it.due_date ? L.date(it.due_date) : ''}</span></div>
         <div class="who with-img">${L.prodImg(it.product_image, 'lg')}<span>${L.esc(it.name)}${it.variant_name ? ` <span class="muted small">· ${L.esc(it.variant_name)}</span>` : ''}${it.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span></div>
         <div class="items">${L.esc(it.ship_name || '')} · ${L.esc(L.statusLabel(it.order_status))}<br>${L.num(it.weight_g, 1)} g · ${L.minutes(it.print_minutes)} / adet${it.filament_name ? ' · ' + L.esc(it.filament_name) : ''}</div>
@@ -459,7 +459,7 @@ L.pages['yazici-katalogu'] = async (view) => {
       columns: [
         { key: 'brand', label: 'Marka', render: (c) => `<b>${L.esc(c.brand)}</b>` },
         { key: 'model', label: 'Model', render: (c) => `${L.esc(c.model)}${c.origin === 'elle' ? ' <span class="pill nodot" style="--c:var(--purple)">elle eklendi</span>' : c.edited ? ' <span class="pill nodot" style="--c:var(--teal)">düzenlendi</span>' : ''}` },
-        { key: 'bed', label: 'Baskı alanı (mm)', render: (c) => `${t(c.bed_x_mm)} × ${t(c.bed_y_mm)} × ${t(c.bed_z_mm)}`, sort: (c) => (c.bed_x_mm || 0) * (c.bed_y_mm || 0) * (c.bed_z_mm || 0) },
+        { key: 'bed', label: 'Baskı alanı (mm)', render: (c) => `<span class="nowrap">${t(c.bed_x_mm)} × ${t(c.bed_y_mm)} × ${t(c.bed_z_mm)}</span>`, sort: (c) => (c.bed_x_mm || 0) * (c.bed_y_mm || 0) * (c.bed_z_mm || 0) },
         { key: 'enclosure', label: 'Kasa', render: (c) => L.esc(c.enclosure || '—') },
         { key: 'max_nozzle_c', label: 'Nozzle °C', cls: 'n', render: (c) => t(c.max_nozzle_c) },
         { key: 'max_bed_c', label: 'Tabla °C', cls: 'n', render: (c) => t(c.max_bed_c) },

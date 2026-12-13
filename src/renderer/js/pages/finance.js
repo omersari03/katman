@@ -13,7 +13,7 @@ L.pages.finans = async (view) => {
       <button class="btn" data-tx="gider">${L.icon('minus')} Gider</button><button class="btn" data-tx="gelir">${L.icon('plus')} Gelir</button>
       <button class="btn" data-tx="transfer">${L.icon('refresh')} Transfer</button><button class="btn ghost" data-tx="sermaye">Sermaye girişi</button><button class="btn ghost" data-tx="cekim">Para çekimi</button>
     </div></div>
-  <div class="row wrap" style="margin-bottom:14px">${accounts.filter((a) => a.active).map((a) => `<div class="card stat clickable" data-acc="${a.id}" style="min-width:210px;flex:1;--c:${a.type === 'banka' ? 'var(--blue)' : 'var(--gold)'}"><div class="lbl"><i>${L.icon(a.type === 'banka' ? 'wallet' : 'money')}</i>${L.esc(a.name)}</div><div class="val">${L.money(a.balance_kurus)}</div><div class="foot">Açılış: ${L.money(a.opening_kurus)}</div></div>`).join('')}
+  <div class="row wrap" style="margin-bottom:14px">${accounts.filter((a) => a.active).map((a) => `<div class="card stat clickable" data-acc="${a.id}" style="min-width:210px;flex:1;--c:${a.type === 'banka' ? 'var(--blue)' : 'var(--accent)'}"><div class="lbl"><i>${L.icon(a.type === 'banka' ? 'wallet' : 'money')}</i>${L.esc(a.name)}</div><div class="val">${L.money(a.balance_kurus)}</div><div class="foot">Açılış: ${L.money(a.opening_kurus)}</div></div>`).join('')}
     <div class="card stat clickable" id="newAcc" style="min-width:160px;display:grid;place-items:center;color:var(--muted)">${L.icon('plus')} Hesap ekle</div></div>
   <div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="filters" style="margin:0">
     <label class="field"><span>Başlangıç</span><input type="date" id="ff" value="${f.from}"></label><label class="field"><span>Bitiş</span><input type="date" id="ft" value="${f.to}"></label>
@@ -22,20 +22,20 @@ L.pages.finans = async (view) => {
     <div class="card"><h3>Kâr / zarar <small>${L.date(f.from)} – ${L.date(f.to)}</small></h3>
       <table class="cost-table" style="width:100%">
         <tr><td>Ciro <span class="muted small">(${s.order_count} sipariş, sipariş tarihine göre)</span></td><td>${L.money(s.revenue_kurus)}</td></tr>
-        <tr><td>Satılan ürünlerin tahmini maliyeti + kargoya ödenen</td><td>-${L.money(s.cogs_kurus)}</td></tr>
-        ${s.commission_kurus ? `<tr><td>Satış komisyonu</td><td>-${L.money(s.commission_kurus)}</td></tr>` : ''}
+        <tr><td>Satılan ürünlerin tahmini maliyeti + kargoya ödenen</td><td>${L.money(-s.cogs_kurus)}</td></tr>
+        ${s.commission_kurus ? `<tr><td>Satış komisyonu</td><td>${L.money(-s.commission_kurus)}</td></tr>` : ''}
         <tr class="total"><td>Brüt kâr <span class="muted small">(marj ${L.pct(s.gross_margin)})</span></td><td>${pc(s.gross_profit_kurus)}</td></tr>
         <tr><td>Diğer gelirler</td><td>${L.money(s.other_income_kurus)}</td></tr>
-        <tr><td>Faaliyet giderleri</td><td>-${L.money(s.expense_pl_kurus)}</td></tr>
-        <tr><td>Gerçekleşen fire maliyeti</td><td>-${L.money(s.waste_actual_kurus)}</td></tr>
-        <tr><td>İade / iptal zararı <span class="muted small">(${s.lost_count} sipariş · kargo ${L.money(s.lost_shipping_kurus)} + harcanan filament ${L.money(s.lost_material_kurus)})</span></td><td>-${L.money(s.lost_total_kurus)}</td></tr>
+        <tr><td>Faaliyet giderleri</td><td>${L.money(-s.expense_pl_kurus)}</td></tr>
+        <tr><td>Gerçekleşen fire maliyeti</td><td>${L.money(-s.waste_actual_kurus)}</td></tr>
+        <tr><td>İade / iptal zararı <span class="muted small">(${s.lost_count} sipariş · kargo ${L.money(s.lost_shipping_kurus)} + harcanan filament ${L.money(s.lost_material_kurus)})</span></td><td>${L.money(-s.lost_total_kurus)}</td></tr>
         <tr class="total"><td>Vergi öncesi işletme kârı <span class="muted small">(marj ${L.pct(s.operating_margin)})</span></td><td>${pc(s.operating_profit_kurus)}</td></tr>
       </table>
       <div class="section-title">Nakit akışı</div>
       <table class="cost-table" style="width:100%">
         <tr><td>Müşteri tahsilatları</td><td>${L.money(s.collected_kurus)}</td></tr><tr><td>Diğer gelir + sermaye girişi</td><td>${L.money(s.other_income_kurus + s.capital_in_kurus)}</td></tr>
-        <tr><td>Müşteriye iadeler</td><td>-${L.money(s.refunds_kurus)}</td></tr><tr><td>Tüm giderler (stok ve makine alımı dahil)</td><td>-${L.money(s.expense_all_kurus)}</td></tr>
-        <tr><td>Sahip para çekimi</td><td>-${L.money(s.owner_draw_kurus)}</td></tr>
+        <tr><td>Müşteriye iadeler</td><td>${L.money(-s.refunds_kurus)}</td></tr><tr><td>Tüm giderler (stok ve makine alımı dahil)</td><td>${L.money(-s.expense_all_kurus)}</td></tr>
+        <tr><td>Sahip para çekimi</td><td>${L.money(-s.owner_draw_kurus)}</td></tr>
         <tr class="total"><td>Net nakit değişimi</td><td>${pc(s.cash_in_kurus - s.cash_out_kurus)}</td></tr></table>
       <p class="muted small">Kasadan düşen ama kâr hesabına ikinci kez gider olarak girmeyen kalemler: siparişte girilen kargo ücretleri (sipariş maliyetinde sayılır); filament, ambalaj ve makine alımları (tüketilen malzeme ürün maliyetinde); elektrik ve makine bakımı (ürün maliyetindeki elektrik ve makine payında); satış komisyonu (siparişte hesaplanır). Bu liste Ayarlar → Listeler'den değiştirilebilir. Bu ekran resmî muhasebe yerine geçmez.</p>
     </div>

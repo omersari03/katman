@@ -116,3 +116,19 @@ test('Açık kenarlı ve orijinden uzak model: hacim sınır kutusunu aşmaz, ka
   const open = analyze({ pos: Float32Array.from(cube(10, 5000).slice(2).flat()) }, {}); // üst yüz yok
   assert.ok(open.volume_cm3 <= 1.0001, `açık model hacmi ${open.volume_cm3}`);
 });
+
+// 0.19.1: ağ bölümü metne çevrilmeden baytlardan okunur; yazım farkları ve sayı biçimleri aynı sonucu vermeli
+test('3MF: öznitelik sırası, tırnak, ad alanı, boşluk ve üstel sayılar doğru okunur', () => {
+  const num = ['1.5', '-2.25e1', '+3', '0.1', '12345.678901234567', '-.5', '7E-3', '100.000001', '0'];
+  const xml = `<?xml version="1.0"?><!-- mesh açıklaması --><m:model unit="millimeter" xmlns:m="x"><m:metadata name="Title">mesh deneme</m:metadata><m:resources>
+    <m:object id="1" name="örgü mesh"><m:mesh >
+      <m:vertices><m:vertex z='${num[2]}' x = "${num[0]}"
+ y="${num[1]}" /><m:vertex x="${num[3]}" y="${num[4]}" z="${num[5]}"></m:vertex><m:vertex extra="9" x="${num[6]}" y="${num[7]}" z="${num[8]}"/></m:vertices>
+      <m:triangles><m:triangle pid="1" v3="2" v1="0" v2="1" p1="0"/></m:triangles>
+    </m:mesh ></m:object><m:object id="2"><m:mesh/></m:object></m:resources><m:build><m:item objectid="1"/><m:item objectid="2"/></m:build></m:model>`;
+  const r = parse3mf(zip({ '3D/3dmodel.model': xml }), { colors: true });
+  assert.equal(r.triangles, 1);
+  assert.deepEqual([...r.pos], [...Float32Array.from(num.map(Number))]);
+  assert.equal(r.colors.bodies[0].name, 'örgü mesh');
+  assert.throws(() => parse3mf(zip({ '3D/3dmodel.model': '<model><resources><object id="1"><mesh><vertices>' })), /yarım kalmış/);
+});

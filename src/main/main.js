@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { Database } = require('./db');
 const { createServices, UserError, nowTs, today } = require('./services');
 const { buildXlsx, buildCsv, buildReportHtml } = require('./exporter');
-const stl = require('./stl');
+const { createModelService } = require('./modelservice');
 const stlStore = require('./stlstore');
 
 const DB_FILE = 'lume.db';
@@ -183,7 +183,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1024, minHeight: 680,
     title: 'Katman', icon: path.join(__dirname, '../../assets/icon.png'),
-    backgroundColor: '#F6EEE4', show: false,
+    backgroundColor: '#F6F5FB', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadFile(path.join(__dirname, '../renderer/index.html'));
@@ -252,6 +252,9 @@ function registerIpc() {
     shouldUseDark: nativeTheme.shouldUseDarkColors,
   }));
 
+  // Okuma ve hesaplar ayrı iş parçacığında yapılır (modelservice.js); büyük modellerde pencere donmaz.
+  const models = createModelService({ modelsDir, thumbsDir: () => path.join(app.getPath('userData'), 'onizleme'), log });
+  const jobOf = (o) => (o && o.job ? String(o.job) : null);
   // ---- dilimlenmiş dosya (G-code / .gcode.3mf): dilimleyicinin süre ve gram sonuçları (isteğe bağlı)
   handle('sys.slicedImport', async (opts) => {
     let file = opts && opts.path;
@@ -262,24 +265,9 @@ function registerIpc() {
     }
     const size = fs.statSync(file).size;
     if (size > 1024 * 1024 * 1024) throw new UserError('Dosya çok büyük (1 GB üstü).');
-    let buf;
-    const fd = fs.openSync(file, 'r');
-    try {
-      const head = Buffer.alloc(Math.min(4, size));
-      fs.readSync(fd, head, 0, head.length, 0);
-      const zip = head.length === 4 && head.readUInt32LE(0) === 0x04034b50;
-      // Düz G-code'da bilgiler baştaki ve sondaki yorumlardadır; dev dosyanın tamamı okunmaz
-      if (zip || size <= 6e6) buf = fs.readFileSync(file);
-      else {
-        const a = Buffer.alloc(3e6); const b = Buffer.alloc(3e6);
-        fs.readSync(fd, a, 0, a.length, 0); fs.readSync(fd, b, 0, b.length, size - b.length);
-        buf = Buffer.concat([a, Buffer.from('\n'), b]);
-      }
-    } finally { fs.closeSync(fd); }
-    let res;
-    try { res = require('./gcode').parseSliced(buf, path.basename(file)); } catch (e) { throw new UserError(e.message); }
+    const res = await models.sliced(file, path.basename(file));
     if (!res.plates.length) throw new UserError('Dosyada dilimlenmiş plaka bulunamadı.');
-    return { ...res, plates: res.plates.map((p) => ({ ...p, thumbnail: p.thumbnail ? 'data:image/png;base64,' + p.thumbnail.toString('base64') : null })) };
+    return res;
   });
   // ---- güncelleme: İndirilenler / Masaüstü / seçilen klasörde daha yeni kurulum dosyası var mı?
   const verGt = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
@@ -302,10 +290,10 @@ function registerIpc() {
   handle('sys.updateCheck', () => ({ current: app.getVersion(), update: findUpdate(), updateDir: readConfig().updateDir || null }));
   handle('sys.updateInstall', async ({ file }) => {
     const u = findUpdate();
-    if (!u || u.file !== file) throw new Error('Kurulum dosyası bulunamadı. Klasörü yeniden kontrol edin.');
+    if (!u || u.file !== file) throw new UserError('Kurulum dosyası bulunamadı. Klasörü yeniden kontrol edin.');
     await makeBackup('guncelleme');
     const err = await shell.openPath(u.file);
-    if (err) throw new Error('Kurulum başlatılamadı: ' + err);
+    if (err) throw new UserError('Kurulum başlatılamadı: ' + err);
     setTimeout(() => app.quit(), 1200);
     return true;
   });
@@ -329,75 +317,17 @@ function registerIpc() {
   });
 
   // ------------------------------------------------ STL
-  let meshCache = null; // { file, mesh }
-  // STEP'in üçgenlere çevrilmiş hali "<dosya>.mesh" olarak saklanır: ürün her açıldığında
-  // (büyük dosyalarda dakikalar sürebilen) STEP okuması tekrarlanmaz. Silinirse yeniden üretilir.
-  const isStep = (f) => /\.(step|stp)$/i.test(String(f));
-  const meshCachePath = (file) => path.join(modelsDir(), file + '.mesh');
-  const readMeshCache = (file) => {
-    try {
-      const b = fs.readFileSync(meshCachePath(file));
-      if (b.length < 36 || b.length % 36) return null;
-      const pos = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
-      return { triangles: pos.length / 9, pos };
-    } catch (_) { return null; }
-  };
-  const writeMeshCache = (file, mesh) => {
-    try { fs.writeFileSync(meshCachePath(file), Buffer.from(mesh.pos.buffer, mesh.pos.byteOffset, mesh.pos.byteLength)); } catch (e) { log('mesh önbelleği yazılamadı', file, e); }
-  };
-  const loadMesh = async (file) => {
-    if (!/^[a-f0-9]{64}\.(stl|3mf|step|stp)$/.test(String(file || ''))) throw new UserError('Geçersiz model dosyası.');
-    if (meshCache && meshCache.file === file) return meshCache.mesh;
-    const p = path.join(modelsDir(), file);
-    if (!fs.existsSync(p)) throw new UserError('Ürünün model dosyası (STL/3MF/STEP) veri klasöründe bulunamadı. Dosyayı yeniden yükleyin.');
-    let mesh = isStep(file) ? readMeshCache(file) : null;
-    if (!mesh) {
-      try { mesh = await stl.parseModelAsync(fs.readFileSync(p), file); } catch (e) { throw new UserError(e.message); }
-      if (isStep(file)) writeMeshCache(file, mesh);
-    }
-    meshCache = { file, mesh };
-    return mesh;
-  };
-  const stlResult = (file, mesh, opts) => {
-    const params = api['stl.params'](opts || {});
-    let analysis;
-    try { analysis = stl.analyze(mesh, params); } catch (e) { throw new UserError(e.message); }
-    return { file, analysis, mesh: stl.previewPositions(stl.rotate(mesh.pos, params.rotate)) };
-  };
-  const importOneStl = async (src, opts) => {
-    const base = typeof src === 'string' ? path.basename(src) : 'dosya';
-    const ext = typeof src === 'string' ? path.extname(src).toLowerCase() : '';
-    if (!stl.MODEL_EXTS.includes(ext)) throw new UserError(`${base}: yalnızca .stl, .3mf, .step veya .stp dosyası yüklenebilir.`);
-    if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw new UserError(`${base}: dosya bulunamadı.`);
-    if (fs.statSync(src).size > 400 * 1024 * 1024) throw new UserError(`${base}: model dosyası 400 MB'tan büyük olamaz.`);
-    const buf = fs.readFileSync(src);
-    let mesh;
-    try { mesh = await stl.parseModelAsync(buf, ext); } catch (e) { throw new UserError(`${base}: ${e.message}`); }
-    // Dosya içerik özetiyle ve kendi uzantısıyla saklanır (3MF/STEP dosyası olduğu gibi korunur)
-    const file = crypto.createHash('sha256').update(buf).digest('hex') + ext;
-    const dst = path.join(modelsDir(), file);
-    if (!fs.existsSync(dst)) fs.copyFileSync(src, dst);
-    if (isStep(file)) writeMeshCache(file, mesh);
-    meshCache = { file, mesh };
-    return { ...stlResult(file, mesh, opts), name: base };
-  };
-  // Bir veya birden çok STL (montaj parçaları). Her zaman dizi döner; vazgeçilirse null.
-  handle('sys.stlImport', async (opts) => {
-    let srcs = Array.isArray(opts.paths) ? opts.paths : (opts.path ? [opts.path] : null);
-    if (!srcs) {
-      const r = await dialog.showOpenDialog(win, { title: 'STL, 3MF veya STEP dosyası seç (birden çok seçebilirsiniz)', properties: ['openFile', 'multiSelections'], filters: [{ name: '3B model (STL, 3MF, STEP)', extensions: ['stl', '3mf', 'step', 'stp'] }] });
-      if (r.canceled || !r.filePaths.length) return null;
-      srcs = r.filePaths;
-    }
-    if (srcs.length > 60) throw new UserError('Bir seferde en fazla 60 model dosyası eklenebilir.');
-    const out = [];
-    for (const src of srcs) out.push(await importOneStl(src, opts));
-    return out;
+  // Model dosyası seçtirir (montaj parçaları için birden çok seçilebilir). Vazgeçilirse null.
+  handle('sys.stlPick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'STL, 3MF veya STEP dosyası seç (birden çok seçebilirsiniz)', properties: ['openFile', 'multiSelections'], filters: [{ name: '3B model (STL, 3MF, STEP)', extensions: ['stl', '3mf', 'step', 'stp'] }] });
+    return r.canceled || !r.filePaths.length ? null : r.filePaths;
   });
-  handle('sys.stlAnalyze', async (opts) => {
-    const mesh = await loadMesh(opts && opts.file);
-    return stlResult(opts.file, mesh, opts);
-  });
+  // Tek dosyayı okur, kopyalar ve analiz eder
+  handle('sys.stlImport', (opts) => models.importFile(opts.path, api['stl.params'](opts), jobOf(opts)));
+  handle('sys.stlAnalyze', (opts) => models.analyze(opts.file, api['stl.params'](opts), jobOf(opts)));
+  handle('sys.stlThumb', (opts) => models.thumb(opts.file, opts.rotate || 'none'));
+  // Arayüzün başlattığı bir model işini durdurur (pencere kapandı, başka yön seçildi, vazgeçildi)
+  handle('sys.stlCancel', ({ job }) => { if (job) models.cancel(String(job)); return true; });
   // Baskı Danışmanı (0.16.0): risk ölçümü + yazıcı + filament + hedef/kullanım → ayar önerisi. Hiçbir şey kaydedilmez.
   handle('sys.stlAdvise', async (o) => {
     o = o || {};
@@ -412,20 +342,9 @@ function registerIpc() {
     } catch (e) { throw new UserError(e.message); }
   });
   // Baskı riskleri (salt ölçüm + uyarı; ürüne kaydedilmez). Seçili yöne göre hesaplanır.
-  handle('sys.stlRisk', async (opts) => {
-    const mesh = await loadMesh(opts && opts.file);
-    const params = api['stl.riskParams'](opts || {});
-    try { return require('./printrisk').analyzeRisk(mesh, params); } catch (e) { throw new UserError(e.message); }
-  });
+  handle('sys.stlRisk', (opts) => models.risk(opts.file, api['stl.riskParams'](opts), jobOf(opts)));
   // Renklendirme: modelin tamamı (döndürülmüş), gövde etiketleri ve 3MF'teki filament/boyama bilgisi
-  const COLOR_MAX_TRIANGLES = 1500000;
-  handle('sys.modelColors', async (opts) => {
-    const mesh = await loadMesh(opts && opts.file);
-    if (mesh.pos.length / 9 > COLOR_MAX_TRIANGLES) throw new UserError(`Model renklendirme için çok büyük (${Math.round(mesh.pos.length / 9).toLocaleString('tr-TR')} üçgen; en fazla 1,5 milyon). Parçaları ayrı dosyalar olarak ekleyin veya renk gramlarını elle girin.`);
-    const params = api['stl.params'](opts || {});
-    const cd = stl.colorData(mesh);
-    return { pos: stl.rotate(mesh.pos, params.rotate), ...cd };
-  });
+  handle('sys.modelColors', (opts) => models.colors(opts.file, opts.rotate || 'none', jobOf(opts)));
   // Kayıtlı STL'yi kullanıcının seçtiği yere orijinal adıyla kopyalar (programdaki dosya silinmez)
   handle('sys.stlExport', async ({ file, name }) => {
     const dirs = { modelsDir: modelsDir(), archiveDirs: [path.join(backupsDir(), MODEL_ARCHIVE), path.join(dataDir, BACKUPS, MODEL_ARCHIVE)] };
@@ -472,7 +391,7 @@ function registerIpc() {
       const pdf = await renderHidden(html, (w) => w.webContents.printToPDF({
         pageSize: 'A4', landscape: table.columns.length > 6, printBackground: true, displayHeaderFooter: true,
         headerTemplate: '<span></span>',
-        footerTemplate: `<div style="font-size:8px;width:100%;text-align:center;color:#8A5A2B">${meta.business} — Sayfa <span class="pageNumber"></span> / <span class="totalPages"></span></div>`,
+        footerTemplate: `<div style="font-size:8px;width:100%;text-align:center;color:#5E1FB8">${meta.business} — Sayfa <span class="pageNumber"></span> / <span class="totalPages"></span></div>`,
         margins: { top: 0.4, bottom: 0.6, left: 0.4, right: 0.4 },
       }));
       fs.writeFileSync(r.filePath, pdf);

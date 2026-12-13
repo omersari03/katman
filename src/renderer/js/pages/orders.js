@@ -34,7 +34,7 @@ L.pages.siparisler = async (view, params) => {
       id: 'orders', rows, onRow: (o) => L.openOrder(o.id), empty: 'Bu filtrelere uyan sipariş yok.',
       footer: { order_no: `${rows.length} sipariş`, total_kurus: L.money(sum('total_kurus')), balance_kurus: L.money(sum('balance_kurus')) },
       columns: [
-        { key: 'order_no', label: 'Sipariş', render: (o) => `<b>${L.esc(o.order_no)}</b>${o.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}${o.archived ? ' <span class="muted small">(arşiv)</span>' : ''}` },
+        { key: 'order_no', label: 'Sipariş', render: (o) => `<b class="nowrap">${L.esc(o.order_no)}</b>${o.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}${o.archived ? ' <span class="muted small">(arşiv)</span>' : ''}` },
         { key: 'order_date', label: 'Tarih', render: (o) => L.date(o.order_date) },
         { key: 'ship_name', label: 'Alıcı', render: (o) => `${L.esc(o.ship_name)}${o.instagram ? `<div class="muted small">@${L.esc(o.instagram)}</div>` : ''}` },
         { key: 'item_summary', label: 'Ürünler', render: (o) => `<div class="order-prods">${L.prodThumbs(o.item_images)}<span class="small">${L.esc((o.item_summary || '').slice(0, 80))}${(o.item_summary || '').length > 80 ? '…' : ''}</span></div>` },
@@ -42,7 +42,7 @@ L.pages.siparisler = async (view, params) => {
         { key: 'payment_status', label: 'Ödeme', render: (o) => L.payPill(o.payment_status) },
         { key: 'total_kurus', label: 'Tutar', cls: 'n', render: (o) => L.money(o.total_kurus) },
         { key: 'balance_kurus', label: 'Kalan', cls: 'n', render: (o) => (o.balance_kurus ? `<b class="neg">${L.money(o.balance_kurus)}</b>` : '<span class="muted">—</span>') },
-        { key: 'due_date', label: 'Teslim', render: (o) => (o.due_date ? `<span class="${o.is_late ? 'neg' : ''}">${L.date(o.due_date)}${o.is_late ? ' ⚠' : ''}</span>` : '<span class="muted">—</span>') },
+        { key: 'due_date', label: 'Teslim', render: (o) => (o.due_date ? `<span class="nowrap ${o.is_late ? 'neg' : ''}">${L.date(o.due_date)}${o.is_late ? ' ⚠' : ''}</span>` : '<span class="muted">—</span>') },
       ],
     });
   };

@@ -50,6 +50,6 @@ L.donut = (el, items, { center = '' } = {}) => {
     off += len;
     return s;
   }).join('') : `<circle r="${R}" cx="70" cy="70" fill="none" stroke="var(--line)" stroke-width="18"/>`;
-  el.innerHTML = `<div class="row" style="gap:18px;align-items:center"><svg viewBox="0 0 140 140" width="140" height="140">${arcs}<text x="70" y="68" text-anchor="middle" style="font-family:var(--serif);font-size:24px;fill:var(--text)">${total}</text><text x="70" y="86" text-anchor="middle" style="font-size:10px;fill:var(--muted)">${L.esc(center)}</text></svg>
+  el.innerHTML = `<div class="row" style="gap:18px;align-items:center"><svg viewBox="0 0 140 140" width="140" height="140">${arcs}<text x="70" y="68" text-anchor="middle" style="font-family:var(--display);font-weight:800;font-size:24px;fill:var(--text)">${total}</text><text x="70" y="86" text-anchor="middle" style="font-size:10px;fill:var(--muted)">${L.esc(center)}</text></svg>
     <div style="display:grid;gap:5px;font-size:12.5px">${items.filter((i) => i.value > 0).map((i) => `<div><span class="swatch" style="background:${i.color};border:0"></span> ${L.esc(i.label)} <b>${i.value}</b></div>`).join('') || '<span class="muted">Henüz kayıt yok</span>'}</div></div>`;
 };

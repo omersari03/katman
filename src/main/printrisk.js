@@ -4,6 +4,7 @@
 // Yöntemler bu proje için yazılmıştır (ışın izleme, ızgara, birleşim-bul); dış kaynaktan kod alınmamıştır.
 // Büyük modellerde örnekleme ve sınırlı ızgara çözünürlüğü kullanılır; değerler yaklaşıktır.
 const stl = require('./stl');
+const { zAt, columnGrid, weld } = require('./meshgrid');
 
 const FLAT = 0.996;   // |nz| bundan büyükse yüzey yatay sayılır (~5°)
 const LEVEL = 0.99999; // "tam yatay" yüzey (dikey detay ölçümü için)
@@ -56,112 +57,17 @@ function prep(pos) {
   return { pos, n, nrm, area, minX, minY, minZ, maxX, maxY, maxZ, span, cog, volume: Math.abs(vol) };
 }
 
-function zAt(p, o, x, y) {
-  const x1 = p[o], y1 = p[o + 1], x2 = p[o + 3], y2 = p[o + 4], x3 = p[o + 6], y3 = p[o + 7];
-  const d = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3);
-  if (Math.abs(d) < 1e-12) return null;
-  const a = ((y2 - y3) * (x - x3) + (x3 - x2) * (y - y3)) / d;
-  const b = ((y3 - y1) * (x - x3) + (x1 - x3) * (y - y3)) / d;
-  const c = 1 - a - b;
-  if (a < -1e-7 || b < -1e-7 || c < -1e-7) return null;
-  return a * p[o + 2] + b * p[o + 5] + c * p[o + 8];
-}
-
-// Tepeden bakışta (XY) ızgara: hücre başına üçgen listesi (CSR düzeni, hızlı ve az bellek).
-function grid2d(G, keep, cell) {
-  const { pos, n, minX, minY, maxX, maxY } = G;
-  const gw = Math.max(1, Math.ceil((maxX - minX) / cell) + 1);
-  const gh = Math.max(1, Math.ceil((maxY - minY) / cell) + 1);
-  const count = new Int32Array(gw * gh + 1);
-  const sel = new Int32Array(n);
-  const box = new Int32Array(n * 4);
-  let ns = 0;
-  for (let t = 0; t < n; t++) {
-    if (!keep(t)) continue;
-    const o = t * 9;
-    const i0 = Math.max(0, Math.floor((Math.min(pos[o], pos[o + 3], pos[o + 6]) - minX) / cell));
-    const i1 = Math.min(gw - 1, Math.floor((Math.max(pos[o], pos[o + 3], pos[o + 6]) - minX) / cell));
-    const j0 = Math.max(0, Math.floor((Math.min(pos[o + 1], pos[o + 4], pos[o + 7]) - minY) / cell));
-    const j1 = Math.min(gh - 1, Math.floor((Math.max(pos[o + 1], pos[o + 4], pos[o + 7]) - minY) / cell));
-    sel[ns] = t; box[ns * 4] = i0; box[ns * 4 + 1] = i1; box[ns * 4 + 2] = j0; box[ns * 4 + 3] = j1; ns++;
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) count[j * gw + i + 1]++;
-  }
-  for (let k = 0; k < gw * gh; k++) count[k + 1] += count[k];
-  const items = new Int32Array(count[gw * gh]);
-  const fill = count.slice();
-  for (let q = 0; q < ns; q++) {
-    const t = sel[q], b = q * 4;
-    for (let j = box[b + 2]; j <= box[b + 3]; j++) for (let i = box[b]; i <= box[b + 1]; i++) items[fill[j * gw + i]++] = t;
-  }
-  const cellOf = (x, y) => {
-    const i = Math.floor((x - minX) / cell), j = Math.floor((y - minY) / cell);
-    return i < 0 || j < 0 || i >= gw || j >= gh ? -1 : j * gw + i;
-  };
-  return { cell, gw, gh, start: count, items, cellOf };
-}
-
 // Yardımcı sorgular: noktanın altındaki en yüksek yukarı bakan yüzey ve "model içinde mi" testi.
 // İç/dış testi sarım sayısıyla yapılır (yukarı doğru ışın: çıkılan yüzey +1, girilen −1);
 // üst üste binen gövdelerde (3MF montajları) de doğru çalışır.
 function queries(G) {
-  const { pos, nrm } = G;
-  const g = grid2d(G, (t) => Math.abs(nrm[t * 3 + 2]) > 1e-3, Math.max(G.span / 160, 0.2));
-  const jit = g.cell * 1.37e-4; // kenar üstüne denk gelmemek için çok küçük kaydırma
+  const { pos, n, nrm } = G;
+  const g = columnGrid(pos, n, (t) => nrm[t * 3 + 2], (v) => Math.abs(v) > 1e-3, G);
+  const jit = Math.max(G.span / 160, 0.2) * 1.37e-4; // kenar üstüne denk gelmemek için çok küçük kaydırma
   return {
-    highestUpBelow(x, y, zMax) {
-      const k = g.cellOf(x, y);
-      if (k < 0) return null;
-      let best = null;
-      for (let s = g.start[k], e = g.start[k + 1]; s < e; s++) {
-        const t = g.items[s];
-        if (nrm[t * 3 + 2] <= 0.02) continue;
-        const z = zAt(pos, t * 9, x, y);
-        if (z !== null && z <= zMax && (best === null || z > best)) best = z;
-      }
-      return best;
-    },
-    inside(x, y, z) {
-      x += jit; y += jit * 0.61;
-      const k = g.cellOf(x, y);
-      if (k < 0) return false;
-      let w = 0;
-      for (let s = g.start[k], e = g.start[k + 1]; s < e; s++) {
-        const t = g.items[s];
-        const zt = zAt(pos, t * 9, x, y);
-        if (zt !== null && zt > z) w += nrm[t * 3 + 2] > 0 ? 1 : -1;
-      }
-      return w > 0;
-    },
+    highestUpBelow: g.highestUpBelow,
+    inside: (x, y, z) => g.windingAbove(x + jit, y + jit * 0.61, z) > 0,
   };
-}
-
-// Köşe noktalarını birleştirir (aynı koordinat = aynı nokta). Sayısal anahtar, karma tablo.
-function weld(pos) {
-  const m = pos.length / 3;
-  let size = 1;
-  while (size < m * 2) size <<= 1;
-  const table = new Int32Array(size).fill(-1);
-  const rep = new Int32Array(m); // birleşik noktanın ilk geçtiği yer
-  const vid = new Int32Array(m);
-  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
-  const bits = (v) => { if (v === 0) return 0; f32[0] = v; return u32[0]; };
-  let count = 0;
-  for (let i = 0; i < m; i++) {
-    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-    // Yuvarlak sayıların bit desenlerinin alt bitleri sıfırdır; karıştırma (finalizer) çakışmayı önler.
-    let h = Math.imul(bits(x) ^ (bits(x) >>> 16), 0x85ebca6b);
-    h = Math.imul(h ^ bits(y) ^ (bits(y) >>> 15), 0xc2b2ae35);
-    h = Math.imul(h ^ bits(z) ^ (bits(z) >>> 13), 0x27d4eb2f);
-    h = (h ^ (h >>> 16)) & (size - 1);
-    for (;;) {
-      const s = table[h];
-      if (s === -1) { table[h] = count; rep[count] = i; vid[i] = count++; break; }
-      const r = rep[s] * 3;
-      if (pos[r] === x && pos[r + 1] === y && pos[r + 2] === z) { vid[i] = s; break; }
-      h = (h + 1) & (size - 1);
-    }
-  }
-  return { vid, count, rep };
 }
 
 function unionFind(size) {
@@ -555,6 +461,7 @@ function bottomAnalysis(G, Q, P, bedEps) {
 //    → PLA/PLA+ için kısa köprü (G6/G4); danışman yalnız bu malzemelerde düşer
 // Sonuç, sarkma açı dağılımıyla aynı 5°'lik dilimlerde alan olarak döner.
 const BIN_SAMPLES = 300; // her 5°'lik dilimde alana göre ağırlıklı örnek sayısı
+const FLAT_GROUPS = 150; // tek tek ölçülen en fazla düz alt bölge sayısı
 // Köprü yönleri: dilimleyici köprü yönünü kendisi seçer; 22,5° aralıkla 8 yön denenir
 const BRIDGE_DIRS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]);
 function overhangSupport(G, Q, P, bedEps, okSpan) {
@@ -609,20 +516,23 @@ function overhangSupport(G, Q, P, bedEps, okSpan) {
   const flatL = lists[17];
   lists[17] = [];
   if (flatL.length) {
-    const key = new Map();
-    const uf = unionFind(flatL.length * 3);
-    const vk = (i) => { const x = pos[i], y = pos[i + 1], z = pos[i + 2]; return `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`; };
-    flatL.forEach((t, q) => {
-      for (let k = 0; k < 3; k++) {
-        const kk = vk(t * 9 + k * 3);
-        const prev = key.get(kk);
-        if (prev === undefined) key.set(kk, q * 3 + k); else uf.union(prev, q * 3 + k);
-        uf.union(q * 3, q * 3 + k);
-      }
-    });
-    const groups = new Map();
-    flatL.forEach((t, q) => { const r = uf.find(q * 3); let g = groups.get(r); if (!g) groups.set(r, (g = [])); g.push(t); });
-    for (const g of groups.values()) {
+    const sub = new Float32Array(flatL.length * 9);
+    flatL.forEach((t, q) => { for (let k = 0; k < 9; k++) sub[q * 9 + k] = pos[t * 9 + k]; });
+    const SW = weld(sub, 1e4);
+    const uf = unionFind(SW.count);
+    for (let q = 0; q < flatL.length; q++) { uf.union(SW.vid[q * 3], SW.vid[q * 3 + 1]); uf.union(SW.vid[q * 3], SW.vid[q * 3 + 2]); }
+    const byRoot = new Map();
+    flatL.forEach((t, q) => { const r = uf.find(SW.vid[q * 3]); let g = byRoot.get(r); if (!g) byRoot.set(r, (g = [])); g.push(t); });
+    // Dokulu büyük modellerde on binlerce küçük düz bölge olabilir. En büyük FLAT_GROUPS bölge tek tek
+    // ölçülür; kalanlar diğer dilimler gibi alana göre ağırlıklı örneklenir (hesap süresi sınırlı kalır).
+    let groups = [...byRoot.values()];
+    if (groups.length > FLAT_GROUPS) {
+      const size = new Map(groups.map((g) => [g, g.reduce((a, t) => a + area[t] * -nrm[t * 3 + 2], 0)]));
+      const sorted = groups.slice().sort((a, b) => size.get(b) - size.get(a));
+      groups = sorted.slice(0, FLAT_GROUPS);
+      lists[17] = sorted.slice(FLAT_GROUPS).flat();
+    }
+    for (const g of groups) {
       let acc = 0;
       const cum = new Float64Array(g.length);
       for (let i = 0; i < g.length; i++) { acc += area[g[i]] * -nrm[g[i] * 3 + 2]; cum[i] = acc; }
@@ -720,19 +630,6 @@ function normalsOf(pos, sign) {
   }
   return { N, area };
 }
-function rotateFast(pos, key) {
-  if (key === 'none') return pos;
-  const f = stl.ROTATIONS[key];
-  const a = f(1, 0, 0), b = f(0, 1, 0), c = f(0, 0, 1);
-  const out = new Float32Array(pos.length);
-  for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i], y = pos[i + 1], z = pos[i + 2];
-    out[i] = a[0] * x + b[0] * y + c[0] * z;
-    out[i + 1] = a[1] * x + b[1] * y + c[1] * z;
-    out[i + 2] = a[2] * x + b[2] * y + c[2] * z;
-  }
-  return out;
-}
 function rotatedNz(nrm, key) {
   const f = stl.ROTATIONS[key];
   const c = [f(1, 0, 0)[2], f(0, 1, 0)[2], f(0, 0, 1)[2]];
@@ -742,25 +639,15 @@ function rotatedNz(nrm, key) {
 }
 function supportEstimate(pos, P, nz, area) {
   const n = pos.length / 9;
-  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (let i = 0; i < pos.length; i += 3) {
     if (pos[i] < minX) minX = pos[i]; if (pos[i] > maxX) maxX = pos[i];
     if (pos[i + 1] < minY) minY = pos[i + 1]; if (pos[i + 1] > maxY) maxY = pos[i + 1];
-    if (pos[i + 2] < minZ) minZ = pos[i + 2];
+    if (pos[i + 2] < minZ) minZ = pos[i + 2]; if (pos[i + 2] > maxZ) maxZ = pos[i + 2];
   }
-  // analyze() ile aynı ızgara: yukarı bakan üçgenler, hücre = max(XY açıklığı/128, 0,5 mm)
+  // analyze() ile aynı örnekleme aralığı ve aynı "altındaki en yüksek yukarı bakan yüzey" araması
   const cell = Math.max(Math.max(maxX - minX, maxY - minY, 1) / 128, 0.5);
-  const g = grid2d({ pos, n, minX, minY, maxX, maxY }, (t) => nz[t] > 0.02, cell);
-  const highestBelow = (x, y, zMax) => {
-    const k = g.cellOf(x, y);
-    if (k < 0) return null;
-    let best = null;
-    for (let s = g.start[k], e = g.start[k + 1]; s < e; s++) {
-      const z = zAt(pos, g.items[s] * 9, x, y);
-      if (z !== null && z <= zMax && (best === null || z > best)) best = z;
-    }
-    return best;
-  };
+  const g = columnGrid(pos, n, (t) => nz[t], (v) => v > 0.02, { minX, minY, minZ, maxX, maxY, maxZ });
   const limit = -Math.sin((P.overhang_deg * Math.PI) / 180);
   const bedEps = Math.max(P.layer_mm, 0.1);
   let nc = 0;
@@ -784,7 +671,7 @@ function supportEstimate(pos, P, nz, area) {
         const y = p * pos[o + 1] + q * pos[o + 4] + r * pos[o + 7];
         const z = p * pos[o + 2] + q * pos[o + 5] + r * pos[o + 8];
         if (z - minZ < bedEps) continue;
-        const below = highestBelow(x, y, z + 1e-3);
+        const below = g.highestUpBelow(x, y, z + 1e-3);
         const h = z - (below === null ? minZ : below);
         if (h < bedEps) continue;
         ovh += w;
@@ -796,13 +683,13 @@ function supportEstimate(pos, P, nz, area) {
   return { support_g: g1 >= 0.1 ? r1(g1) : 0, overhang_cm2: Math.round(ovh / 10) / 10 };
 }
 
-function orientationScores(mesh, P, current) {
+function measureOrientations(mesh, P) {
   const rows = [];
   const big = mesh.pos.length / 9 > FULL_LIMIT;
   const nrm = big ? normalsOf(mesh.pos, signedVolume(mesh.pos) < 0 ? -1 : 1) : null; // döndürme normal yönünü değiştirmez
   for (const key of Object.keys(stl.ROTATIONS)) {
     // Döndürülmüş kopya bir kez üretilir; analyze() aynı sonucu "döndürme yok" ile verir.
-    const rp = rotateFast(mesh.pos, key);
+    const rp = stl.rotate(mesh.pos, key);
     const a = big ? supportEstimate(rp, P, rotatedNz(nrm, key), nrm.area) : stl.analyze({ pos: rp }, { ...P, rotate: 'none', skip_watertight: true });
     const b = quickBase(rp, Math.max(P.layer_mm * 0.5, 0.05));
     const height = b.height;
@@ -810,6 +697,11 @@ function orientationScores(mesh, P, current) {
     const tip = b.baseArea < 100 || ratio === null || ratio > 3;
     rows.push({ rotate: key, support_g: a.support_g, overhang_cm2: a.overhang_cm2, height_mm: r1(height), base_mm2: Math.round(b.baseArea), tip_risk: tip });
   }
+  return rows;
+}
+// known: aynı model ve ayarlarla önceden hesaplanan satırlar (yalnız seçili yön değiştiyse yeniden ölçülmez)
+function orientationScores(mesh, P, current, known) {
+  const rows = known ? known.map((r) => ({ ...r })) : measureOrientations(mesh, P);
   const max = (k) => Math.max(...rows.map((r) => r[k]), 0);
   const norm = (v, m) => (m > 0 ? v / m : 0);
   const mS = max('support_g'), mO = max('overhang_cm2'), mH = max('height_mm'), mB = max('base_mm2');
@@ -828,12 +720,12 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const tr = (v, d = 1) => v.toFixed(d).replace('.', ',');
 
 // ------------------------------------------------------------------ ana giriş
-function analyzeRisk(mesh, params = {}) {
+function analyzeRisk(mesh, params = {}, knownOrientations = null) {
   const t0 = Date.now();
   const P = { ...stl.DEFAULT_PARAMS, ...params };
   const rot = P.rotate || 'none';
   if (!mesh || !mesh.pos || !mesh.pos.length) throw new Error('Modelde üçgen yok.');
-  const G = prep(rotateFast(mesh.pos, rot));
+  const G = prep(stl.rotate(mesh.pos, rot));
   const Q = queries(G);
   const bedEps = Math.max(P.layer_mm, 0.1);
   const line = P.line_mm;
@@ -846,7 +738,7 @@ function analyzeRisk(mesh, params = {}) {
   const cogOut = base.box ? (G.cog[0] < base.box[0] || G.cog[0] > base.box[2] || G.cog[1] < base.box[1] || G.cog[1] > base.box[3]) : false;
   const wall = wallThickness(G, line);
   const B = bottomAnalysis(G, Q, P, bedEps);
-  const orientations = orientationScores(mesh, P, rot);
+  const orientations = orientationScores(mesh, P, rot, knownOrientations);
   // Sarkma açı dağılımı (Baskı Danışmanı için): aşağı bakan, tablaya oturmayan yüzeylerin izdüşüm
   // alanı 5°'lik dilimlerde (dikeyden 0–90°). Danışman malzemeye göre eşiği (G2) buradan değerlendirir.
   const hist = new Float64Array(18);

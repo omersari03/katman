@@ -18,13 +18,13 @@ L.applyBranding = () => {
   document.getElementById('brandLogo').src = L.logoUrl();
   const name = String(s.business_name || 'Katman').trim();
   const parts = name.split(/\s+/);
-  document.getElementById('brandName').textContent = parts[0].toLocaleUpperCase('tr-TR');
-  document.querySelector('.brand .t2').textContent = parts.slice(1).join(' ').toLocaleUpperCase('tr-TR');
+  document.getElementById('brandName').textContent = parts[0];
+  document.querySelector('.brand .t2').textContent = parts.slice(1).join(' ');
   document.title = name;
 };
 
 function drawNav() {
-  document.getElementById('nav').innerHTML = NAV.map(([grp, items]) => `<div class="nav-label">${grp}</div>${items.map(([k, l, ic]) => `<a href="#/${k}" data-page="${k.split('/')[0] === 'siparisler' && k.includes('kanban') ? 'kanban' : k}" title="${L.esc(l)}">${L.icon(ic)}<span>${L.esc(l)}</span></a>`).join('')}`).join('');
+  document.getElementById('nav').innerHTML = NAV.map(([grp, items], gi) => `<div class="nav-grp" data-sec="${gi + 1}"><div class="nav-label">${grp}</div>${items.map(([k, l, ic]) => `<a href="#/${k}" data-page="${k.split('/')[0] === 'siparisler' && k.includes('kanban') ? 'kanban' : k}" title="${L.esc(l)}">${L.icon(ic)}<span>${L.esc(l)}</span></a>`).join('')}</div>`).join('');
 }
 // "Siparişler" ve "Üretim panosu" aynı sayfayı farklı görünümle açar; aktif menüyü ayırt et
 const baseRender = L.render;
@@ -35,6 +35,9 @@ L.render = async () => {
     if (a.dataset.page === 'kanban') a.classList.toggle('active', /siparisler\/kanban/.test(h));
     if (a.dataset.page === 'siparisler' && /siparisler\/kanban/.test(h)) a.classList.remove('active');
   });
+  // Sayfa başlığındaki çizgi, menüde açık olan bölümün rengini alır
+  const on = L.$('#nav a.active');
+  document.documentElement.dataset.sec = on ? on.closest('.nav-grp').dataset.sec : '1';
 };
 
 function setupSearch() {

@@ -21,7 +21,7 @@ L.pages.raporlar = async (view) => {
     <div class="actions"><button class="btn" data-exp="xlsx">${L.icon('download')} Excel</button><button class="btn" data-exp="pdf">${L.icon('file')} PDF</button><button class="btn ghost" data-exp="csv">CSV</button></div></div>
   <div class="card"><h3>${year} aylık ciro, maliyet ve giderler</h3><div id="yearChart"></div></div>
   <div class="grid mt" style="grid-template-columns:280px minmax(0,1fr)">
-    <div class="card" style="padding:10px">${REPORTS.map(([k, l, d]) => `<a href="#" data-rep="${k}" class="nav-like" style="display:block;padding:10px 12px;border-radius:10px;text-decoration:none;color:var(--text);${st.type === k ? 'background:var(--gold-soft);color:var(--bronze)' : ''}"><b>${l}</b><div class="small muted">${d}</div></a>`).join('')}</div>
+    <div class="card" style="padding:10px">${REPORTS.map(([k, l, d]) => `<a href="#" data-rep="${k}" class="nav-like" style="display:block;padding:10px 12px;border-radius:10px;text-decoration:none;color:var(--text);${st.type === k ? 'background:var(--accent-soft);color:var(--accent-ink)' : ''}"><b>${l}</b><div class="small muted">${d}</div></a>`).join('')}</div>
     <div>
       <div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="filters" style="margin:0">
         <label class="field"><span>Başlangıç</span><input type="date" id="rf" value="${st.from}"></label><label class="field"><span>Bitiş</span><input type="date" id="rt" value="${st.to}"></label>
@@ -32,8 +32,8 @@ L.pages.raporlar = async (view) => {
   const monthly = await L.call('reports.monthly', { year });
   const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
   L.chart(L.$('#yearChart', view), { labels: MONTHS, labelEvery: 1, series: [
-    { name: 'Ciro', color: 'var(--gold)', values: monthly.map((x) => x.revenue_kurus) },
-    { name: 'Ürün maliyeti', color: 'var(--bronze)', values: monthly.map((x) => x.cost_kurus) },
+    { name: 'Ciro', color: 'var(--accent)', values: monthly.map((x) => x.revenue_kurus) },
+    { name: 'Ürün maliyeti', color: 'var(--l2)', values: monthly.map((x) => x.cost_kurus) },
     { name: 'Giderler', color: 'var(--red)', values: monthly.map((x) => x.expense_kurus) },
     { name: 'Brüt kâr', color: 'var(--green)', type: 'line', values: monthly.map((x) => x.revenue_kurus - x.cost_kurus) },
   ] });

@@ -53,7 +53,7 @@ L.openCustomer = async (id, after) => {
   const m = L.modal({
     title: `${c.first_name} ${c.last_name || ''}`, size: 'wide', onClose: after,
     body: `<div class="grid g4">
-      <div class="card stat" style="--c:var(--gold)"><div class="lbl">Sipariş</div><div class="val">${st.order_count}</div></div>
+      <div class="card stat" style="--c:var(--accent)"><div class="lbl">Sipariş</div><div class="val">${st.order_count}</div></div>
       <div class="card stat" style="--c:var(--blue)"><div class="lbl">Toplam alışveriş</div><div class="val">${L.moneyShort(st.total_kurus)}</div></div>
       <div class="card stat" style="--c:var(--green)"><div class="lbl">Tahsil edilen</div><div class="val">${L.moneyShort(st.paid_kurus)}</div></div>
       <div class="card stat" style="--c:var(--red)"><div class="lbl">Açık borç</div><div class="val ${st.balance_kurus ? 'neg' : ''}">${L.moneyShort(st.balance_kurus)}</div></div></div>

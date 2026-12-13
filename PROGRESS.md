@@ -1,5 +1,24 @@
 # İlerleme raporu
 
+## Sürüm 0.19.1 — Büyük modellerde donma giderildi (13.12.2026)
+- **Sorun:** 2,6 milyon üçgenli 3MF eklenince pencere "Yanıt Vermiyor" oluyordu. Okuma, analiz ve risk ölçümü ana süreçteydi (aynı bilgisayarda 8,6 sn + 38 sn + 5 dakikadan uzun); önizleme 1,5 milyon üçgeni arayüzde çiziyor ve üçgen atladığı için delikli görünüyordu.
+- **Arka plan:** `modelservice.js` her işi ayrı iş parçacığında (`model-worker.js`) çalıştırır; model paylaşımlı bellektedir. Yeni yön seçilince veya pencere kapanınca eski iş durdurulur. Dilimlenmiş dosya (G-code / .gcode.3mf) okuması da buraya taşındı. Yeni `src/main` modülü iş parçacığında kullanılırsa `package.json → asarUnpack` listesine eklenmeli (test denetler).
+- **Hesap:** ortak ızgara ve köşe birleştirme `meshgrid.js`'te; hücre boyu üçgen sayısına göre. 150'den çok düz alt bölge varsa küçükleri örneklenir. Aynı dosyada analiz ≈ 2 sn, risk ≈ 18–23 sn. 10 gerçek 3MF'te bütün sonuçlar 0.19.0 ile birebir aynı. 3MF ağ verisi metne çevrilmeden bayttan okunur (17 dosyada bayt bayt aynı).
+- **Önizleme:** `meshsimplify.js` köşe kümelemeyle en çok 500 bin üçgenlik deliksiz kopya üretir (yalnız gösterim; hesaplar tam modelle). Ekran ölçeğinde keskin çizilir, döndürürken 60 bin üçgenlik kopya kullanılır. Siyah filamentte ayrıntı görünür. Ürün formundaki küçük resim program klasöründeki önbellekten gelir.
+- **Model ekleme:** dosya adı, geçen süre ve "Vazgeç" düğmesi olan durum satırı. Çoklu eklemede okunamayan dosya diğerlerini engellemez. Kapalılık denetimi artık 400 binden büyük modelde de yapılır.
+- **Diğer düzeltmeler:** bildirimler Kaydet / Vazgeç düğmelerini örtmüyor (üst ortada); parça kartında dosya adı görünüyor; uyarı kutuları mor yerine sarı; sipariş no ve tarihler bölünmüyor; "-₺0,00" yerine "₺0,00"; bilinmeyen ayar sekmesi boş sayfa açmıyor; "akıllı doldur" komşuluk hesabı ≈ 6 kat hızlı; güncelleme hatasının gerçek nedeni gösteriliyor.
+- Veritabanı değişmedi (v14). Testler: `tests/bigmodel.test.js` (11 yeni), `tests/threemf.test.js` (1 yeni). Toplam 168/168.
+
+## Sürüm 0.19.0 — Yeni görünüm (13.12.2026)
+- **Renkler:** krem/altın/kahve yerine açık lila beyaz zemin, koyu mürdüm yazı, tek ana renk mor. Değişkenler yeniden adlandırıldı: `--gold*` → `--accent*`, `--bronze` → `--accent-ink`, `--serif` → `--display`.
+- **Bölüm rengi:** menünün dört bölümü dört renk taşır (`--l1..--l4`: pembe, sarı, mor, turkuaz). Açık bölümün rengi `--sec` ile menüde ve sayfa başlığının altındaki dalga çizgisinde görünür.
+- **Koyu tema** kahve-siyah yerine daha açık mürdüm. Kayıtlı tema seçimi değişmez.
+- **Yazı tipi:** başlık ve rakamlarda Nunito (OFL, `src/renderer/fonts`); programla gelir, internet gerekmez.
+- Yönetim panelinde kart renkleri anlama göre azaltıldı: satış mor, alacak turuncu, kâr yeşil, tahsilat ve kasa turkuaz.
+- Sipariş özeti, teklif, kargo etiketi, üretim föyü, PDF ve Excel raporları aynı renklere geçti.
+- Düzeltme: görselsiz ürün kutularında simge görünmüyordu. Klavye odağı belirginleşti, "hareketi azalt" ayarına uyulur.
+- Veritabanı değişmedi (v14). Testler: `tests/theme.test.js` (3 yeni: tanımsız renk değişkeni, iki temada AA kontrast, yazı tipi dosyaları). Toplam 156/156.
+
 ## Sürüm 0.18.0 — Fire ve sonuç kayıtları baskı ayarlarına bağlandı (11.12.2026)
 - **Veritabanı v14** (öncesinde otomatik yedek): `print_jobs` tablosuna `recipe_snapshot`, `result`, `defect_reason`, `result_note`, `result_photo`, `attempt_of`.
 - **Tarif fotoğrafı:** iş başlayınca ürünün tarifi kopyalanır; tarif sonradan değişse de eski kayıt değişmez. Tarifi olmayan işte "Tarif yok".

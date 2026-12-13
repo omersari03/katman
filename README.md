@@ -4,7 +4,7 @@
 
 3D baskı işletmesi için sipariş, üretim, stok ve finans takip programı. Windows masaüstü uygulamasıdır, internet gerektirmez. Veriler sizin bilgisayarınızda (veya seçtiğiniz bulut klasöründe) durur; bu depoda hiçbir gerçek müşteri, sipariş veya maliyet verisi yoktur.
 
-Lisans: [MIT](LICENSE) · Katkı: [CONTRIBUTING.md](CONTRIBUTING.md)
+Lisans: [MIT](LICENSE) (başlık yazı tipi Nunito: [SIL OFL 1.1](src/renderer/fonts/OFL-Nunito.txt)) · Katkı: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Kurulum
 

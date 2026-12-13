@@ -2,8 +2,8 @@
 L.pages.ayarlar = async (view, params) => {
   const s = await L.call('settings.get');
   const info = L.state.info;
-  const tabName = params[0] || 'isletme';
   const tabs = [['isletme', 'İşletme'], ['maliyet', 'Maliyet'], ['listeler', 'Listeler'], ['gorunum', 'Görünüm'], ['veri', 'Veri ve yedekleme']];
+  const tabName = tabs.some(([k]) => k === params[0]) ? params[0] : 'isletme';
   view.innerHTML = `
   <div class="page-head"><div><h1>Ayarlar</h1><div class="sub">İşletme bilgileri, maliyet parametreleri, listeler ve yedekleme</div></div></div>
   <div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tabName ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -20,7 +20,7 @@ L.pages.ayarlar = async (view, params) => {
 
   if (tabName === 'isletme') {
     sb.innerHTML = `<div class="card" style="max-width:860px">
-      <div class="row" style="gap:14px;margin-bottom:14px"><img id="logoPrev" src="${L.logoUrl()}" style="width:64px;height:64px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--gold-soft)">
+      <div class="row" style="gap:14px;margin-bottom:14px"><img id="logoPrev" src="${L.logoUrl()}" style="width:64px;height:64px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--accent-soft)">
         <div><b>Logo</b><div class="muted small">Kenar çubuğunda, sipariş özetinde, kargo etiketinde ve raporlarda görünür. Seçmezseniz programın logosu kullanılır.</div>
         <div class="row mt-s"><button class="btn sm" id="logoPick">${L.icon('image')} Logo seç</button>${s.business_logo ? '<button class="btn sm ghost" id="logoReset">Programın logosuna dön</button>' : ''}</div></div></div>
       <div class="form-grid">

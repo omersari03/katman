@@ -49,7 +49,7 @@ L.icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none
 // ---------------------------------------------------------------- biçimlendirme
 L.esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const moneyFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
-L.money = (k) => moneyFmt.format((Number(k) || 0) / 100);
+L.money = (k) => moneyFmt.format((Number(k) || 0) / 100 || 0); // || 0: eksi sıfır "-₺0,00" görünmesin
 L.moneyShort = (k) => {
   const v = (Number(k) || 0) / 100;
   if (Math.abs(v) >= 1e6) return (v / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' Mn ₺';
@@ -322,5 +322,5 @@ document.addEventListener('error', (e) => {
   if (img.dataset.broken) return;
   img.dataset.broken = '1';
   img.classList.add('noimg');
-  img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 40 40" fill="none" stroke="#B39C87" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>');
+  img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 40 40" fill="none" stroke="#9389AD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>');
 }, true);

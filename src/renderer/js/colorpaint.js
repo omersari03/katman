@@ -100,22 +100,34 @@ L.paint.initState = (cd, saved, mainFilamentId) => {
   return { slots, bodies, user: new Uint8Array(n).fill(NONE) };
 };
 
-// Komşuluk (akıllı doldurma için): kaynaşmış köşelerle kenar paylaşan üçgenler
+// Komşuluk (akıllı doldurma için): kaynaşmış köşelerle kenar paylaşan üçgenler.
+// Sayısal karma tablolar kullanılır: yüz binlerce üçgende metin anahtarlı Map arayüzü saniyelerce durduruyordu.
 L.paint.adjacency = (pos) => {
-  const n = pos.length / 9;
-  const q = (v) => Math.round(v * 1000);
-  const vmap = new Map();
-  const vid = (o) => { const k = q(pos[o]) + ',' + q(pos[o + 1]) + ',' + q(pos[o + 2]); let v = vmap.get(k); if (v === undefined) { v = vmap.size; vmap.set(k, v); } return v; };
-  const edges = new Map();
-  const nb = new Int32Array(n * 3).fill(-1);
-  for (let t = 0; t < n; t++) {
-    const a = vid(t * 9), b = vid(t * 9 + 3), c = vid(t * 9 + 6);
-    [[a, b], [b, c], [c, a]].forEach(([x, y], e) => {
-      const k = x < y ? x * 4194304 + y : y * 4194304 + x;
-      const other = edges.get(k);
-      if (other === undefined) edges.set(k, t * 3 + e);
-      else { nb[t * 3 + e] = Math.floor(other / 3); nb[other] = t; }
-    });
+  const n = pos.length / 9, m = n * 3;
+  let size = 1;
+  while (size < m * 2) size <<= 1;
+  const mask = size - 1;
+  const mix = (a, b, c) => { let h = Math.imul(a, 0x85ebca6b) ^ Math.imul(b, 0xc2b2ae35) ^ Math.imul(c, 0x27d4eb2f); h ^= h >>> 15; h = Math.imul(h, 0x9e3779b1); return (h ^ (h >>> 13)) & mask; };
+  const q = new Int32Array(m * 3); // 0,001 mm'ye yuvarlanmış köşeler
+  for (let i = 0; i < q.length; i++) q[i] = Math.round(pos[i] * 1000);
+  const vid = new Int32Array(m), table = new Int32Array(size).fill(-1);
+  for (let i = 0; i < m; i++) {
+    const x = q[i * 3], y = q[i * 3 + 1], z = q[i * 3 + 2];
+    let h = mix(x, y, z);
+    while (table[h] !== -1) { const r = table[h] * 3; if (q[r] === x && q[r + 1] === y && q[r + 2] === z) break; h = (h + 1) & mask; }
+    if (table[h] === -1) table[h] = i;
+    vid[i] = table[h];
+  }
+  // Kenar tablosu: kenarı ilk kullanan üçgenin kenar numarası (üçgen × 3 + kenar)
+  table.fill(-1);
+  const nb = new Int32Array(m).fill(-1);
+  const end = (e) => vid[e % 3 === 2 ? e - 2 : e + 1];
+  for (let e = 0; e < m; e++) {
+    const a = Math.min(vid[e], end(e)), b = Math.max(vid[e], end(e));
+    let h = mix(a, b, 0);
+    while (table[h] !== -1) { const o = table[h]; if (Math.min(vid[o], end(o)) === a && Math.max(vid[o], end(o)) === b) break; h = (h + 1) & mask; }
+    if (table[h] === -1) table[h] = e;
+    else { nb[e] = Math.floor(table[h] / 3); nb[table[h]] = Math.floor(e / 3); }
   }
   return nb;
 };

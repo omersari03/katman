@@ -102,30 +102,125 @@ const mul = (a, b) => [ // önce a, sonra b uygulanır
   a[9] * b[0] + a[10] * b[3] + a[11] * b[6] + b[9], a[9] * b[1] + a[10] * b[4] + a[11] * b[7] + b[10], a[9] * b[2] + a[10] * b[5] + a[11] * b[8] + b[11],
 ];
 
-// <vertex x= y= z=/> veya <triangle v1= v2= v3=/> etiketlerinden 3'lü sayı dizisi (Float64Array).
-// Hızlı yol: öznitelikler alışılmış sırada ise tek düzenli ifade; değilse genel okuma.
-const countTags = (s, tag) => {
-  const re = new RegExp(`<(?:\\w+:)?${tag}\\b`, 'g');
+// ------------------------------------------------------------------ ağ verisi (bayt düzeyinde)
+// Büyük modellerde XML'in neredeyse tamamı <vertex>/<triangle> etiketidir (yüzlerce MB). Bu bölümler metne
+// çevrilmeden doğrudan baytlardan okunur: daha hızlıdır, az bellek ister ve tek metin sınırına (512 MB) takılmaz.
+const LT = 60, GT = 62, SLASH = 47, EQ = 61, COLON = 58, QUOT = 34, APOS = 39;
+const isSpace = (c) => c === 32 || c === 10 || c === 13 || c === 9;
+const isNameEnd = (c) => isSpace(c) || c === GT || c === SLASH || c === undefined;
+const POW10 = Array.from({ length: 23 }, (_, i) => Number('1e' + i));
+// buf[a, b) aralığındaki ondalık sayı. Kısa sayılar doğrudan hesaplanır (tam sayı ÷ 10^k doğru yuvarlanır);
+// üstel gösterim veya 15 basamaktan uzun sayılar Number() ile okunur. Sonuç her durumda Number() ile aynıdır.
+function readNumber(buf, a, b) {
+  let i = a, neg = false, v = 0, digits = 0, frac = -1;
+  if (buf[i] === 45) { neg = true; i++; } else if (buf[i] === 43) i++;
+  for (; i < b; i++) {
+    const c = buf[i];
+    if (c >= 48 && c <= 57) { v = v * 10 + (c - 48); if (v > 0) digits++; if (frac >= 0) frac++; }
+    else if (c === 46 && frac < 0) frac = 0;
+    else { digits = 99; break; }
+  }
+  if (digits > 15 || frac > 22 || i === a) { const s = buf.toString('latin1', a, b).trim(); return s ? Number(s) : NaN; }
+  if (frac > 0) v /= POW10[frac];
+  return neg ? -v : v;
+}
+// Büyüyen sayı dizisi (etiket sayısı baştan bilinmez)
+function numberList(guess) {
+  let a = new Float64Array(Math.max(guess, 48));
   let n = 0;
-  while (re.exec(s)) n++;
-  return n;
-};
-function readTriples(body, tag, keys, scale) {
-  const n = countTags(body, tag);
-  const out = new Float64Array(n * 3);
-  const fast = new RegExp(`<(?:\\w+:)?${tag}\\s+${keys[0]}="([^"]*)"\\s+${keys[1]}="([^"]*)"\\s+${keys[2]}="([^"]*)"`, 'g');
-  let m, i = 0;
-  while (i < n && (m = fast.exec(body))) { out[i * 3] = +m[1] * scale; out[i * 3 + 1] = +m[2] * scale; out[i * 3 + 2] = +m[3] * scale; i++; }
-  if (i === n) return out;
-  // Genel yol (farklı öznitelik sırası, ek öznitelikler önde vb.)
-  const re = new RegExp(`<(?:\\w+:)?${tag}\\b([^>]*)\\/?>`, 'g');
-  i = 0;
-  while ((m = re.exec(body))) { const t = attrs(m[1]); out[i * 3] = +t[keys[0]] * scale; out[i * 3 + 1] = +t[keys[1]] * scale; out[i * 3 + 2] = +t[keys[2]] * scale; i++; }
-  return out;
+  return {
+    push3(x, y, z) {
+      if (n + 3 > a.length) { const b = new Float64Array(a.length * 2); b.set(a); a = b; }
+      a[n] = x; a[n + 1] = y; a[n + 2] = z; n += 3;
+    },
+    get length() { return n; },
+    done: () => a.slice(0, n),
+  };
+}
+// <mesh> … </mesh> bölümü (buf[a, b)): köşeler, üçgenler ve varsa boyama (üçgen no -> onaltılık dizi)
+function readMesh(buf, a, b, scale) {
+  const verts = numberList(((b - a) / 90) | 0), tris = numberList(((b - a) / 45) | 0);
+  const paint = new Map();
+  let p = a;
+  while (p < b) {
+    p = buf.indexOf(LT, p);
+    if (p < 0 || p >= b) break;
+    p++;
+    let s = p;
+    while (p < b && !isNameEnd(buf[p])) { if (buf[p] === COLON) s = p + 1; p++; }
+    const len = p - s, c0 = buf[s];
+    const isV = len === 6 && c0 === 118 && buf.latin1Slice(s, p) === 'vertex';
+    const isT = !isV && len === 8 && c0 === 116 && buf.latin1Slice(s, p) === 'triangle';
+    if (!isV && !isT) continue;
+    let v0 = NaN, v1 = NaN, v2 = NaN, hex = null;
+    while (p < b) {
+      while (p < b && (isSpace(buf[p]) || buf[p] === SLASH)) p++;
+      if (buf[p] === GT || p >= b) break;
+      let ns = p;
+      while (p < b && buf[p] !== EQ && buf[p] !== GT) { if (buf[p] === COLON) ns = p + 1; p++; }
+      if (buf[p] !== EQ) break;
+      let ne = p;
+      while (ne > ns && isSpace(buf[ne - 1])) ne--;
+      p++;
+      while (p < b && isSpace(buf[p])) p++;
+      const quote = buf[p];
+      if (quote !== QUOT && quote !== APOS) throw new Error('3MF dosyası bozuk (model verisi okunamadı).');
+      const vs = ++p;
+      while (p < b && buf[p] !== quote) p++;
+      const ve = p++;
+      const nl = ne - ns;
+      if (isV) {
+        if (nl !== 1) continue;
+        const c = buf[ns];
+        if (c === 120) v0 = readNumber(buf, vs, ve); else if (c === 121) v1 = readNumber(buf, vs, ve); else if (c === 122) v2 = readNumber(buf, vs, ve);
+      } else if (nl === 2 && buf[ns] === 118) {
+        const c = buf[ns + 1];
+        if (c === 49) v0 = readNumber(buf, vs, ve); else if (c === 50) v1 = readNumber(buf, vs, ve); else if (c === 51) v2 = readNumber(buf, vs, ve);
+      } else if (nl === 11 || nl === 16) {
+        // Çok renkli boyama (Bambu Studio / Orca: paint_color, PrusaSlicer: slic3rpe:mmu_segmentation)
+        const name = buf.latin1Slice(ns, ne);
+        if (name === 'paint_color' || name === 'mmu_segmentation') { const h = buf.latin1Slice(vs, ve); if (/^[0-9A-Fa-f]+$/.test(h)) hex = h; }
+      }
+    }
+    if (isV) verts.push3(v0 * scale, v1 * scale, v2 * scale);
+    else { if (hex) paint.set(tris.length / 3, hex); tris.push3(v0, v1, v2); }
+  }
+  return { verts: verts.done(), tris: tris.done(), paint: paint.size ? paint : null };
+}
+// Belgeyi ikiye ayırır: ağ bölümleri (bayt aralığı) ve geri kalan kısa metin. Metinde her ağın yerine
+// <mesh k="sıra"/> konur; nesne, bileşen ve yerleşim bilgisi bu metinden okunur.
+function splitMeshes(buf) {
+  const ranges = [];
+  let text = '', from = 0, open = -1, p = 0;
+  for (;;) {
+    p = buf.indexOf('mesh', p, 'latin1');
+    if (p < 0) break;
+    let s = p;
+    while (s > 0 && /[\w:.-]/.test(String.fromCharCode(buf[s - 1]))) s--;
+    const prefixOk = s === p || buf[p - 1] === COLON;
+    const after = p + 4;
+    p = after;
+    if (!prefixOk || !isNameEnd(buf[after])) continue;
+    const closing = buf[s - 1] === SLASH && buf[s - 2] === LT;
+    if (open < 0 && buf[s - 1] === LT) {
+      const end = buf.indexOf(GT, after);
+      if (end < 0) break;
+      text += buf.toString('utf8', from, s - 1) + `<mesh k="${ranges.length}"/>`;
+      if (buf[end - 1] === SLASH) { ranges.push([end, end]); from = end + 1; } else { open = end + 1; }
+      p = end + 1;
+    } else if (open >= 0 && closing) {
+      ranges.push([open, s - 2]);
+      from = buf.indexOf(GT, after) + 1 || buf.length;
+      open = -1;
+    }
+  }
+  if (open >= 0) throw new Error('3MF dosyası bozuk (model verisi yarım kalmış).');
+  return { text: text + buf.toString('utf8', from), ranges };
 }
 
 // Bir .model dosyasındaki nesneler: id -> { verts, tris } veya { components: [{objectid, path, transform}] }
-function parseModelXml(xml, selfPath) {
+function parseModelXml(buf, selfPath) {
+  const { text: xml, ranges } = splitMeshes(buf);
   const unitM = /<(?:\w+:)?model\b([^>]*)>/.exec(xml);
   const unit = UNITS[(unitM && attrs(unitM[1]).unit) || 'millimeter'] || 1;
   const objects = new Map();
@@ -135,20 +230,10 @@ function parseModelXml(xml, selfPath) {
     const a = attrs(m[1]);
     const body = m[3] || '';
     const obj = { id: a.id, verts: null, tris: null, paint: null, components: [] };
-    if (/<(?:\w+:)?mesh\b/.test(body)) {
-      obj.verts = readTriples(body, 'vertex', ['x', 'y', 'z'], unit);
-      obj.tris = readTriples(body, 'triangle', ['v1', 'v2', 'v3'], 1);
-      // Çok renkli boyama (Bambu Studio / Orca: paint_color, PrusaSlicer: slic3rpe:mmu_segmentation)
-      if (/(paint_color|mmu_segmentation)=/.test(body)) {
-        obj.paint = new Map();
-        const pRe = /<(?:\w+:)?triangle\b([^>]*)\/?>/g;
-        let tm, ti = 0;
-        while ((tm = pRe.exec(body))) {
-          const pm = /(?:paint_color|mmu_segmentation)="([0-9A-Fa-f]+)"/.exec(tm[1]);
-          if (pm) obj.paint.set(ti, pm[1]);
-          ti++;
-        }
-      }
+    const mm = /<mesh k="(\d+)"\/>/.exec(body);
+    if (mm) {
+      const [from, to] = ranges[Number(mm[1])];
+      Object.assign(obj, readMesh(buf, from, to, unit));
     }
     const cRe = /<(?:\w+:)?component\b([^>]*)\/?>/g;
     let c;
@@ -261,7 +346,7 @@ function parse3mf(buf, { colors = false } = {}) {
     if (models.has(key)) return models.get(key);
     const data = zip.read(p);
     if (!data) throw new Error(`3MF dosyasında "${p}" bulunamadı.`);
-    const mdl = parseModelXml(data.toString('utf8'), String(p).replace(/^\//, ''));
+    const mdl = parseModelXml(data, String(p).replace(/^\//, ''));
     models.set(key, mdl);
     return mdl;
   };
