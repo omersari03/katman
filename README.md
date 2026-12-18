@@ -29,9 +29,9 @@ Programı başka bir bilgisayara kurmak için aynı kurulum dosyasını orada da
 |---|---|
 | Sipariş almak | **Yeni sipariş** (Ctrl+N). Ürüne tıklayınca sepete eklenir; fiyat, indirim ve not satırda değiştirilebilir. Katalogda olmayan işler için **Katalog dışı ürün**. |
 | Kayıtlı müşteri | Telefonu yazınca program müşteriyi tanır ve bilgileri doldurmayı önerir. **Kayıtlı müşteri seç** ile listeden de seçebilirsiniz. |
-| Durum değiştirmek | Sipariş detayında üstteki durum düğmeleri veya **Üretim panosu**'nda kartı sürükleyip bırakma. Her değişiklik tarih ve saatiyle zaman çizelgesine yazılır. |
-| Üretim kaydı | Sipariş detayında **Üretildi**. Kısmi üretim desteklenir (5 adetten 3'ü gibi). Gerçek gramı girerseniz filament stoğundan o kadar düşer. |
-| Başarısız baskı | Sipariş detayında **Fire**. Harcanan filament stoktan düşer ve siparişin gerçek maliyetine eklenir. |
+| Durum değiştirmek | Sipariş detayında üstteki durum düğmeleri veya Siparişler'de **Pano** görünümünde kartı sürükleyip bırakma. Her değişiklik tarih ve saatiyle zaman çizelgesine yazılır. |
+| Üretim kaydı | Sipariş detayında **Üretildi**. Kısmi üretim desteklenir (5 adetten 3'ü gibi). Gerçek gramı girerseniz filament stoğundan o kadar düşer. Yazıcı eklediyseniz pencere üretim hattındaki **Bitir** ile aynıdır: hangi yazıcıda basıldığını ve sonucu (Sorunsuz / Kusurlu + neden) seçersiniz; kayıt ürünün baskı geçmişine yazılır. |
+| Başarısız baskı | Sipariş detayında **Fire**. Harcanan filament stoktan düşer ve siparişin gerçek maliyetine eklenir. Neden, üretim hattındaki 10 nedenlik listeden seçilir; yazıcı seçilirse fire baskı geçmişine ve ölçülen fire oranına girer. |
 | Kargo | Durumu **Kargoya verildi** yapınca firma, takip numarası ve kargoya ödediğiniz tutar sorulur. **Kargo etiketi** 10×15 cm yazdırılır. |
 | Ödeme | Sipariş detayında **Tahsilat ekle**. Bir siparişe birden fazla ödeme (kapora + kalan) girilebilir. İptalde parayı geri verirseniz **Para iadesi**. |
 | Gider | **Finans → Gider** (reklam, elektrik, kira…). Hesaplar arası para aktarımı için **Transfer**. |
@@ -39,7 +39,7 @@ Programı başka bir bilgisayara kurmak için aynı kurulum dosyasını orada da
 | Arama | Üstteki arama kutusu (Ctrl+K): sipariş no, isim, telefon, @instagram, ürün, takip no. |
 
 ### Üretim hattı (yazıcılar)
-1. **Üretim → Yazıcı kataloğu**: hazır 52 model. Bilinmeyen değerler boş durur. **Model ekle** ile kendi modelinizi, **CSV'den içe aktar** ile yeni bir listeyi ekleyebilirsiniz (var olan modellerin üzerine yazılmaz).
+1. **Üretim → Yazıcılarım → Yazıcı kataloğu**: hazır 52 model. Bilinmeyen değerler boş durur. **Model ekle** ile kendi modelinizi, **CSV'den içe aktar** ile yeni bir listeyi ekleyebilirsiniz (var olan modellerin üzerine yazılmaz).
 2. **Üretim → Yazıcılarım → Yazıcı ekle**: katalogdan model seçin (ölçüler dolar) veya elle girin; ad, nozzle, takılı filament ve durum.
 3. **Üretim → Üretim hattı**: soldaki bekleyen ürünü bir yazıcıya sürükleyin ya da **Ata**'ya basın; adet bölünebilir. İş kartında **Başlat**, **Bitir** (gerçek gram/süre), **Fire**, **Böl**, **Taşı**, ↑/↓ sıra, × sıradan çıkar.
 4. **Elle iş ekle**: siparişe bağlı olmayan stok veya deneme baskısı.

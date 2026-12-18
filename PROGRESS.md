@@ -1,5 +1,14 @@
 # İlerleme raporu
 
+## Sürüm 0.20.0 — Tekrarlar sadeleşti (18.12.2026)
+- **Üretim ve fire tek yoldan:** sipariş detayındaki "Üretildi" ve "Fire" artık üretim hattındaki Bitir / Fire ile aynı alanları kullanır: yazıcı (varsayılan ürünün yazıcısı), sonuç, 10 nedenlik liste, not, fotoğraf. Yazıcı seçilince kayıt `print_jobs`'a (`kind='siparis'`, tarif fotoğrafıyla) yazılır ve filament hareketi bu kayda bağlanır; ölçülen fire oranı, yazıcı geçmişi ve danışmanın kanıtlı tarifi bunu görür (`production.itemAttempt`). Yazıcı eklenmemiş atölyede eski davranış sürer (yalnız adet ve stok). Ortak alanlar `L.RESULT_FIELD` ve `L.bindResultReason`.
+- **Menü 13 → 11 satır:** "Üretim panosu" (Siparişler → Pano) ve "Yazıcı kataloğu" (Yazıcılarım → Yazıcı kataloğu) menüden çıktı; açıldıklarında üst sayfanın satırı işaretli kalır. Siparişler başlığındaki ikinci "Yeni sipariş" düğmesi kaldırıldı (üst çubukta ve menüde duruyor).
+- **Ortak tarih aralığı:** Yönetim paneli, Finans ve Raporlar aynı aralığı ve aynı kısayolları kullanır (`L.range`, `L.rangeHtml`, `L.bindRange`); birinde seçilen aralık ötekilerde de geçerli. Eksi olabilen tutarlar için ortak `L.moneySigned`.
+- **Yönetim paneli 8 kart → 4:** Ciro (alt satırda bugün ve son 7 gün), İşletme kârı (brüt kâr, marj), Bekleyen tahsilat, Kasa + banka. Kullanılmayan `month_summary` kaldırıldı.
+- **Ürün formu:** baskı tarifinin yazıcı ve filamenti boşsa "Üretim bilgileri"ndekinden gelir ve tarifte ayrı seçilmedikçe onu izler. Tarifin sonucu elle girilmez: seçili yazıcı + filamentin son kayıtlı baskısından gösterilir (`products.recipeOutcome`); geçmiş yoksa eski sürümde girilmiş değer kalır. Üretim hattındaki tarif kartı ve tarif metni de aynı sonucu kullanır.
+- Düzeltme: iki hız testi duvar saati yerine işlem süresiyle ölçülüyor; testler paralel koşarken ara sıra boş yere kalıyordu (sınır aynı: 6 sn).
+- Veritabanı değişmedi (v14). Testler: `tests/v020.test.js` (5 yeni). Toplam 173/173.
+
 ## Sürüm 0.19.1 — Büyük modellerde donma giderildi (13.12.2026)
 - **Sorun:** 2,6 milyon üçgenli 3MF eklenince pencere "Yanıt Vermiyor" oluyordu. Okuma, analiz ve risk ölçümü ana süreçteydi (aynı bilgisayarda 8,6 sn + 38 sn + 5 dakikadan uzun); önizleme 1,5 milyon üçgeni arayüzde çiziyor ve üçgen atladığı için delikli görünüyordu.
 - **Arka plan:** `modelservice.js` her işi ayrı iş parçacığında (`model-worker.js`) çalıştırır; model paylaşımlı bellektedir. Yeni yön seçilince veya pencere kapanınca eski iş durdurulur. Dilimlenmiş dosya (G-code / .gcode.3mf) okuması da buraya taşındı. Yeni `src/main` modülü iş parçacığında kullanılırsa `package.json → asarUnpack` listesine eklenmeli (test denetler).

@@ -9,10 +9,9 @@ L.pages.siparisler = async (view, params) => {
   view.innerHTML = `
   <div class="page-head"><div><h1>Siparişler</h1><div class="sub">Tüm siparişleriniz, durumları ve ödemeleri</div></div>
     <div class="actions"><div class="seg"><button data-m="liste" class="${mode === 'liste' ? 'on' : ''}">${L.icon('list')} Liste</button><button data-m="kanban" class="${mode === 'kanban' ? 'on' : ''}">${L.icon('board')} Pano</button></div>
-    <button class="btn primary" id="newOrder">${L.icon('plus')} Yeni sipariş</button></div></div>
+    </div></div>
   <div id="ordersBody"></div>`;
   L.$$('[data-m]', view).forEach((b) => { b.onclick = () => L.go(b.dataset.m === 'kanban' ? '#/siparisler/kanban' : '#/siparisler'); });
-  L.$('#newOrder', view).onclick = () => L.go('#/yeni-siparis');
   const body = L.$('#ordersBody', view);
   if (mode === 'kanban') return drawKanban(body);
 
@@ -242,16 +241,41 @@ L.openOrder = async (id, onChange) => {
     });
   };
 
-  const produce = (i) => L.form({
-    title: `Üretim kaydı — ${i.name}`, submit: 'Kaydet',
-    intro: `<p class="muted small" style="margin-top:0">Kalan: ${i.qty - i.produced_qty} adet. Gerçek filament tüketimini girin; boş bırakırsanız tahmini değer (${L.num(i.weight_g, 1)} g/adet) kullanılır.</p>`,
-    fields: [
-      { name: 'qty', label: 'Üretilen sağlam adet', type: 'number', value: i.qty - i.produced_qty, col: 'c6' },
-      { name: 'grams', label: 'Gerçek filament tüketimi', type: 'number', suffix: 'g', col: 'c6', placeholder: L.num(i.weight_g * (i.qty - i.produced_qty), 1) },
-      { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!i.filament_id },
-    ],
-    onSubmit: async (v) => { await reload(await L.call('orders.produce', { item_id: i.id, qty: v.qty, grams: v.grams, deduct_stock: v.deduct, client_ref: L.uuid() })); L.toast('Üretim kaydedildi.', 'success'); },
-  });
+  // Üretildi ve Fire, üretim hattındaki Bitir / Fire ile aynı alanları kullanır ve yazıcı seçilince baskı geçmişine yazılır (0.20.0).
+  // Yazıcı hiç eklenmemişse eskisi gibi yalnız adet ve stok kaydı yapılır.
+  const printerField = async (i) => {
+    const printers = await L.call('printers.list', {});
+    if (!printers.length) return null;
+    const pick = printers.some((p) => p.id === i.product_printer_id) ? i.product_printer_id : printers.length === 1 ? printers[0].id : '';
+    return { name: 'printer_id', label: 'Hangi yazıcıda basıldı?', type: 'select', options: [['', '— Yazıcı seçin —'], ...printers.map((p) => [p.id, p.name])], value: pick, col: 'c12' };
+  };
+  const historyNote = (pf) => (pf ? 'Kayıt, üretim hattındaki gibi baskı geçmişine yazılır; danışman bundan öğrenir.' : 'Yazıcı eklenmediği için kayıt baskı geçmişine yazılamaz (Üretim → Yazıcılarım).');
+  const produce = async (i) => {
+    const pf = await printerField(i);
+    const defect = pf ? await L.defectFields('Kusurun nedeni') : [];
+    const left = i.qty - i.produced_qty;
+    const m = L.form({
+      title: `Üretildi — ${i.name}`, submit: 'Kaydet',
+      intro: `<p class="muted small" style="margin-top:0">Kalan: ${left} adet. Gerçek filament tüketimini girin; boş bırakırsanız tahmini değer (${L.num(i.weight_g, 1)} g/adet) kullanılır. ${historyNote(pf)}</p>`,
+      fields: [
+        ...(pf ? [pf] : []),
+        { name: 'qty', label: 'Üretilen sağlam adet', type: 'number', value: left, col: 'c4' },
+        { name: 'grams', label: 'Gerçek filament (toplam)', type: 'number', suffix: 'g', col: 'c4', placeholder: L.num(i.weight_g * left, 1) },
+        { name: 'minutes', label: 'Baskı süresi (isteğe bağlı)', type: 'number', suffix: 'dk', col: 'c4' },
+        ...(pf ? [L.RESULT_FIELD, ...defect] : []),
+        { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!i.filament_id },
+      ],
+      onSubmit: async (v) => {
+        if (pf && !v.printer_id) { L.toast('Hangi yazıcıda basıldığını seçin.', 'error'); return false; }
+        if (pf && !v.result) { L.toast('Baskı sonucunu seçin.', 'error'); return false; }
+        if (v.result === 'kusurlu' && !v.reason) { L.toast('Kusurun nedenini seçin.', 'error'); return false; }
+        await reload(await L.call('orders.produce', { item_id: i.id, qty: v.qty, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, client_ref: L.uuid(),
+          ...(pf ? { printer_id: Number(v.printer_id), result: v.result, reason: v.result === 'kusurlu' ? v.reason : null, note: v.note, photo: v.photo } : {}) }));
+        L.toast('Üretim kaydedildi.', 'success');
+      },
+    });
+    if (pf) { L.bindResultPhoto(m.root); L.bindResultReason(m.root); }
+  };
   const fromRack = (i) => {
     const max = Math.min(i.rack_qty, i.qty - i.produced_qty - (i.line_qty || 0));
     L.form({
@@ -265,15 +289,23 @@ L.openOrder = async (id, onChange) => {
       },
     });
   };
-  const waste = (i) => L.form({
-    title: `Fire / başarısız baskı — ${i.name}`, submit: 'Fireyi kaydet',
-    intro: '<p class="muted small" style="margin-top:0">Harcanan filament stoktan düşer ve bu siparişin gerçek maliyetine eklenir. Yeniden basılan ürün için ayrıca "Üretildi" kaydı girin.</p>',
-    fields: [
-      { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', col: 'c6' },
-      { name: 'reason', label: 'Neden', type: 'select', col: 'c6', options: ['Tabla yapışma problemi', 'Warping', 'Katman kayması', 'Nozzle tıkanması', 'Under-extrusion', 'Stringing', 'Filament bitmesi / dolaşması', 'Filament nemi', 'Destek hatası', 'Yüzey kusuru', 'Boyutsal hata', 'Renk hatası', 'Elektrik kesintisi', 'Makine arızası', 'Operatör hatası', 'Dilimleme hatası', 'Model tasarım hatası', 'Diğer'] },
-    ],
-    onSubmit: async (v) => { await reload(await L.call('orders.waste', { item_id: i.id, grams: v.grams, reason: v.reason })); L.toast('Fire kaydedildi.', 'success'); },
-  });
+  const waste = async (i) => {
+    const pf = await printerField(i);
+    const defect = await L.defectFields('Neden');
+    const m = L.form({
+      title: `Fire / başarısız baskı — ${i.name}`, submit: 'Fireyi kaydet',
+      intro: `<p class="muted small" style="margin-top:0">Harcanan filament stoktan düşer ve bu siparişin gerçek maliyetine eklenir. Yeniden basılan ürün için ayrıca "Üretildi" kaydı girin. ${historyNote(pf)}</p>`,
+      fields: [...(pf ? [pf] : []), { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', required: true }, ...defect],
+      onSubmit: async (v) => {
+        if (pf && !v.printer_id) { L.toast('Hangi yazıcıda basıldığını seçin.', 'error'); return false; }
+        if (!(v.grams > 0)) { L.toast('Fire gramını girin.', 'error'); return false; }
+        if (!v.reason) { L.toast('Fire nedenini seçin.', 'error'); return false; }
+        await reload(await L.call('orders.waste', { item_id: i.id, grams: v.grams, reason: v.reason, note: v.note, ...(pf ? { printer_id: Number(v.printer_id), photo: v.photo } : {}) }));
+        L.toast('Fire kaydedildi.', 'success');
+      },
+    });
+    if (pf) L.bindResultPhoto(m.root);
+  };
   const payment = (kind) => L.form({
     title: kind === 'iade' ? 'Müşteriye para iadesi' : 'Tahsilat ekle', submit: 'Kaydet',
     fields: [

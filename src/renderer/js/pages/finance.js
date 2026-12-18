@@ -3,10 +3,8 @@
 const TX_KIND = { gelir: ['Gelir', 'var(--green)'], gider: ['Gider', 'var(--red)'], transfer: ['Transfer', 'var(--blue)'], sermaye: ['Sermaye girişi', 'var(--purple)'], cekim: ['Sahip para çekimi', 'var(--slate)'] };
 
 L.pages.finans = async (view) => {
-  const t = L.today();
-  const f = L.state.finFilters || (L.state.finFilters = { from: t.slice(0, 8) + '01', to: t, kind: '' });
+  const f = { ...L.range(), kind: L.state.finKind || '' };
   const [accounts, s] = await Promise.all([L.call('accounts.list'), L.call('reports.summary', { from: f.from, to: f.to })]);
-  const pc = (v) => `<span class="${v >= 0 ? 'pos' : 'neg'}">${L.money(v)}</span>`;
   view.innerHTML = `
   <div class="page-head"><div><h1>Finans</h1><div class="sub">Kasa, banka, gelir-gider ve kâr</div></div>
     <div class="actions">
@@ -15,28 +13,26 @@ L.pages.finans = async (view) => {
     </div></div>
   <div class="row wrap" style="margin-bottom:14px">${accounts.filter((a) => a.active).map((a) => `<div class="card stat clickable" data-acc="${a.id}" style="min-width:210px;flex:1;--c:${a.type === 'banka' ? 'var(--blue)' : 'var(--accent)'}"><div class="lbl"><i>${L.icon(a.type === 'banka' ? 'wallet' : 'money')}</i>${L.esc(a.name)}</div><div class="val">${L.money(a.balance_kurus)}</div><div class="foot">Açılış: ${L.money(a.opening_kurus)}</div></div>`).join('')}
     <div class="card stat clickable" id="newAcc" style="min-width:160px;display:grid;place-items:center;color:var(--muted)">${L.icon('plus')} Hesap ekle</div></div>
-  <div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="filters" style="margin:0">
-    <label class="field"><span>Başlangıç</span><input type="date" id="ff" value="${f.from}"></label><label class="field"><span>Bitiş</span><input type="date" id="ft" value="${f.to}"></label>
-    <div class="chips" style="padding-bottom:6px">${[['ay', 'Bu ay'], ['gecen', 'Geçen ay'], ['yil', 'Bu yıl']].map(([k, l]) => `<span class="chip" data-rng="${k}">${l}</span>`).join('')}</div></div></div>
+  ${L.rangeHtml()}
   <div class="grid g-2-1">
     <div class="card"><h3>Kâr / zarar <small>${L.date(f.from)} – ${L.date(f.to)}</small></h3>
       <table class="cost-table" style="width:100%">
         <tr><td>Ciro <span class="muted small">(${s.order_count} sipariş, sipariş tarihine göre)</span></td><td>${L.money(s.revenue_kurus)}</td></tr>
         <tr><td>Satılan ürünlerin tahmini maliyeti + kargoya ödenen</td><td>${L.money(-s.cogs_kurus)}</td></tr>
         ${s.commission_kurus ? `<tr><td>Satış komisyonu</td><td>${L.money(-s.commission_kurus)}</td></tr>` : ''}
-        <tr class="total"><td>Brüt kâr <span class="muted small">(marj ${L.pct(s.gross_margin)})</span></td><td>${pc(s.gross_profit_kurus)}</td></tr>
+        <tr class="total"><td>Brüt kâr <span class="muted small">(marj ${L.pct(s.gross_margin)})</span></td><td>${L.moneySigned(s.gross_profit_kurus)}</td></tr>
         <tr><td>Diğer gelirler</td><td>${L.money(s.other_income_kurus)}</td></tr>
         <tr><td>Faaliyet giderleri</td><td>${L.money(-s.expense_pl_kurus)}</td></tr>
         <tr><td>Gerçekleşen fire maliyeti</td><td>${L.money(-s.waste_actual_kurus)}</td></tr>
         <tr><td>İade / iptal zararı <span class="muted small">(${s.lost_count} sipariş · kargo ${L.money(s.lost_shipping_kurus)} + harcanan filament ${L.money(s.lost_material_kurus)})</span></td><td>${L.money(-s.lost_total_kurus)}</td></tr>
-        <tr class="total"><td>Vergi öncesi işletme kârı <span class="muted small">(marj ${L.pct(s.operating_margin)})</span></td><td>${pc(s.operating_profit_kurus)}</td></tr>
+        <tr class="total"><td>Vergi öncesi işletme kârı <span class="muted small">(marj ${L.pct(s.operating_margin)})</span></td><td>${L.moneySigned(s.operating_profit_kurus)}</td></tr>
       </table>
       <div class="section-title">Nakit akışı</div>
       <table class="cost-table" style="width:100%">
         <tr><td>Müşteri tahsilatları</td><td>${L.money(s.collected_kurus)}</td></tr><tr><td>Diğer gelir + sermaye girişi</td><td>${L.money(s.other_income_kurus + s.capital_in_kurus)}</td></tr>
         <tr><td>Müşteriye iadeler</td><td>${L.money(-s.refunds_kurus)}</td></tr><tr><td>Tüm giderler (stok ve makine alımı dahil)</td><td>${L.money(-s.expense_all_kurus)}</td></tr>
         <tr><td>Sahip para çekimi</td><td>${L.money(-s.owner_draw_kurus)}</td></tr>
-        <tr class="total"><td>Net nakit değişimi</td><td>${pc(s.cash_in_kurus - s.cash_out_kurus)}</td></tr></table>
+        <tr class="total"><td>Net nakit değişimi</td><td>${L.moneySigned(s.cash_in_kurus - s.cash_out_kurus)}</td></tr></table>
       <p class="muted small">Kasadan düşen ama kâr hesabına ikinci kez gider olarak girmeyen kalemler: siparişte girilen kargo ücretleri (sipariş maliyetinde sayılır); filament, ambalaj ve makine alımları (tüketilen malzeme ürün maliyetinde); elektrik ve makine bakımı (ürün maliyetindeki elektrik ve makine payında); satış komisyonu (siparişte hesaplanır). Bu liste Ayarlar → Listeler'den değiştirilebilir. Bu ekran resmî muhasebe yerine geçmez.</p>
     </div>
     <div class="card"><h3>Gider dağılımı</h3><div class="bar-list">${s.expenses_by_category.length ? s.expenses_by_category.map((e) => `<div class="item"><span>${L.esc(e.category)}${e.in_pl ? '' : ` <span class="muted small">(${e.reason === 'siparis' ? 'siparişlerin kargosu, sipariş maliyetinde' : 'kâra ayrıca girmez'})</span>`}</span><b>${L.money(e.total_kurus)}</b><div class="bar"><i style="width:${(e.total_kurus / s.expenses_by_category[0].total_kurus) * 100}%"></i></div></div>`).join('') : '<div class="muted small">Bu aralıkta gider yok.</div>'}</div></div>
@@ -60,16 +56,8 @@ L.pages.finans = async (view) => {
   });
   L.$$('[data-rev]', view).forEach((b) => { b.onclick = () => L.form({ title: 'Kaydı iptal et', submit: 'İptal et', intro: '<p class="muted small" style="margin-top:0">Kayıt silinmez; iptal edildi olarak işaretlenir.</p>', fields: [{ name: 'reason', label: 'Neden', required: true }], onSubmit: async (v) => { await L.call('transactions.reverse', { id: Number(b.dataset.rev), reason: v.reason }); L.render(); } }); });
   L.$$('[data-tx]', view).forEach((b) => { b.onclick = () => L.txDialog(b.dataset.tx, L.render); });
-  L.$$('#kindSeg [data-k]', view).forEach((b) => { b.onclick = () => { f.kind = b.dataset.k; L.render(); }; });
-  L.$('#ff', view).onchange = (e) => { f.from = e.target.value; L.render(); };
-  L.$('#ft', view).onchange = (e) => { f.to = e.target.value; L.render(); };
-  L.$$('[data-rng]', view).forEach((c) => { c.onclick = () => {
-    const k = c.dataset.rng;
-    if (k === 'ay') { f.from = t.slice(0, 8) + '01'; f.to = t; }
-    if (k === 'gecen') { const first = L.addDays(t.slice(0, 8) + '01', -1); f.from = first.slice(0, 8) + '01'; f.to = first; }
-    if (k === 'yil') { f.from = t.slice(0, 5) + '01-01'; f.to = t; }
-    L.render();
-  }; });
+  L.$$('#kindSeg [data-k]', view).forEach((b) => { b.onclick = () => { L.state.finKind = b.dataset.k; L.render(); }; });
+  L.bindRange(view);
   L.$('#newAcc', view).onclick = () => L.editAccount(null);
   L.$$('[data-acc]', view).forEach((c) => { c.onclick = () => L.openAccount(accounts.find((a) => a.id === Number(c.dataset.acc))); });
 };

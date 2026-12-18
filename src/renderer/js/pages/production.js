@@ -16,6 +16,14 @@ L.defectFields = async (label) => {
     { name: 'note', label: 'Not (isteğe bağlı)', placeholder: 'Örn. sol ön köşe kalktı' },
   ];
 };
+// Baskı sonucu seçimi: kusurlu seçilince neden alanı görünür (Bitir ve sipariş ekranındaki "Üretildi" ortak)
+L.RESULT_FIELD = { name: 'result', label: 'Baskı sonucu', type: 'select', options: [['', '— Sonucu seçin —'], ['sorunsuz', 'Sorunsuz'], ['kusurlu', 'Kusurlu ama kullanılabilir']], required: true, help: 'Danışman bu kayıttan öğrenir: sorunsuz baskının tarifi "kanıtlı tarif" olur.' };
+L.bindResultReason = (root) => {
+  const res = L.$('[name=result]', root), box = L.$('[name=reason]', root).closest('.field');
+  const sync = () => { box.hidden = res.value !== 'kusurlu'; };
+  res.addEventListener('change', sync);
+  sync();
+};
 L.bindResultPhoto = (root) => {
   L.$('.form-grid', root).insertAdjacentHTML('beforeend', `<div class="field c12"><span>Fotoğraf (isteğe bağlı)</span><div class="row"><button type="button" class="btn sm" data-ph="pick">${L.icon('image')} Fotoğraf seç</button>
     <img data-ph="img" alt="Seçilen baskı fotoğrafı" class="result-photo" hidden><button type="button" class="btn sm ghost" data-ph="clear" hidden>Kaldır</button></div><input type="hidden" name="photo" value=""></div>`);
@@ -205,6 +213,7 @@ function jobsHtml(jobs) {
 
 // İş kartında ürünün baskı tarifi: özet satırı, tıklayınca bütün ayarlar. r: jobs[].recipe
 L.RECIPE_COLOR = { denenmedi: 'var(--slate)', sorunsuz: 'var(--green)', sorunlu: 'var(--red)' };
+L.RECIPE_LABEL = { denenmedi: 'Denenmedi', sorunsuz: 'Sorunsuz', sorunlu: 'Sorunlu' };
 L.jobRecipeHtml = (r, open = false) => (r ? `<details class="job-recipe" ${open ? 'open' : ''}><summary><b>Baskı tarifi</b> <span class="pill nodot" style="--c:${L.RECIPE_COLOR[r.result]}">${L.esc(r.result_text)}</span>${r.summary ? `<span class="job-recipe-sum">${L.esc(r.summary)}</span>` : ''}</summary>
     <dl>${r.lines.map(([k, v]) => `<dt>${L.esc(k)}</dt><dd>${L.esc(v)}</dd>`).join('')}</dl></details>
     ${r.notes.map((n) => `<div class="job-warn">${L.icon('alert')} ${L.esc(n)}</div>`).join('')}` : '<div class="job-recipe muted">Tarif yok</div>');
@@ -231,7 +240,7 @@ L.jobFinish = async (j, done) => {
     fields: [
       { name: 'grams', label: 'Gerçek filament (toplam)', type: 'number', suffix: 'g', placeholder: L.num(j.est_grams, 1), col: 'c6' },
       { name: 'minutes', label: 'Gerçek baskı süresi (toplam)', type: 'number', suffix: 'dk', placeholder: String(j.est_minutes), col: 'c6' },
-      { name: 'result', label: 'Baskı sonucu', type: 'select', options: [['', '— Sonucu seçin —'], ['sorunsuz', 'Sorunsuz'], ['kusurlu', 'Kusurlu ama kullanılabilir']], required: true, help: 'Danışman bu kayıttan öğrenir: sorunsuz baskının tarifi "kanıtlı tarif" olur.' },
+      L.RESULT_FIELD,
       ...defect,
       { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!j.filament_id },
     ],
@@ -246,10 +255,7 @@ L.jobFinish = async (j, done) => {
     },
   });
   L.bindResultPhoto(m.root);
-  const res = L.$('[name=result]', m.root), box = L.$('[name=reason]', m.root).closest('.field');
-  const sync = () => { box.hidden = res.value !== 'kusurlu'; };
-  res.addEventListener('change', sync);
-  sync();
+  L.bindResultReason(m.root);
 };
 L.jobWaste = async (j, done) => {
   const defect = await L.defectFields('Neden');

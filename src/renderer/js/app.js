@@ -1,8 +1,8 @@
 'use strict';
 // Uygulama kabuğu: menü, tema, genel arama, kısayollar, başlatma.
 const NAV = [
-  ['Genel', [['panel', 'Yönetim paneli', 'home'], ['yeni-siparis', 'Yeni sipariş', 'cart'], ['siparisler', 'Siparişler', 'list'], ['siparisler/kanban', 'Üretim panosu', 'board']]],
-  ['Üretim', [['uretim', 'Üretim hattı', 'layers'], ['yazicilar', 'Yazıcılarım', 'printer3d'], ['yazici-katalogu', 'Yazıcı kataloğu', 'list']]],
+  ['Genel', [['panel', 'Yönetim paneli', 'home'], ['yeni-siparis', 'Yeni sipariş', 'cart'], ['siparisler', 'Siparişler', 'list']]],
+  ['Üretim', [['uretim', 'Üretim hattı', 'layers'], ['yazicilar', 'Yazıcılarım', 'printer3d']]],
   ['Katalog', [['urunler', 'Ürünler', 'box'], ['stok', 'Filament ve stok', 'spool'], ['musteriler', 'Müşteriler', 'users']]],
   ['İşletme', [['finans', 'Finans', 'wallet'], ['raporlar', 'Raporlar', 'chart'], ['ayarlar', 'Ayarlar', 'gear']]],
 ];
@@ -24,17 +24,15 @@ L.applyBranding = () => {
 };
 
 function drawNav() {
-  document.getElementById('nav').innerHTML = NAV.map(([grp, items], gi) => `<div class="nav-grp" data-sec="${gi + 1}"><div class="nav-label">${grp}</div>${items.map(([k, l, ic]) => `<a href="#/${k}" data-page="${k.split('/')[0] === 'siparisler' && k.includes('kanban') ? 'kanban' : k}" title="${L.esc(l)}">${L.icon(ic)}<span>${L.esc(l)}</span></a>`).join('')}</div>`).join('');
+  document.getElementById('nav').innerHTML = NAV.map(([grp, items], gi) => `<div class="nav-grp" data-sec="${gi + 1}"><div class="nav-label">${grp}</div>${items.map(([k, l, ic]) => `<a href="#/${k}" data-page="${k}" title="${L.esc(l)}">${L.icon(ic)}<span>${L.esc(l)}</span></a>`).join('')}</div>`).join('');
 }
-// "Siparişler" ve "Üretim panosu" aynı sayfayı farklı görünümle açar; aktif menüyü ayırt et
+// Menüde kendi satırı olmayan sayfalar üst sayfasının satırını işaretler (pano Siparişler'de, katalog Yazıcılarım'da açılır)
+const NAV_PARENT = { 'yazici-katalogu': 'yazicilar', 'siparis-duzenle': 'siparisler' };
 const baseRender = L.render;
 L.render = async () => {
   await baseRender();
-  const h = location.hash;
-  L.$$('#nav a').forEach((a) => {
-    if (a.dataset.page === 'kanban') a.classList.toggle('active', /siparisler\/kanban/.test(h));
-    if (a.dataset.page === 'siparisler' && /siparisler\/kanban/.test(h)) a.classList.remove('active');
-  });
+  const parent = NAV_PARENT[location.hash.replace(/^#\/?/, '').split('/')[0]];
+  if (parent) L.$$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === parent));
   // Sayfa başlığındaki çizgi, menüde açık olan bölümün rengini alır
   const on = L.$('#nav a.active');
   document.documentElement.dataset.sec = on ? on.closest('.nav-grp').dataset.sec : '1';

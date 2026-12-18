@@ -14,7 +14,7 @@ const REPORTS = [
 
 L.pages.raporlar = async (view) => {
   const t = L.today();
-  const st = L.state.rep || (L.state.rep = { type: 'ozet', from: t.slice(0, 8) + '01', to: t });
+  const st = { type: L.state.repType || 'ozet', ...L.range() };
   const year = Number(t.slice(0, 4));
   view.innerHTML = `
   <div class="page-head"><div><h1>Raporlar</h1><div class="sub">Rapor seçin, tarih aralığını belirleyin, Excel / PDF / CSV olarak indirin</div></div>
@@ -23,9 +23,7 @@ L.pages.raporlar = async (view) => {
   <div class="grid mt" style="grid-template-columns:280px minmax(0,1fr)">
     <div class="card" style="padding:10px">${REPORTS.map(([k, l, d]) => `<a href="#" data-rep="${k}" class="nav-like" style="display:block;padding:10px 12px;border-radius:10px;text-decoration:none;color:var(--text);${st.type === k ? 'background:var(--accent-soft);color:var(--accent-ink)' : ''}"><b>${l}</b><div class="small muted">${d}</div></a>`).join('')}</div>
     <div>
-      <div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="filters" style="margin:0">
-        <label class="field"><span>Başlangıç</span><input type="date" id="rf" value="${st.from}"></label><label class="field"><span>Bitiş</span><input type="date" id="rt" value="${st.to}"></label>
-        <div class="chips" style="padding-bottom:6px">${[['bugun', 'Bugün'], ['hafta', 'Son 7 gün'], ['ay', 'Bu ay'], ['gecen', 'Geçen ay'], ['yil', 'Bu yıl']].map(([k, l]) => `<span class="chip" data-rng="${k}">${l}</span>`).join('')}</div></div></div>
+      ${L.rangeHtml()}
       <div id="repOut"></div>
     </div>
   </div>`;
@@ -48,18 +46,8 @@ L.pages.raporlar = async (view) => {
       render: (x) => fmt(x._r[ci], c.type === 'row' ? table.rowTypes[x._ri] : c.type) })),
   });
 
-  L.$$('[data-rep]', view).forEach((a) => { a.onclick = (e) => { e.preventDefault(); st.type = a.dataset.rep; L.render(); }; });
-  L.$('#rf', view).onchange = (e) => { st.from = e.target.value; L.render(); };
-  L.$('#rt', view).onchange = (e) => { st.to = e.target.value; L.render(); };
-  L.$$('[data-rng]', view).forEach((c) => { c.onclick = () => {
-    const k = c.dataset.rng;
-    if (k === 'bugun') { st.from = t; st.to = t; }
-    if (k === 'hafta') { st.from = L.addDays(t, -6); st.to = t; }
-    if (k === 'ay') { st.from = t.slice(0, 8) + '01'; st.to = t; }
-    if (k === 'gecen') { const last = L.addDays(t.slice(0, 8) + '01', -1); st.from = last.slice(0, 8) + '01'; st.to = last; }
-    if (k === 'yil') { st.from = t.slice(0, 5) + '01-01'; st.to = t; }
-    L.render();
-  }; });
+  L.$$('[data-rep]', view).forEach((a) => { a.onclick = (e) => { e.preventDefault(); L.state.repType = a.dataset.rep; L.render(); }; });
+  L.bindRange(view);
   L.$$('[data-exp]', view).forEach((b) => { b.onclick = async () => {
     b.disabled = true;
     try { const p = await L.sys('sys.export', { ...st, format: b.dataset.exp }); if (p) L.toast('Rapor kaydedildi.', 'success'); } finally { b.disabled = false; }

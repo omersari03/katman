@@ -4,6 +4,7 @@
 const { computeUnitCost, priceAnalysis } = require('./cost');
 const { densityFor } = require('./stl');
 const recipe = require('./recipe');
+const { reasonLabel } = require('./workshop');
 
 // ---------------------------------------------------------------- yardımcılar
 class UserError extends Error {}
@@ -455,9 +456,11 @@ function createServices(db) {
   };
   const recipeClean = (r) => recipe.clean(r, recipeLook, fail);
   // Formdaki (kaydedilmemiş olabilir) tarifin panoya kopyalanacak metni
-  function recipeText({ recipe: r, title } = {}) {
+  function recipeText({ recipe: r, title, product_id = null } = {}) {
     const c = recipeClean(r) || fail('Baskı tarifi boş.');
-    return recipe.toText(c, c.printer_id ? recipeLook.printer(c.printer_id) : null, str(title));
+    // Kayıtlı ürünün sonucu baskı geçmişinden (0.20.0); geçmiş yoksa tarifte saklı sonuç
+    const known = product_id ? production.read['products.recipeOutcome']({ product_id, printer_id: c.printer_id, filament_id: c.filament_id }) : null;
+    return recipe.toText(known ? { ...c, ...known } : c, c.printer_id ? recipeLook.printer(c.printer_id) : null, str(title));
   }
   function productSave(p) {
     return db.tx(() => {
@@ -741,7 +744,7 @@ function createServices(db) {
   }
   function orderGet(id) {
     const o = db.get('SELECT o.*, c.instagram, c.first_name, c.last_name, c.email FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.id=?', [id]) || fail('Sipariş bulunamadı.');
-    const items = db.all(`SELECT oi.*, p.code AS product_code, p.image AS product_image,
+    const items = db.all(`SELECT oi.*, p.code AS product_code, p.image AS product_image, p.printer_id AS product_printer_id,
         (SELECT COALESCE(SUM(j.qty),0) FROM print_jobs j WHERE j.order_item_id=oi.id AND j.status IN ('sirada','basiyor')) AS line_qty,
         (SELECT COALESCE(SUM(m.qty),0) FROM product_stock_moves m WHERE m.product_id=oi.product_id AND m.variant_id IS oi.variant_id) AS rack_qty
       FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.id`, [id])
@@ -1084,7 +1087,8 @@ function createServices(db) {
   }
 
   // Kısmi üretim: üretilen adedi ve gerçek filament tüketimini kaydeder.
-  function itemProduce({ item_id, qty, grams, deduct_stock = true, client_ref }) {
+  // Sipariş ekranından "Üretildi". printer_id verilirse (0.20.0) baskı geçmişine sonucuyla birlikte bitmiş deneme olarak da yazılır.
+  function itemProduce({ item_id, qty, grams, deduct_stock = true, client_ref, printer_id, minutes, result, reason, note, photo }) {
     return db.tx(() => {
       if (client_ref && db.get('SELECT id FROM audit_logs WHERE action=? AND detail=?', ['uretim', JSON.stringify({ ref: client_ref })])) {
         return orderGet(db.value('SELECT order_id FROM order_items WHERE id=?', [item_id]));
@@ -1096,7 +1100,9 @@ function createServices(db) {
       if (inLine > 0 && Number.isInteger(q) && it.produced_qty + q + inLine > it.qty) {
         fail(`Bu ürünün ${inLine} adedi üretim hattında (yazıcı sırasında). Elle en fazla ${Math.max(0, it.qty - it.produced_qty - inLine)} adet kaydedilebilir; hattaki işler "Bitir" ile kaydedilir.`);
       }
-      const g = produceInTx(it, q, grams, { deduct: deduct_stock });
+      const g0 = grams === undefined || grams === null || grams === '' ? Math.round(it.weight_g * q * 10) / 10 : num(grams, 'Gram');
+      const at = printer_id ? production.itemAttempt(it, { printer_id, qty: q, grams: g0, minutes, result, reason, note, photo }) : null;
+      const g = produceInTx(it, q, g0, { deduct: deduct_stock, jobId: at && at.id, label: at ? ` (${at.printer})` : '' });
       audit('uretim', 'order_items', item_id, client_ref ? { ref: client_ref } : { qty: q, grams: g });
       return orderGet(it.order_id);
     });
@@ -1134,7 +1140,8 @@ function createServices(db) {
     if (left === 0) autoStatus(orderId, 'uretildi', 'Tüm ürünlerin üretimi bitti (otomatik)');
   }
   // Başarısız baskı: harcanan filament fire olarak stoktan düşer ve siparişin gerçek maliyetine yazılır.
-  function itemWaste({ item_id, grams, reason }) {
+  // Sipariş ekranından fire. printer_id verilirse (0.20.0) baskı geçmişine fire denemesi olarak da yazılır; neden listedeki anahtarlardan biri olmalıdır.
+  function itemWaste({ item_id, grams, reason, printer_id, note, photo }) {
     return db.tx(() => {
       const it = db.get('SELECT * FROM order_items WHERE id=?', [item_id]) || fail('Sipariş satırı bulunamadı.');
       const g = num(grams, 'Fire gramı');
@@ -1142,7 +1149,9 @@ function createServices(db) {
       if (!str(reason)) fail('Fire nedeni zorunludur.');
       if (!splitGrams(it.materials, it.filament_id, g).length) fail('Bu satıra filament tanımlı değil; fireyi Filament sayfasından kaydedin.');
       const o = db.get('SELECT order_no FROM orders WHERE id=?', [it.order_id]);
-      consumeMaterials(it.materials, it.filament_id, g, 'fire', it.order_id, it.id, `${o.order_no} — ${it.name}: ${str(reason)}`);
+      const at = printer_id ? production.itemAttempt(it, { printer_id, qty: 1, grams: g, fire: true, reason, note, photo }) : null;
+      const why = (reasonLabel(str(reason)) || str(reason)) + (optStr(note) ? ` — ${optStr(note)}` : '');
+      consumeMaterials(it.materials, it.filament_id, g, 'fire', it.order_id, it.id, `${o.order_no} — ${it.name}: ${why}${at ? ` (${at.printer})` : ''}`, at && at.id);
       return orderGet(it.order_id);
     });
   }
@@ -1349,7 +1358,6 @@ function createServices(db) {
       range: { from: f, to: tt },
       today_summary: summary(t, t),
       week_summary: summary(weekStart, t),
-      month_summary: summary(t.slice(0, 8) + '01', t),
       year_summary: summary(t.slice(0, 5) + '01-01', t),
       range_summary: summary(f, tt),
       receivables_kurus: receivablesTotal(),

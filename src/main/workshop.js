@@ -14,7 +14,7 @@ function createWorkshop(db, { parseJson, today, addDays }) {
   const EVENT = 'COALESCE(plate_id, id)';
 
   function productHistory({ product_id }) {
-    const rows = db.all(`SELECT j.id, j.status, j.kind, j.qty, j.title, j.finished_at, j.actual_grams, j.actual_minutes, j.recipe_snapshot, j.result, j.defect_reason, j.result_note, j.result_photo,
+    const rows = db.all(`SELECT j.id, j.status, j.printer_id, j.filament_id, j.kind, j.qty, j.title, j.finished_at, j.actual_grams, j.actual_minutes, j.recipe_snapshot, j.result, j.defect_reason, j.result_note, j.result_photo,
         pr.name AS printer_name, f.name AS filament_name, o.order_no
       FROM print_jobs j JOIN printers pr ON pr.id=j.printer_id LEFT JOIN filaments f ON f.id=j.filament_id
         LEFT JOIN order_items oi ON oi.id=j.order_item_id LEFT JOIN orders o ON o.id=oi.order_id
@@ -69,7 +69,15 @@ function createWorkshop(db, { parseJson, today, addDays }) {
     const rec = { ...best.recipe, printer_id: printer.id, printer_name: printer.name, filament_id: fil.id, filament_name: recipe.filamentName(fil) };
     return { proven: { recipe: rec, summary: recipe.summary(rec), lines: recipe.lines(rec, printer), count: best.count, fire: best.fire, defective: best.defective, last: best.last }, defects };
   }
-  return { productHistory, filamentStats, record };
+  // Tarifin sonucu (0.20.0): elle girilmez; ürünün bu yazıcı + filamentle son sonucu kayıtlı baskısından gelir.
+  // Kayıtlı baskı yoksa null (çağıran, eski sürümlerde elle girilmiş sonucu gösterir). Kusurlu ve fire "Sorunlu" sayılır.
+  function recipeOutcome({ product_id, printer_id = null, filament_id = null } = {}) {
+    if (!product_id) return null;
+    const j = db.get(`SELECT result, finished_at FROM print_jobs WHERE product_id=? AND result IS NOT NULL AND (? IS NULL OR printer_id=?) AND (? IS NULL OR filament_id=?)
+      ORDER BY finished_at DESC, id DESC LIMIT 1`, [product_id, printer_id, printer_id, filament_id, filament_id]);
+    return j ? { result: j.result === 'sorunsuz' ? 'sorunsuz' : 'sorunlu', date: String(j.finished_at).slice(0, 10) } : null;
+  }
+  return { productHistory, filamentStats, record, recipeOutcome };
 }
 
 module.exports = { createWorkshop, REASON, RESULTS, reasonLabel };

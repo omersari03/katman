@@ -2,37 +2,25 @@
 // Yönetim paneli: tüm rakamlar veritabanından anlık hesaplanır.
 L.pages.panel = async (view) => {
   const t = L.today();
-  const range = L.state.dashRange || { from: t.slice(0, 8) + '01', to: t };
-  const d = await L.call('dashboard', range);
-  const m = d.month_summary;
+  const d = await L.call('dashboard', L.range());
   const r = d.range_summary;
   const sc = d.status_counts;
   const isEmpty = !d.year_summary.order_count && !(await L.call('products.list', {})).length;
   const stat = (label, val, foot, icon, c, href) => `<div class="card stat ${href ? 'clickable' : ''}" ${href ? `data-href="${href}"` : ''} style="--c:${c}"><div class="lbl"><i>${L.icon(icon)}</i>${L.esc(label)}</div><div class="val">${val}</div><div class="foot">${foot}</div></div>`;
-  const pc = (v) => `<span class="${v >= 0 ? 'pos' : 'neg'}">${L.money(v)}</span>`;
 
   view.innerHTML = `
   <div class="page-head">
     <div><h1>Hoş geldiniz</h1><div class="sub">${L.esc(L.state.settings.business_name)} · ${L.date(t)}</div></div>
-    <div class="actions">
-      <label class="field"><span>Başlangıç</span><input type="date" id="dFrom" value="${range.from}"></label>
-      <label class="field"><span>Bitiş</span><input type="date" id="dTo" value="${range.to}"></label>
-    </div>
   </div>
+  ${L.rangeHtml()}
   ${isEmpty ? `<div class="card welcome" style="margin-bottom:16px"><img src="${L.logoUrl()}"><div><h2>İlk adımlar</h2>
     <ol class="steps-list"><li><a href="#/ayarlar">Ayarlar</a> bölümünden işletme bilgilerini, elektrik fiyatını ve saatlik işçilik ücretini girin.</li>
     <li><a href="#/stok">Filament</a> ekleyin (kg fiyatı ve stok).</li><li><a href="#/urunler">Ürünlerinizi</a> gramaj ve baskı süresiyle ekleyin; maliyet otomatik hesaplanır.</li>
     <li><a href="#/yeni-siparis">Yeni sipariş</a> ekranından ilk siparişinizi oluşturun.</li></ol></div></div>` : ''}
   <div class="grid g4">
-    ${stat('Bugünkü satış', L.money(d.today_summary.revenue_kurus), `${d.today_summary.order_count} sipariş`, 'cart', 'var(--accent)', '#/siparisler')}
-    ${stat('Son 7 gün', L.money(d.week_summary.revenue_kurus), `${d.week_summary.order_count} sipariş`, 'trend', 'var(--accent)')}
-    ${stat('Bu ay ciro', L.money(m.revenue_kurus), `Yıllık: ${L.money(d.year_summary.revenue_kurus)}`, 'chart', 'var(--accent)', '#/raporlar')}
-    ${stat('Bekleyen tahsilat', L.money(d.receivables_kurus), 'Müşterilerden alacak', 'clock', 'var(--orange)', '#/siparisler/odeme-acik')}
-  </div>
-  <div class="grid g4 mt">
-    ${stat('Seçili aralık brüt kâr', pc(r.gross_profit_kurus), `Marj ${L.pct(r.gross_margin)} · Ciro ${L.money(r.revenue_kurus)}`, 'money', 'var(--green)')}
-    ${stat('Vergi öncesi işletme kârı', pc(r.operating_profit_kurus), `Giderler ${L.money(r.expense_pl_kurus)} · Marj ${L.pct(r.operating_margin)}`, 'wallet', 'var(--green)', '#/finans')}
-    ${stat('Tahsil edilen (aralık)', L.money(r.collected_kurus - r.refunds_kurus), `İadeler ${L.money(r.refunds_kurus)}`, 'check', 'var(--cyan)', '#/finans')}
+    ${stat('Ciro', L.money(r.revenue_kurus), `${r.order_count} sipariş · Bugün ${L.money(d.today_summary.revenue_kurus)} · Son 7 gün ${L.money(d.week_summary.revenue_kurus)}`, 'chart', 'var(--accent)', '#/raporlar')}
+    ${stat('İşletme kârı', L.moneySigned(r.operating_profit_kurus), `Brüt kâr ${L.money(r.gross_profit_kurus)} · Marj ${L.pct(r.operating_margin)}`, 'money', 'var(--green)', '#/finans')}
+    ${stat('Bekleyen tahsilat', L.money(d.receivables_kurus), 'Müşterilerden alacak (bugün)', 'clock', 'var(--orange)', '#/siparisler/odeme-acik')}
     ${stat('Kasa + banka', L.money(d.cash_total_kurus), d.accounts.map((a) => `${L.esc(a.name)}: ${L.moneyShort(a.balance_kurus)}`).join(' · '), 'wallet', 'var(--cyan)', '#/finans')}
   </div>
   <div class="grid g-2-1 mt">
@@ -61,9 +49,7 @@ L.pages.panel = async (view) => {
   });
   L.donut(L.$('#statusDonut', view), L.state.statuses.filter((s) => !['teslim', 'iptal', 'iade'].includes(s.key)).map((s) => ({ label: s.label, value: sc[s.key] || 0, color: L.STATUS_COLOR[s.key] })), { center: 'açık sipariş' });
 
-  const apply = () => { L.state.dashRange = { from: L.$('#dFrom', view).value, to: L.$('#dTo', view).value }; L.render(); };
-  L.$('#dFrom', view).onchange = apply;
-  L.$('#dTo', view).onchange = apply;
+  L.bindRange(view);
   L.$$('[data-href]', view).forEach((b) => { b.onclick = () => L.go(b.dataset.href); });
   L.$$('[data-order]', view).forEach((b) => { b.onclick = () => L.openOrder(Number(b.dataset.order)); });
   L.$$('[data-quick]', view).forEach((b) => { b.onclick = () => L.txDialog(b.dataset.quick, L.render); });

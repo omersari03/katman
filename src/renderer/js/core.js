@@ -50,6 +50,8 @@ L.icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none
 L.esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const moneyFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
 L.money = (k) => moneyFmt.format((Number(k) || 0) / 100 || 0); // || 0: eksi sıfır "-₺0,00" görünmesin
+// Kâr gibi eksi olabilen tutar: artı yeşil, eksi kırmızı
+L.moneySigned = (k) => `<span class="${k >= 0 ? 'pos' : 'neg'}">${L.money(k)}</span>`;
 L.moneyShort = (k) => {
   const v = (Number(k) || 0) / 100;
   if (Math.abs(v) >= 1e6) return (v / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' Mn ₺';
@@ -324,3 +326,27 @@ document.addEventListener('error', (e) => {
   img.classList.add('noimg');
   img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 40 40" fill="none" stroke="#9389AD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>');
 }, true);
+
+// Yönetim paneli, Finans ve Raporlar aynı tarih aralığını kullanır (0.20.0): birinde seçilen aralık ötekilerde de geçerlidir.
+L.range = () => L.state.range || (L.state.range = { from: L.today().slice(0, 8) + '01', to: L.today() });
+const RANGE_CHIPS = [['bugun', 'Bugün'], ['hafta', 'Son 7 gün'], ['ay', 'Bu ay'], ['gecen', 'Geçen ay'], ['yil', 'Bu yıl']];
+const rangeOf = (k) => {
+  const t = L.today();
+  if (k === 'bugun') return { from: t, to: t };
+  if (k === 'hafta') return { from: L.addDays(t, -6), to: t };
+  if (k === 'gecen') { const last = L.addDays(t.slice(0, 8) + '01', -1); return { from: last.slice(0, 8) + '01', to: last }; }
+  if (k === 'yil') return { from: t.slice(0, 5) + '01-01', to: t };
+  return { from: t.slice(0, 8) + '01', to: t };
+};
+L.rangeHtml = () => {
+  const r = L.range();
+  return `<div class="card range-card"><div class="filters">
+    <label class="field"><span>Başlangıç</span><input type="date" data-range="from" value="${r.from}"></label>
+    <label class="field"><span>Bitiş</span><input type="date" data-range="to" value="${r.to}"></label>
+    <div class="chips">${RANGE_CHIPS.map(([k, l]) => { const x = rangeOf(k); return `<button type="button" class="chip ${x.from === r.from && x.to === r.to ? 'on' : ''}" data-rng="${k}">${l}</button>`; }).join('')}</div></div></div>`;
+};
+L.bindRange = (view) => {
+  const r = L.range();
+  L.$$('[data-range]', view).forEach((inp) => { inp.onchange = () => { if (!inp.value) return; r[inp.dataset.range] = inp.value; L.render(); }; });
+  L.$$('[data-rng]', view).forEach((c) => { c.onclick = () => { Object.assign(r, rangeOf(c.dataset.rng)); L.render(); }; });
+};

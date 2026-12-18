@@ -242,7 +242,7 @@ L.editProduct = async (id, after) => {
           ${L.fieldHtml({ name: 'notes', label: 'Üretim / son işlem talimatları', type: 'textarea', value: p.notes || '' })}
         </div>
         <div class="section-title">Baskı tarifi <span class="muted small" style="font-weight:400">— bu ürün hangi ayarlarla basılır; üretim hattındaki iş kartında görünür</span></div>
-        ${L.recipeHtml(p.print_recipe, { filaments, printers })}
+        ${L.recipeHtml(p.print_recipe, { filaments, printers, printerId: p.printer_id, filamentId: p.filament_id })}
         <div class="section-title">Varyasyonlar (renk, boyut, set…)</div>
         <p class="muted small" style="margin-top:-4px">Aynı ürünün farklı renkleri için ayrı ürün açmanıza gerek yok. Fiyat boşsa ürün fiyatı, filament boşsa ürünün filamenti kullanılır. Çok renkli üründe her ek rengin filamentini varyasyona göre değiştirebilirsiniz (renk kombinasyonu).</p>
         <div id="varList"></div><button class="btn sm mt-s" id="addVar">${L.icon('plus')} Varyasyon ekle</button>
@@ -619,8 +619,11 @@ L.adviceHtml = (a) => {
 // ------------------------------------------------------------------ ürün baskı tarifi (0.17.0)
 // Alan adları rc_ ile başlar; destek eşiği Katman'da dikeyden saklanır (Y5), kopyalanan metinde tabladandır.
 L.RECIPE_NUM = ['layer_mm', 'walls', 'top_layers', 'bottom_layers', 'infill_pct', 'support_deg', 'brim_mm', 'nozzle_c', 'bed_c', 'fan_pct'];
-L.recipeHtml = (r, { filaments, printers }) => {
-  const v = r || {};
+// Yazıcı ve filament tarifte seçilmemişse ürün bilgilerindeki kullanılır (0.20.0). Sonuç elle girilmez; baskı geçmişinden gösterilir.
+L.recipeHtml = (r, { filaments, printers, printerId = null, filamentId = null }) => {
+  const v = { ...(r || {}) };
+  if (!v.printer_id && !v.printer_name && printers.some((x) => x.id === printerId && x.active)) v.printer_id = printerId;
+  if (!v.filament_id && !v.filament_name && filaments.some((x) => x.id === filamentId && x.active)) v.filament_id = filamentId;
   const n = (name, label, suffix, col = 'c3', extra = {}) => L.fieldHtml({ name: 'rc_' + name, label, type: 'number', suffix, value: String(v[name] ?? '').replace('.', ','), col, ...extra });
   // Kaydı silinmiş yazıcı/filament "eski" değeriyle adından gösterilir
   const picked = (list, id, name) => (list.some((x) => x.id === id) ? id : name ? 'eski' : '');
@@ -642,8 +645,8 @@ L.recipeHtml = (r, { filaments, printers }) => {
       ${n('support_deg', 'Destek eşiği (dikeyden)', '°', 'c3', { help: ' ' })}
       ${n('brim_mm', 'Brim (0 = yok)', 'mm')}${n('nozzle_c', 'Nozul', '°C')}${n('bed_c', 'Tabla', '°C')}${n('fan_pct', 'Fan', '%')}
       ${L.fieldHtml({ name: 'rc_note', label: 'Tarif notu', type: 'textarea', value: v.note || '' })}
-      ${L.fieldHtml({ name: 'rc_result', label: 'Sonuç', type: 'select', options: [['denenmedi', 'Denenmedi'], ['sorunsuz', 'Sorunsuz'], ['sorunlu', 'Sorunlu']], value: v.result || 'denenmedi', col: 'c6' })}
-      ${L.fieldHtml({ name: 'rc_date', label: 'Tarih', type: 'date', value: v.date || '', col: 'c6' })}
+      <div class="c12 small" id="rcResult" aria-live="polite"></div>
+      <input type="hidden" name="rc_result" value="${L.esc(v.result || 'denenmedi')}"><input type="hidden" name="rc_date" value="${L.esc(v.date || '')}">
     </div>`;
 };
 // Formdaki tarif; old: kayıttaki tarif (silinmiş yazıcı/filamentin adı korunur)
@@ -677,12 +680,34 @@ L.recipeBind = (root, { parts, title, old, productId = null }) => {
   };
   el('support').addEventListener('change', sync);
   el('support_deg').addEventListener('input', sync);
-  el('result').addEventListener('change', () => { if (el('result').value !== 'denenmedi' && !el('date').value) el('date').value = L.today(); });
   sync();
+  // Sonuç: ürünün seçili yazıcı + filamentle son kayıtlı baskısı; geçmiş yoksa eski sürümde elle girilmiş sonuç
+  const resultBox = L.$('#rcResult', root);
+  let resultSeq = 0;
+  const showResult = async () => {
+    const seq = ++resultSeq;
+    const known = productId ? await L.call('products.recipeOutcome', { product_id: productId, printer_id: Number(el('printer_id').value) || null, filament_id: Number(el('filament_id').value) || null }, { quiet: true }).catch(() => null) : null;
+    if (seq !== resultSeq || !root.isConnected) return;
+    const x = known || { result: el('result').value || 'denenmedi', date: el('date').value || null };
+    const why = known ? 'son kayıtlı baskıdan' : x.result === 'denenmedi' ? 'Bu yazıcı ve filamentle kayıtlı baskı yok. Üretim hattında "Bitir" veya siparişte "Üretildi" ile girilen sonuç buraya gelir.' : 'önceki sürümde elle girilmiş';
+    resultBox.innerHTML = `<b>Sonuç:</b> <span class="pill nodot" style="--c:${L.RECIPE_COLOR[x.result]}">${L.RECIPE_LABEL[x.result]}${x.date ? ` · ${L.date(x.date)}` : ''}</span> <span class="muted">${why}</span>`;
+  };
+  // Tarifin yazıcı ve filamenti ürün bilgilerindekini izler; tarifte başkası seçilmişse dokunulmaz
+  for (const k of ['printer_id', 'filament_id']) {
+    const src = L.$(`[name=${k}]`, root);
+    let prev = src.value;
+    src.addEventListener('change', () => {
+      const dst = el(k);
+      if ((dst.value === '' || dst.value === prev) && [...dst.options].some((o) => o.value === src.value)) { dst.value = src.value; showResult(); }
+      prev = src.value;
+    });
+    el(k).addEventListener('change', showResult);
+  }
+  showResult();
   L.$('#rcCopy', root).onclick = async () => {
     let rec;
     try { rec = L.recipeRead(root, old); } catch (e) { L.toast(e.message, 'error'); return; }
-    const text = await L.call('products.recipeText', { recipe: rec, title: title() });
+    const text = await L.call('products.recipeText', { recipe: rec, title: title(), product_id: productId });
     const ok = await L.copyText(text);
     L.toast(ok ? 'Tarif panoya kopyalandı.' : 'Kopyalanamadı.', ok ? 'success' : 'error');
   };
@@ -694,7 +719,7 @@ L.recipeBind = (root, { parts, title, old, productId = null }) => {
     const printerId = Number(el('printer_id').value) || Number(L.$('[name=printer_id]', root).value) || null;
     const filamentId = Number(el('filament_id').value) || Number(L.$('[name=filament_id]', root).value) || null;
     if (!printerId || !filamentId) { L.toast('Danışman için tarifte yazıcı ve filament seçin.', 'error'); return; }
-    if (L.RECIPE_NUM.some((k) => el(k).value.trim()) && !(await L.confirm('Tarifteki ayarlar danışman önerisiyle değiştirilsin mi?', { detail: 'Elle yazdığınız not korunur; sonuç "Denenmedi" olur. Ürünü kaydetmeden kalıcı olmaz.' }))) return;
+    if (L.RECIPE_NUM.some((k) => el(k).value.trim()) && !(await L.confirm('Tarifteki ayarlar danışman önerisiyle değiştirilsin mi?', { detail: 'Elle yazdığınız not korunur. Ürünü kaydetmeden kalıcı olmaz.' }))) return;
     btn.disabled = true;
     info.textContent = 'Model ölçülüyor, öneri hazırlanıyor…';
     try {
@@ -708,6 +733,7 @@ L.recipeBind = (root, { parts, title, old, productId = null }) => {
       const { note, ...vals } = r.recipe;
       for (const k of [...L.RECIPE_NUM, 'infill_pattern', 'support']) put(k, vals[k]);
       put('printer_id', printerId); put('filament_id', filamentId); put('result', 'denenmedi'); put('date', '');
+      showResult();
       // Elle yazılan not korunur; danışmanın önceki otomatik notu yenilenir
       if (/^(Danışman: [^\n]*)?$/.test(el('note').value.trim())) put('note', note);
       sync();
@@ -719,7 +745,7 @@ L.recipeBind = (root, { parts, title, old, productId = null }) => {
         for (const k of [...L.RECIPE_NUM, 'infill_pattern', 'support', 'printer_id', 'filament_id']) put(k, pr[k]);
         if (/^(Danışman: [^\n]*)?$/.test(el('note').value.trim())) put('note', pr.note);
         put('result', 'sorunsuz'); put('date', r.workshop.proven.last.slice(0, 10));
-        sync();
+        sync(); showResult();
         info.textContent = 'Kanıtlı tarif forma yazıldı. Kontrol edip ürünü kaydedin.';
       };
       const missing = r.settings.filter((s) => (s.key === 'nozzle' || s.key === 'bed') && s.text === '—').map((s) => s.label);

@@ -256,6 +256,9 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .prod-card .price { font-family: var(--display); font-weight: 800; font-size: 17px; color: var(--accent-ink); margin-top: auto; padding-top: 4px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-size: 12.5px; }
+.range-card { padding: 14px 16px; margin-bottom: 14px; }
+.range-card .filters { margin: 0; }
+.range-card .chips { padding-bottom: 6px; }
 .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .cart { position: sticky; top: 0; }
 .cart-line { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 12px 0; border-bottom: 1px dashed var(--line); }

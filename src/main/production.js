@@ -225,7 +225,10 @@ function createProduction(db, ctx) {
     if (r && r.printer_name && r.printer_id !== j.printer_id) notes.push(`Tarif başka yazıcı için hazırlanmış: ${r.printer_name}.`);
     if (r && r.filament_name && j.filament_id && r.filament_id !== j.filament_id) notes.push(`Tarif başka filament için hazırlanmış: ${r.filament_name}.`);
     const rPrinter = r && r.printer_id ? db.get('SELECT * FROM printers WHERE id=?', [r.printer_id]) : null;
-    const rv = r ? { summary: recipe.summary(r), lines: recipe.lines(r, rPrinter), result: r.result, result_text: recipe.resultText(r), notes } : null;
+    // Sıradaki ve basılan işte sonuç, ürünün bu yazıcı + filamentle son kayıtlı baskısından gelir (0.20.0)
+    const known = r && ACTIVE.includes(j.status) ? workshop.recipeOutcome({ product_id: j.dims_product_id, printer_id: j.printer_id, filament_id: j.filament_id }) : null;
+    const shown = known ? { ...r, ...known } : r;
+    const rv = r ? { summary: recipe.summary(r), lines: recipe.lines(r, rPrinter), result: shown.result, result_text: recipe.resultText(shown), notes } : null;
     return { ...j, print_recipe: undefined, recipe_snapshot: undefined, recipe: rv, result_label: RESULTS[j.result] || null, reason_label: reasonLabel(j.defect_reason), filament_name: materialsLabel(j.materials, j.filament_name), multi: !!j.materials, kind_label: JOB_KINDS[j.kind], fit, warnings, est_grams: Math.round(j.grams_per * j.qty * 10) / 10, est_minutes: j.minutes_per * j.qty };
   }
   const jobGet = (id) => jobsQuery('j.id=?', [id])[0] || fail('İş bulunamadı.');
@@ -550,7 +553,32 @@ function createProduction(db, ctx) {
       return jobGet(j0.id);
     });
   }
+  // Sipariş ekranından girilen üretim veya fire (0.20.0): üretim hattındaki "Bitir" ve "Fire" gibi bir baskı denemesi olarak geçmişe yazılır.
+  // Stok ve adet işlemleri çağıran tarafta (services.itemProduce / itemWaste) yapılır; burada yalnız deneme satırı açılır.
+  function itemAttempt(it, { printer_id, qty, grams, minutes, fire = false, result, reason, note, photo }) {
+    const p = activePrinter(Number(printer_id));
+    if (!fire && !result) fail('Baskı sonucunu seçin.');
+    if (!fire && result === 'fire') fail('Fire, "Fire" düğmesiyle kaydedilir.');
+    const res = outcome(fire ? 'fire' : result, { reason, note, photo });
+    let m = null;
+    if (minutes !== undefined && minutes !== null && minutes !== '') {
+      m = Math.round(num(minutes, 'Baskı süresi'));
+      if (m <= 0) fail('Baskı süresi sıfırdan büyük olmalı.');
+    }
+    const fil = it.filament_id ? db.get('SELECT * FROM filaments WHERE id=?', [it.filament_id]) : null;
+    const tarif = it.product_id ? parseJson(db.value('SELECT print_recipe FROM products WHERE id=?', [it.product_id]) || 'null', null) : null;
+    const snap = recipe.snapshot(tarif, p, fil);
+    const ts = nowTs();
+    const id = db.run(`INSERT INTO print_jobs(printer_id, kind, order_item_id, product_id, variant_id, title, qty, filament_id, grams_per, minutes_per, materials, status,
+        finished_at, actual_grams, actual_minutes, recipe_snapshot, result, defect_reason, result_note, result_photo, created_at, updated_at)
+      VALUES (?,'siparis',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [p.id, it.id, it.product_id || null, it.variant_id || null, it.name + (it.variant_name ? ` (${it.variant_name})` : ''), qty, it.filament_id || null, it.weight_g, it.print_minutes, it.materials || null,
+      fire ? 'fire' : 'bitti', ts, grams, m, snap ? JSON.stringify(snap) : null, ...res, ts, ts]).lastId;
+    audit(fire ? 'is_fire' : 'is_bitir', 'print_jobs', id, { item: it.id, printer: p.name, grams, result: res[0], reason: res[1], from: 'siparis' });
+    return { id, printer: p.name };
+  }
   return {
+    itemAttempt,
     read: {
       'printerCatalog.list': catalogList,
       'printers.list': printersList,
@@ -561,6 +589,7 @@ function createProduction(db, ctx) {
       'production.defects': () => Object.values(REASON).map(({ key, label }) => ({ key, label })),
       'production.workshop': workshop.record,
       'products.printHistory': workshop.productHistory,
+      'products.recipeOutcome': workshop.recipeOutcome,
       'filaments.printStats': workshop.filamentStats,
       'production.fit': ({ dims, bed }) => fitCheck(dims, bed),
     },
