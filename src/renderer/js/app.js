@@ -3,15 +3,19 @@
 const NAV = [
   ['Genel', [['panel', 'Yönetim paneli', 'home'], ['yeni-siparis', 'Yeni sipariş', 'cart'], ['siparisler', 'Siparişler', 'list']]],
   ['Üretim', [['uretim', 'Üretim hattı', 'layers'], ['yazicilar', 'Yazıcılarım', 'printer3d']]],
-  ['Katalog', [['urunler', 'Ürünler', 'box'], ['stok', 'Filament ve stok', 'spool'], ['musteriler', 'Müşteriler', 'users']]],
+  ['Katalog', [['urunler', 'Ürünler', 'box'], ['pazaryeri', 'Pazar yeri fiyatı', 'calc'], ['stok', 'Filament ve stok', 'spool'], ['musteriler', 'Müşteriler', 'users']]],
   ['İşletme', [['finans', 'Finans', 'wallet'], ['raporlar', 'Raporlar', 'chart'], ['ayarlar', 'Ayarlar', 'gear']]],
 ];
 
+// Telefonun teması kendine özeldir
+L.theme = () => (L.phone ? L.phone.theme() : L.state.settings.theme);
+L.setTheme = async (t) => { if (L.phone) L.phone.setTheme(t); else L.state.settings = await L.call('settings.set', { theme: t }); L.applyTheme(); L.render(); };
 L.applyTheme = () => {
-  const t = L.state.settings.theme;
+  const t = L.theme();
   const dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.getElementById('themeBtn').innerHTML = L.icon(dark ? 'sun' : 'moon');
+  if (L.phone) L.phone.themed(dark);
 };
 L.applyBranding = () => {
   const s = L.state.settings;
@@ -29,8 +33,9 @@ function drawNav() {
 // Menüde kendi satırı olmayan sayfalar üst sayfasının satırını işaretler (pano Siparişler'de, katalog Yazıcılarım'da açılır)
 const NAV_PARENT = { 'yazici-katalogu': 'yazicilar', 'siparis-duzenle': 'siparisler' };
 const baseRender = L.render;
-L.render = async () => {
-  await baseRender();
+L.render = async (o) => {
+  await baseRender(o);
+  if (L.phone) L.phone.arrange(document.getElementById('view'));
   const parent = NAV_PARENT[location.hash.replace(/^#\/?/, '').split('/')[0]];
   if (parent) L.$$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === parent));
   // Sayfa başlığındaki çizgi, menüde açık olan bölümün rengini alır
@@ -96,12 +101,7 @@ L.boot = async (reloadOnly = false) => {
     const cb = document.getElementById('collapseBtn');
     cb.innerHTML = L.icon('menu');
     cb.onclick = () => { app.classList.toggle('collapsed'); localStorage.setItem('lume.collapsed', app.classList.contains('collapsed') ? '1' : '0'); };
-    document.getElementById('themeBtn').onclick = async () => {
-      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      L.state.settings = await L.call('settings.set', { theme: next });
-      L.applyTheme();
-      L.render();
-    };
+    document.getElementById('themeBtn').onclick = () => L.setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     document.getElementById('topActions').innerHTML = `<button class="btn primary" id="topNew" title="Ctrl+N">${L.icon('plus')} Yeni sipariş</button>`;
     document.getElementById('topNew').onclick = () => L.go('#/yeni-siparis');
     document.addEventListener('keydown', (e) => {
@@ -116,6 +116,14 @@ L.boot = async (reloadOnly = false) => {
     window.lume.onDataReloaded(async () => {
       L.toast('Veriler başka bir bilgisayardaki değişikliklerle güncellendi.', 'info');
       await L.boot(true);
+    });
+    window.lume.onCalcTake((o) => L.calc.take(o));
+    window.lume.onDriveChanged((s) => { if (L.state.driveChanged) L.state.driveChanged(s); });
+    window.lume.onPhoneChanged(() => { if (L.state.phoneChanged) L.state.phoneChanged(); });
+    let told = 0;
+    window.lume.onDataChanged(() => {
+      if (!L.phone && Date.now() - told > 6000) { told = Date.now(); L.toast('Telefondan yapılan kayıt geldi.', 'info'); }
+      L.refresh();
     });
   }
   await L.render();

@@ -2,7 +2,7 @@
 
 [Türkçe](README.md) · **English**
 
-Order, production, stock and finance tracking desktop app for small 3D-printing workshops that sell online and on social media. Windows desktop app (Electron), works offline, data stays on your own computer (or a cloud-synced folder you choose). The user interface is in Turkish.
+Order, production, stock and finance tracking desktop app for small 3D-printing workshops that sell online and on social media. Windows desktop app (Electron), works offline, data stays on your own computer (or a cloud-synced folder you choose). Also usable from Android phones and iPhones. The user interface is in Turkish.
 
 ## Features
 
@@ -14,10 +14,18 @@ Order, production, stock and finance tracking desktop app for small 3D-printing 
 - **Finance**: multiple cash/bank accounts, income, expenses, transfers, commission, shipping paid from the selected account, profit and loss, cash flow, losses from returns/cancellations.
 - **Reports**: 10 report types with Excel, PDF and CSV export.
 - **Safety**: daily automatic backup with verification, backup before every database upgrade and before every permanent deletion, audit log, records in use are never deleted.
+- **Phone access (Android app / iPhone home-screen page):** the phone uses the same program after scanning a QR code; records and model files live on the PC only. The Android app shows a read-only copy when the PC is unreachable. Away from home it connects through a small relay installed into your own free Cloudflare account; everything passing through it is end-to-end encrypted.
+- **Product files in Google Drive:** STL / 3MF / STEP / sliced files and images are mirrored one way into `Category/Product/` in a folder you choose (for example the Google Drive for desktop folder). Nothing is ever deleted there.
 
 ## Install (end users)
 
-Download the installer (`Katman Setup x.y.z.exe`) from the **Releases** page if one is published, or build it yourself (see below). The installer is not code-signed, so Windows may show an "unknown publisher" warning: choose **More info → Run anyway**.
+Download the installer (`Katman.Setup.x.y.z.exe`) from the [**Releases**](https://github.com/omersari03/katman/releases/latest) page, or build it yourself (see below). The installer is not code-signed, so Windows may show an "unknown publisher" warning: choose **More info → Run anyway**. To update, run the new installer over the old version; your records are kept.
+
+**Phone:** in the app open **Ayarlar → Telefon → Telefon ekle** and scan the QR code with the phone's camera. Android downloads the app from your PC (Android 10+; it is also attached to each release). On iPhone use Safari's **Share → Add to Home Screen**. The PC must be on with the app running.
+
+**Away from home:** **Ayarlar → Telefon → Ev dışından kullanma**. Open a free Cloudflare account, create the pre-filled API token (**Continue to summary → Create Token**), paste it into the app and press **Kur**. The token is used only for the installation and is not stored. Phone traffic passes through your own relay end-to-end encrypted.
+
+**Google Drive copy:** install Google Drive for desktop and sign in, then choose a folder in **Ayarlar → Veri ve yedekleme → Ürün dosyaları Google Drive'da**. Product files are copied into `Category/Product/`.
 
 ## Development
 
@@ -27,6 +35,7 @@ Requirements: [Node.js](https://nodejs.org/) 20 or newer, Windows.
 npm install
 npm test          # business-rule tests (node:test)
 npm start         # run the app in development mode
+npm run apk       # optional: build the Android app (JDK 17 and the Android SDK) before the installer
 npm run dist      # build the Windows installer into dist\
 ```
 
@@ -48,6 +57,9 @@ By default in `Documents\Katman Veri` (`lume.db` SQLite database via sql.js, `go
 ```
 src/main/      Electron main process: database, schema migrations, business services, backup, IPC
 src/renderer/  user interface (plain JavaScript, no framework)
+src/phone/     phone bridge and layout (the phone runs the same screens)
+src/kopru/     relay worker installed into the user's Cloudflare account
+telefon/       Android shell and its build script
 tests/         node:test test suites
 scripts/       sample-data generator
 assets/        logo, icon, bundled printer catalog (CSV)

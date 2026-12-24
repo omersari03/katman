@@ -2,22 +2,28 @@
 
 **Türkçe** · [English](README.en.md)
 
-3D baskı işletmesi için sipariş, üretim, stok ve finans takip programı. Windows masaüstü uygulamasıdır, internet gerektirmez. Veriler sizin bilgisayarınızda (veya seçtiğiniz bulut klasöründe) durur; bu depoda hiçbir gerçek müşteri, sipariş veya maliyet verisi yoktur.
+3D baskı işletmesi için sipariş, üretim, stok ve finans takip programı. Windows masaüstü uygulamasıdır; internet yalnız ev dışından telefonla bağlanmak ve Drive yedeği için gerekir. Android telefon ve iPhone'dan da kullanılır. Veriler sizin bilgisayarınızda (veya seçtiğiniz bulut klasöründe) durur; bu depoda hiçbir gerçek müşteri, sipariş veya maliyet verisi yoktur.
 
 Lisans: [MIT](LICENSE) (başlık yazı tipi Nunito: [SIL OFL 1.1](src/renderer/fonts/OFL-Nunito.txt)) · Katkı: [CONTRIBUTING.md](CONTRIBUTING.md)
 
+**Konular:** [Kurulum](#kurulum) · [İlk açılış](#ilk-açılışta-yapılacaklar) · [Günlük kullanım](#günlük-kullanım) · [Maliyet kalemleri](#maliyet-kalemleri) · [Pazar yeri fiyatı](#pazar-yeri-fiyatı-trendyol-ve-dolap) · [Telefondan kullanım](#telefondan-kullanım-android-ve-iphone) · [Ev dışından kullanma](#ev-dışından-mobil-veriyle-kullanma) · [Google Drive yedeği](#ürün-dosyaları-google-driveda) · [Yedekleme](#yedekleme) · [Geliştirici notları](#geliştirici-notları)
+
 ## Kurulum
 
-1. Kurulum dosyasını (`Katman Setup x.y.z.exe`) yayımlandıysa GitHub **Releases** sayfasından indirin ya da kendiniz üretin (`npm run dist`, aşağıda). Dosyayı çalıştırın.
+1. Kurulum dosyasını (`Katman.Setup.x.y.z.exe`) [**Releases**](https://github.com/omersari03/katman/releases/latest) sayfasından indirip çalıştırın ya da kendiniz üretin (`npm run dist`, aşağıda).
 2. Kurulum klasörünü seçin ve **Kur**'a tıklayın. Masaüstüne ve Başlat menüsüne kısayol eklenir.
 3. Windows "bilinmeyen yayımcı" uyarısı verirse **Ek bilgi → Yine de çalıştır** deyin. Program dijital imzalı olmadığı için bu uyarı normaldir.
 
 Programı başka bir bilgisayara kurmak için aynı kurulum dosyasını orada da çalıştırmanız yeterlidir.
 
+**Güncelleme:** yeni kurulum dosyasını eskisinin üstüne çalıştırın. Kayıtlarınız korunur; veritabanı yapısı değişiyorsa önce otomatik yedek alınır.
+
+**Telefon:** Android uygulaması kurulumun içindedir, telefon onu programdaki QR koddan indirir. İsterseniz `Katman.x.y.z.Android.apk` dosyasını Releases sayfasından da indirebilirsiniz. Adımlar: [Telefondan kullanım](#telefondan-kullanım-android-ve-iphone).
+
 ## İlk açılışta yapılacaklar
 
 1. **Ayarlar → İşletme**: telefon, Instagram ve adres. Adres kargo etiketinde gönderen olarak çıkar.
-2. **Ayarlar → Maliyet**: elektrik birim fiyatı, saatlik işçilik ücreti ve makine saatlik maliyeti. Makine maliyeti için **Hesapla** düğmesine yazıcının alış fiyatını ve tahmini ömrünü girebilirsiniz.
+2. **Ayarlar → Maliyet**: yazıcının alış bedeli (amortisman kendisi hesaplanır), elektrik, işçilik, aylık sabit giderler, satış giderleri. Sağdaki **Örnek hesap** her değeri yazarken yenilenir. Ayrıntı: [Maliyet kalemleri](#maliyet-kalemleri).
 3. **Filament ve stok → Yeni filament**: her makara için malzeme (PLA+, PETG…), marka, özellik (Mat, Silk, Parlak…; boş bırakılabilir), renk adı ve rengi, kg fiyatı ve mevcut gram.
 4. **Ürünler → Yeni ürün**: ad, satış fiyatı, filament, gramaj ve baskı süresi. Maliyet, kâr marjı ve önerilen fiyat sağda anında hesaplanır.
    Filament seçimi: önce **Filament türü** (ör. PLA+ seçince bütün PLA+'lar listelenir), isterseniz **Marka** ve **Özellik** ile daraltın, sonra **Renk** kutucuklarından birine tıklayın. Her kutucukta renk, marka/özellik ve kalan stok görünür. Yalnızca stokta olan filamentler listelenir; ürüne daha önce bağlanmış bir filament bitmişse "stokta yok" olarak görünmeye devam eder. Seçili renge tekrar tıklamak seçimi kaldırır.
@@ -52,30 +58,57 @@ Filament, müşteri, sipariş, ürün, yazıcı ve katalog modelinin penceresind
 ### Yazıcı gücü
 Yazıcılarım'da her yazıcıya **Ortalama güç (W)** girin (baskı sırasındaki ortalama çekiş). Ürün formunda **Yazıcı** seçince "Yazıcı gücü" kendiliğinden dolar.
 
-### STL dosyasından otomatik hesap
+### Dosya ekleme: 3MF, STL, STEP, G-code
+Ürün formunda **Dosyalar** kutusunda tek düğme vardır: **Dosya seç**. Dosyayı kutuya sürükleyebilirsiniz de. Birden çok dosya birlikte eklenebilir; türünü program anlar.
 
-Ürün formunda **3D model (STL)** kutusuna STL dosyasını sürükleyin veya **STL seç**'e tıklayın. Program modeli okur ve şunları hesaplar:
+- **Her tabla ayrı üründür.** 3MF'te 5 tabla varsa 5 ürün satırı gelir; her birinin gramı, süresi, renkleri, resmi, fiyatı, maliyeti ve kârı ayrıdır. Birden çok STL eklerseniz her STL bir üründür.
+- **Tablalar tek ürünün parçalarıysa** açılan pencerede **Hepsi tek ürün**'ü seçin. Sonradan ürün formundaki **Hepsini tek ürün say** / **Her tablayı ayrı ürün yap** ile değiştirebilirsiniz.
+- Bir tabladan aynı üründen birkaç tane çıkıyorsa **Tabladan çıkan adet**'i yazın; gram ve süre adede bölünür.
+- Aynı tablada yan yana duran farklı modeller tek ürün sayılır. Ayrı ürün olsunlar isterseniz dilimleyicide ayrı tablalara koyun.
 
-- **Ölçüler**: genişlik × derinlik × yükseklik (mm).
-- **Ürün ağırlığı**: modelin hacmi ve yüzeyinden; duvar, üst/alt katman ve dolgu oranı hesaba katılır. Filamentin malzemesine göre yoğunluk kullanılır (PLA 1,24, PETG 1,27, ABS 1,04 g/cm³…).
-- **Destek**: aşağı bakan, 45°'den yatık yüzeyler bulunur. Altlarında model varsa oraya, yoksa tablaya kadar destek hesaplanır. Önizlemede bu yüzeyler kırmızı görünür.
-- **Baskı süresi**: basılacak malzeme miktarından ve katman sayısından.
-- **Ürün görseli**: modelin görüntüsü oluşturulup ürün görseli yapılır.
+**Siparişte ve üretimde seçim:** yeni siparişte bu ürüne tıklayınca hangilerinin, kaçar adet istendiği sorulur; her biri siparişte ayrı satır olur ve üretime tek tek verilir. **Elle iş ekle**'de de aynı liste çıkar. Birden çok tablalı tek üründe **Ata** penceresi hangi tabloların üretileceğini sorar; işaretlemedikleriniz üretilmez, siparişin gramı ve maliyeti seçime göre yenilenir, satış fiyatı değişmez.
 
-**3MF dosyaları:** STL'nin yanında `.3mf` dosyası da eklenebilir (Bambu Studio, Orca, PrusaSlicer, Cura, Fusion 360 çıktıları). 3MF'teki bütün nesneler plakadaki yerleşimleriyle tek parça olarak okunur; aynı nesne plakada birden çok kez varsa her biri sayılır. Dosya olduğu gibi saklanır ve **3MF indir** ile geri alınabilir. Dilimleyici ayarları (dolgu, hız vb.) 3MF'ten okunmaz; hesap Ayarlar → Maliyet → STL analizi değerleriyle yapılır.
+### Gram ve süre nereden gelir?
+1. **Dilimlenmiş dosya** (`.gcode`, `.gcode.3mf`): dilimleyicinin kendi değeri okunur.
+2. **Dilimlenmemiş dosya, Bambu Studio kuruluysa:** program dosyayı arka planda Bambu Studio'ya dilimletir ve sonucunu okur; pencere açılmaz, dosyanız değişmez. 3MF projesi kendi ayarlarıyla, STL ve STEP yazıcınızın profiliyle ve Ayarlar'daki katman, dolgu, duvar değerleriyle dilimlenir. Hesabı beklemezsiniz: ürün hemen tahmini değerlerle açılır, kesin gram ve süre hazır oldukça yerine yazılır. Ürünü kaydedip kapatsanız da hesap sürer ve sonuç ürüne işlenir; elle yazdığınız gram ve süreye dokunulmaz. Aynı dosya ikinci kez eklenince sonuç bekletmeden gelir. Dosyada gelen komut dosyaları (post-processing) hiçbir zaman çalıştırılmaz.
+3. **İkisi de yoksa tahmin yapılır** ve değerin yanında "Tahmin" yazar.
 
-**STEP dosyaları:** `.step` / `.stp` (SolidWorks, Fusion 360, Inventor, CATIA, FreeCAD vb. CAD çıktıları) da eklenebilir. STEP katı modeli OpenCascade (occt-import-js) ile üçgenlere çevrilir; birim (mm, cm, inç) otomatik milimetreye dönüştürülür. Okuma arka planda yapılır, program donmaz; çok büyük montajlarda ilk okuma bir dakikayı bulabilir, sonraki açılışlar kayıtlı ağ sayesinde hızlıdır. Dosya olduğu gibi saklanır ve **STEP indir** ile geri alınabilir. İçinde katı model bulunmayan (yalnızca dış dosyalara başvuran) montaj STEP'leri okunamaz; parçaları ayrı ayrı ekleyin.
+Dilimleyicinin durumu ve açma / kapama kutusu **Ayarlar → Maliyet → Gram ve süre hesabı**'ndadır. Yazıcınızın profili bulunamazsa STL ve STEP için tahmin kullanılır.
 
-**Montaj ürünleri (birden çok parça):** Parçaları ayrı ürün olarak açmanıza gerek yok. STL seçerken birden çok dosyayı birlikte seçin (veya hepsini birlikte sürükleyin) ya da sonradan **Parça ekle (STL)** ile tek tek ekleyin. Her parçanın **Adet** kutusu vardır (ör. 4 ayak). Ürünün ağırlığı, desteği ve baskı süresi bütün parçaların adetle çarpılmış toplamıdır; ölçüler en büyük parçadan alınır (yazıcıya sığma kontrolü için). Parça ekleyince, çıkarınca veya adedini değiştirince STL'den gelen alanlar kendiliğinden güncellenir; elle değiştirdiğiniz alanlara (Manuel) dokunulmaz. Filamenti değiştirdiyseniz **Tümünü yeniden hesapla** ile bütün parçaları yeni malzemeye göre hesaplatın. Her parçanın yönü **Yeniden hesapla**, dosyası **STL indir** ile ayrı ayrı yönetilir.
+Tahmin şunlardan hesaplanır: modelin hacmi ve yüzeyi (duvar, üst/alt katman, dolgu), filamentin yoğunluğu, 45°'den yatık yüzeylerin desteği, malzeme miktarı ve katman sayısı.
 
-Açılan pencerede modeli fareyle döndürebilir, **baskı yönünü** değiştirebilirsiniz (destek ihtiyacı yöne göre değişir). Hangi değerlerin ürüne aktarılacağını işaretleyip **Ürüne aktar** deyin. Aktarılan alanların yanında **STL**, sonradan elle değiştirdiklerinizin yanında **Manuel** yazar. STL yüklemeden her şeyi elle girmeye devam edebilirsiniz.
+**3MF dosyaları:** Bambu Studio, Orca, Anycubic Slicer Next, PrusaSlicer, Cura ve Fusion 360 çıktıları okunur. Tablalar, parça adları ve projenin katman / dolgu / duvar / destek ayarları dosyadan alınır.
 
-Bu değerler **tahmindir**; dilimleyici (Cura, Bambu Studio, PrusaSlicer, Orca) yerine geçmez. Doğruluğu artırmak için:
+**STEP dosyaları:** `.step` / `.stp` (SolidWorks, Fusion 360, Inventor, CATIA, FreeCAD vb. CAD çıktıları). STEP katı modeli OpenCascade (occt-import-js) ile üçgenlere çevrilir; birim (mm, cm, inç) otomatik milimetreye dönüştürülür. Okuma arka planda yapılır, program donmaz; çok büyük montajlarda ilk okuma bir dakikayı bulabilir. İçinde katı model bulunmayan (yalnızca dış dosyalara başvuran) montaj STEP'leri okunamaz; parçaları ayrı ayrı ekleyin.
 
-1. **Ayarlar → Maliyet → STL analizi** bölümüne dilimleyicinizdeki katman yüksekliği, dolgu, duvar sayısını yazın. "Ortalama baskı akışı" yazıcınızın hızını temsil eder (hızlı yazıcılarda 12–20, klasiklerde 5–8 mm³/s).
-2. Bir ürünü dilimleyicide dilimleyin, STL penceresinde **Dilimleyici sonucuyla kalibre et**'e tıklayıp dilimleyicinin verdiği gramı ve süreyi girin. Program bundan sonraki tüm tahminlerini bu orana göre düzeltir.
+**Montaj ürünleri (birden çok parça):** parçaları birlikte ekleyip **Hepsi tek ürün**'ü seçin. Ürünün ağırlığı ve süresi bütün parçaların toplamıdır.
 
-STL dosyaları veri klasöründeki `modeller` klasöründe saklanır ve yedeklere eklenir.
+**Yön ve riskler:** tek STL eklendiğinde açılan (sonradan model kartındaki **Yön ve riskler** ile de açılan) pencerede modeli fareyle döndürebilir, **baskı yönünü** değiştirebilirsiniz; destek ihtiyacı yöne göre değişir. Dosya eklemeden her şeyi elle girmeye devam edebilirsiniz.
+
+**Tahminin doğruluğunu artırmak için** (Bambu Studio kurulu değilse):
+
+1. **Ayarlar → Maliyet → Gram ve süre hesabı** bölümüne dilimleyicinizdeki katman yüksekliği, dolgu, duvar sayısını yazın. "Ortalama baskı akışı" yazıcınızın hızını temsil eder (hızlı yazıcılarda 12 civarı, klasiklerde 5–8 mm³/s).
+2. Bir ürünü dilimleyicide dilimleyin, model penceresinde **Dilimleyici sonucuyla kalibre et**'e tıklayıp dilimleyicinin verdiği gramı ve süreyi girin. Program bundan sonraki tüm tahminlerini bu orana göre düzeltir.
+
+Eklediğiniz dosyalar veri klasöründeki `modeller` klasöründe saklanır, ürün formundan **İndir** ile geri alınır ve yedeklere eklenir.
+
+### Maliyet kalemleri
+**Ayarlar → Maliyet**'te girilen kalemler bütün ürünlerin maliyetine ve önerilen fiyatına işler. Boş bıraktığınız kalem hesaba girmez.
+
+| Kalem | Nasıl hesaplanır? |
+|---|---|
+| **Amortisman** | (Yazıcı alış bedeli − ömrü bitince satış değeri) ÷ yazıcının ömrü (saat) × baskı süresi. Birden çok yazıcınız varsa ortalamasını yazın. |
+| **Bakım ve yedek parça** | Saatlik pay × baskı süresi (nozul, tabla, kayış). |
+| **Elektrik** | Yazıcı gücü × süre × kWh fiyatı. |
+| **İşçilik** | Üründeki aktif işçilik süresi × saatlik ücret. |
+| **Aylık sabit giderler** | Kira, internet, muhasebe, Bağ-Kur… toplamı ÷ ayda toplam baskı saati × ürünün baskı süresi. Program son 30 günde biten baskıların süresini önerir. |
+| **Ambalaj, etiket ve yardımcı malzeme** | Yeni ürünün formuna kendiliğinden gelir; üründe değiştirilebilir. |
+| **Fire karşılığı** | (Filament + elektrik + amortisman + bakım) × fire oranı. |
+| **Komisyon ve işlem ücreti** | Sipariş toplamının yüzdesi + sipariş başına sabit tutar. Yeni siparişlerde kârdan düşer; Trendyol ve Dolap siparişlerinde kendi kesintileri kullanılır. |
+| **Sizin ödediğiniz kargo payı** | Ücretsiz kargo veriyorsanız ortalama tutar. Yalnız ürünün fiyat hesabına girer; siparişte gerçek kargo ücretini yazarsınız. |
+| **KDV ve gelir vergisi** | İsteğe bağlı. **Fiyat hesabında vergiyi de düş** açılırsa ürün fiyatından düşülür. Oranlar pazar yeri hesabıyla ortaktır; kendi oranınızı muhasebecinize sorun. |
+
+Sabit gideri hem buraya hem Finans'a yazabilirsiniz: ürün maliyetinde sayılan kısım, aynı adlı gider kaydından kâr hesabında ikinci kez düşülmez. Sipariş ve Finans ekranları vergiden önceki kârı gösterir. Kayıtlı siparişler oluşturulduğu günkü maliyetle kalır.
 
 ### Çok renkli / çok malzemeli ürünler
 Tek baskıda birden çok renk çıkan ürünler (ör. kahve, beyaz ve sarıdan oluşan bir takım) tek ürün olarak girilir. Ürün formunda **Üretim bilgileri → Ek renkler ve destek malzemesi** bölümünden **Renk / malzeme ekle** ile her ek renk için filamenti ve gramını girin. Farklı malzemeden destek (ör. PVA) için satırın türünü **Destek malzemesi** yapın.
@@ -103,14 +136,40 @@ Tek baskıda birden çok renk çıkan ürünler (ör. kahve, beyaz ve sarıdan o
 - Yeni siparişte sepetteki ürünler için filament yetmeyecekse uyarı çıkar.
 - **Filament ve stok → Stok girişi**nde "Ödenen tutar" girilirse Finans'a "Filament alımı" gideri yazılır.
 - Yeni kurulum dosyasını İndirilenler'e veya Masaüstü'ne koyun: program açılışta bulur, üst çubukta **Güncelleme var** düğmesi çıkar (Ayarlar → Veri ve yedekleme → Program güncelleme).
-### Dilimlenmiş dosyadan doldurma (G-code, isteğe bağlı)
-Ürün formu → Üretim bilgileri → **Dilimlenmiş dosyadan doldur (G-code)**. Dilimleyiciden (Anycubic Slicer Next, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura) aldığınız **.gcode** veya **.gcode.3mf** dosyasını seçin. Dilimleyicinin kesin baskı süresi, her filamentin gramı, rengi / türü, destek filamenti, tabladaki adet ve önizleme resmi okunur. Her filament stoktaki en yakın filamente eşlenir (tür + renk); rolünü (ana / ek renk / destek) kontrol edip **Ürüne aktar** deyin. Süre ve gramlar tabladaki adede bölünerek ürün başına yazılır. Kullanmak zorunlu değildir; değerleri elle girmeye devam edebilirsiniz.
+### Tablalar: dilimlenmiş dosyadan veya elle (isteğe bağlı)
+Ürün formu → Dosyalar → **Dosya seç**. Dilimleyiciden (Anycubic Slicer Next, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura) aldığınız **.gcode** veya **.gcode.3mf** dosyasını seçin. Dilimleyicinin kesin baskı süresi, her filamentin gramı, rengi / türü, destek filamenti, tabladaki adet ve önizleme resmi okunur. Her filament stoktaki en yakın filamente eşlenir (tür + renk); rolünü (ana / ek renk / destek) kontrol edip **Ürüne aktar** deyin. Süre ve gramlar adede bölünerek ürün başına yazılır.
+
+**Birden çok tabla:** dosyadaki bütün tablalar seçili ve ayrı ürün olarak gelir. İstemediğiniz tablanın işaretini kaldırın. **Hepsi tek ürün** seçilirse süreler ve gramlar toplanır; aynı ürün birçok tablaya basılıyorsa toplam adedi yazın. Dosyayı alırken dilimleyicide bütün tablaları dilimleyip **Tüm dilimlenmiş plakaları dışa aktar** deyin; tek plaka dışa aktarılırsa dosyada yalnız o tabla bulunur.
+
+**Tabla tabla gram, renk ve süre:** pencerede her satır bir tabla, her renk bir sütundur. Tablanın süresini ve her rengin gramını ayrı ayrı yazın; tablaya ad verebilirsiniz. En alttaki toplamı değiştirirseniz fark seçili tablalara oranlı dağıtılır. **Boş tabla ekle**, **Renk ekle** ve satır sonundaki kopyala / sil düğmeleri vardır; başka dosyanın tablaları ürün formundaki **Dosya ekle** ile gelir.
+
+**Dosyasız giriş:** **Dosyasız, elle gir** (dosya varken **Tablaları elle gir**) aynı pencereyi dosya olmadan açar; formdaki filament, gram ve süre ilk tabla olarak gelir. Dosyasını saklamadığınız eski ürünlerde de bunu kullanın.
+
+**Sonradan düzenleme:** tablalar ürünle birlikte saklanır ve ürün formunda tablo olarak görünür. Ürünü istediğiniz zaman açıp **Tablaları düzenle** deyin; değiştirin, **Ürüne aktar** ve **Kaydet** deyin. **Dilimleyici değerlerine dön** dosyadan okunan ilk değerleri geri getirir.
+
+**Dosyayı geri indirme:** seçtiğiniz dosya programda saklanır. Ürün formunda tablaların üstündeki **Dosyayı indir** ile aynı dosyayı bilgisayarınıza kaydedin; birden çok dosya eklendiyse her birinin düğmesi vardır. Önceki sürümlerde aktarılan ürünlerde **Dosyayı ürünle sakla** ile dosyayı bir kez ekleyin. Model dosyaları (STL, 3MF, STEP), ürün görseli, baskı fotoğrafı, logo ve yazıcı kataloğu da bulundukları yerden indirilir; ürün ve müşteri listeleri **Raporlar**'dadır. Büyük dosyalar veri klasöründe ve yedekte yer kaplar.
+
+**Üretim hattında:** birden çok tablalı ürünün iş kartında tablalar listelenir. Her tablayı ayrı başlatıp **Tablayı bitir** deyin; filament o tablanın renklerinden düşer, ürün son tablada "Üretildi" olur. **Fire** yalnız o tablayı yeniden bastırır. Hepsini bastıktan sonra kaydedecekseniz Bitir penceresindeki **Kalan … tablanın hepsi basıldı** kutusunu işaretleyin. Kalan tablalar başka yazıcıya taşınabilir.
+
+Kullanmak zorunlu değildir; değerleri elle girmeye devam edebilirsiniz.
 
 ### Ürün görselleri siparişlerde ve üretim hattında
 Sipariş listesinde, sipariş panosunda ve sipariş ayrıntısında siparişteki ürünlerin görselleri küçük resim olarak görünür (fazlası "+N"). Üretim hattında bekleyen ürün ve yazıcı sırasındaki iş kartlarında ürün görseli vardır. Görseli olmayan ya da dosyası bulunamayan üründe boş kutu simgesi çıkar.
 
 ### Yazıcı gücü (W) ve filament seçimi
 Yazıcı kataloğundaki her modelin **Güç W** değeri, baskı sırasındaki **ortalama** çekiştir (adaptörün en yüksek değeri değil). Değerin üretici ortalaması mı, bağımsız ölçüm mü yoksa tahmin mi olduğu ve kaynağı **Not** sütununda yazar. Katalogdan eklenen yazıcı bu gücü alır; kendi girdiğiniz değerler değişmez. Stok hareketi ve elle iş ekleme pencerelerinde filament tür · marka · renk ve stokla listelenir; seçilen filamentin rengi altında görünür.
+
+### Pazar yeri fiyatı (Trendyol ve Dolap)
+Katalog → **Pazar yeri fiyatı** sayfası, ürünü Trendyol'a veya Dolap'a hangi fiyatla koymanız gerektiğini hesaplar. Pazar yerini sayfanın başındaki düğmelerden seçin (iki pazar yerinin fiyatı da düğmelerin üstünde görünür), sonra ürünü seçin; maliyet ve programdaki fiyat gelir. Komisyonu ve paket desisini yazın. Hedef olarak **programdaki kârı koru**, **kâr marjı**, **kâr tutarı** ya da **fiyatı ben yazayım** seçilir.
+
+Hesaba girenler:
+- **Trendyol**: kategori komisyonu (KDV dahil satış fiyatı üzerinden), kargo (barem veya desi tarifesi), platform hizmet bedeli.
+- **Dolap**: satıcı komisyonu (profesyonel %18, bireysel %15; 100 ₺ altında sabit 20 ₺, 10.000 ₺ ve üstünde sabit 2.000 ₺), fiyata ve paket boyuna göre kargo payınız (250 ₺ altında alıcı, 250–399 ₺ arasında ortak, 400 ₺ ve üstünde siz ödersiniz), kargo firmasının ek ücreti. **Pazarlık payı** yazarsanız o kadar indirimli teklifi kabul etseniz de hedefiniz tutar.
+- **İkisinde de**: %1 e-ticaret stopajı, satıştaki KDV ve giderlerde ödenen KDV'nin indirimi; isterseniz iade oranı, reklam / öne çıkarma payı ve gelir vergisi.
+
+Sonuçta önerilen fiyat, başabaş fiyatı, kendi kanalınızla yan yana döküm, elinize geçecek tutar ve ödenecek KDV görünür. Kargo yükü belli fiyatlarda birden arttığı için **zarar ettiren fiyat aralıkları**, daha ucuza satıp daha çok kazandıran fiyat ve paketi küçültmenin kazancı da yazılır.
+
+Trendyol tarifesi 05.10.2026, Dolap tarifesi 23.12.2026 tarihlidir ve değişir: oranları satıcı panelinden veya uygulamadan kontrol edip sayfadaki ayarlardan düzeltin. Dolap sözleşmesi komisyona ayrıca KDV eklenip eklenmediğini yazmaz; program komisyonun içinde kabul eder. **Bu ürüne kaydet** komisyon, desi ve fiyatı ürünle saklar. Yeni siparişte satış kanalı **Trendyol** veya **Dolap** seçilirse sipariş kârından o pazar yerinin kesintisi düşer. Program vergi danışmanlığı yerine geçmez; oranları muhasebecinizle doğrulayın.
 
 ### Rakamlar ne anlatıyor?
 
@@ -124,12 +183,54 @@ Yazıcı kataloğundaki her modelin **Güç W** değeri, baskı sırasındaki **
 
 Program işletme içi takip içindir. Resmî muhasebe yerine geçmez; ürettiği belgeler fatura değildir.
 
+## Telefondan kullanım (Android ve iPhone)
+
+Telefon, bilgisayardaki programın kendisini kullanır: sipariş, üretim, stok ve ürün girilir, 3MF / STL / STEP / G-code ve fotoğraf yüklenir, dosya ve rapor indirilir. Kayıtlar tek yerde, bilgisayarınızda durur; iki tarafta da anında görünür.
+
+1. Bilgisayarda **Ayarlar → Telefon → Telefon ekle** deyin. Windows güvenlik duvarı sorarsa **İzin ver**'e basın (özel ağ yeterlidir).
+2. Telefonu bilgisayarla **aynı Wi-Fi**'a bağlayın (ev dışından bağlantı kuruluysa mobil veri de olur), kamerasıyla QR kodu okutun, açılan sayfadaki adımları izleyin.
+   - **Android:** **Uygulamayı indir** ile kurun, sonra **Uygulamada aç**'a basın. Uygulama mağazadan gelmediği için telefon "bilinmeyen uygulama" izni ister. Android 10 veya üstü gerekir.
+   - **iPhone:** Safari'de **Paylaş → Ana Ekrana Ekle**. Mağaza uygulaması yoktur; simge programı tam ekran açar.
+3. Program bilgisayarda açık olmalı. Kapalıysa Android uygulaması **son kopyayı yalnız okunur** gösterir; iPhone'da çevrimdışı kullanım yoktur.
+
+- Telefon kaybolursa **Ayarlar → Telefon → Kaldır**: o telefon bir daha bağlanamaz, telefondaki kopya ilk bağlanma denemesinde silinir.
+- Konuşma her telefona özel anahtarla şifrelidir. Yalnız evde (aracı sunucusuz) bağlanan iPhone'a indirilen dosyalar yerel ağda şifresiz, tahmin edilemeyen adresle gider; bunu ortak (kafe vb.) Wi-Fi'da kullanmayın.
+- Program güncellenince telefondaki ekranlar da kendiliğinden yenilenir; uygulamayı yeniden kurmak gerekmez.
+- Klasör değiştirme, yedekten geri yükleme ve program güncelleme yalnız bilgisayarda yapılır.
+
+### Ev dışından (mobil veriyle) kullanma
+
+Bilgisayarınız açık kalır, kayıtlar yine onda durur. Telefon ile bilgisayarı buluşturan küçük bir **aracı sunucu**, kendi ücretsiz Cloudflare hesabınıza kurulur. Telefona ek uygulama gerekmez, modem ayarı yapılmaz.
+
+1. **Ayarlar → Telefon → Cloudflare hesabı aç**: hesabı açıp e-postanıza gelen bağlantıyla doğrulayın.
+2. **Belge sayfasını aç**: açılan sayfada seçimler hazırdır. **Continue to summary**, sonra **Create Token** deyin ve çıkan kodu kopyalayın.
+3. Kodu programa yapıştırıp **Kur**'a basın. Kod yalnız kurulumda kullanılır, saklanmaz.
+
+- Aracıdan geçen her şey telefonun kendi anahtarıyla şifrelidir; aracı kayıtlarınızı, görsellerinizi ve dosyalarınızı okuyamaz ve saklamaz.
+- Android uygulaması evdeyken doğrudan bilgisayara bağlanır, dışarıdayken aracıyı kullanır. Daha önce eklenen Android telefon yeni adresi evde bir kez bağlanınca öğrenir (0.27.0 uygulaması kurulmalı). iPhone'u yeniden ekleyin.
+- **Program arka planda hep açık kalsın** işaretliyse program Windows ile açılır, pencere kapatılınca saatin yanında çalışmayı sürdürür ve bilgisayar uykuya geçmez. Tamamen kapatmak için saatin yanındaki simgeye sağ tıklayıp **Tamamen kapat** deyin.
+- Ücretsiz planın günlük sınırı (100.000 istek) bir atölye için fazlasıyla yeterlidir; dolarsa ev dışından bağlantı ertesi güne kadar durur, evdeki bağlantı sürer.
+
 ## Birden fazla bilgisayarda kullanım
 
 Ayarlar → **Veri ve yedekleme → Veri klasörünü değiştir** ile verileri OneDrive veya Google Drive içindeki bir klasöre taşıyın. Diğer bilgisayarda programı kurup aynı klasörü seçin ve **O klasördeki verileri kullan** deyin.
 
 - Aynı anda iki bilgisayarda kayıt yapmayın. Program, veriler başka bir bilgisayarda açıkken açılışta uyarır.
 - Bir bilgisayarda yapılan değişiklik, bulut senkronizasyonu tamamlandıktan sonra diğer bilgisayarda pencereye tıklandığında otomatik yüklenir.
+
+## Ürün dosyaları Google Drive'da
+
+**Ayarlar → Veri ve yedekleme → Ürün dosyaları Google Drive'da** ile bir klasör seçin. Her ürünün STL, 3MF, STEP, dilimlenmiş dosyası ve görseli kategori ve ürün adıyla oraya kopyalanır:
+
+```
+Aksesuar\Araba\araba.3mf
+Aksesuar\Araba\Ürün görseli.png
+```
+
+- Bilgisayarda **Masaüstü için Google Drive** kurulu ve hesabınız açık olmalı; dosyaları buluta o program gönderir. Klasör olarak **Drive'ım**'ı veya içindeki bir klasörü seçin. Başka bir klasör de (OneDrive, harici disk) seçilebilir.
+- Kopyalama kendiliğindendir: ürün eklenince, değişince, adı veya kategorisi değişince klasör de güncellenir. Telefondan eklenenler dahildir.
+- Drive'dan hiçbir şey silinmez. Değişen dosyanın eskisi **Eski sürümler** klasörüne alınır, silinen ürünün klasörü yerinde kalır.
+- Bu tek yönlü bir yedektir: Drive klasöründe yaptığınız değişiklik programa gelmez. Kayıtların yedeği ayrıdır (aşağıda).
 
 ## Yedekleme
 
@@ -156,7 +257,8 @@ npm run dist
 
 - `npm test` iş kurallarını test eder: maliyet formülleri, kısmi ödeme, stok, iptal/iade, çift kayıt, raporlar, Excel/CSV, yedek.
 - `npm start` programı geliştirme modunda açar.
-- `npm run dist` Windows kurulum dosyasını `dist\` klasörüne üretir.
+- `npm run apk` Android uygulamasını `dist\telefon\Katman.apk` olarak üretir (JDK 17, `JAVA_HOME` ve `ANDROID_HOME` gerekir; ayrıntı `telefon/android/yap.js` başında). İlk çalıştırmada imza dosyası `ozel\` içinde oluşur: kaybolursa yeni sürüm eskisinin üstüne kurulamaz.
+- `npm run dist` Windows kurulum dosyasını `dist\` klasörüne üretir. Uygulama önceden üretildiyse kurulumun içine konur; telefon onu bilgisayardan indirir.
 - Örnek veritabanı: `node scripts/seed-demo.js <boş-klasör>`. Gerçek veriye dokunmaz. Programı bu veriyle açmak için:
 
 ```powershell

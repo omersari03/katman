@@ -11,7 +11,7 @@ const { simplify } = require('./meshsimplify');
 
 // Kullanıcıya gösterilecek, beklenen hatalar (bozuk dosya vb.)
 const readModel = async (buf, ext) => {
-  try { return await stl.parseModelAsync(buf, ext); } catch (e) { throw Object.assign(new Error(e.message), { expected: true }); }
+  try { return await stl.parseModelAsync(buf, ext); } catch (e) { throw Object.assign(new Error(e.message), { expected: true, code: e.code }); }
 };
 // Köşeler paylaşımlı belleğe konur: ana süreç ve sonraki işler kopyalamadan kullanır
 const share = (pos) => {
@@ -39,12 +39,21 @@ const views = (pos, previewMax, thumbMax) => {
   return { pos: share(pos), preview, thumb: simplify(preview, thumbMax) };
 };
 
+// Tabla tabla tahmin (3MF projesi): her tabla kendi başına ölçülür. support: projede destek kapalıysa destek gramı sayılmaz
+const plateAnalyses = (mesh, params) => (mesh.plateRanges || []).map((r) => {
+  const a = mesh.plateRanges.length > 1 ? analyzeMesh({ pos: mesh.pos.subarray(r.from * 9, r.to * 9), closed: true }, params) : null;
+  return { index: r.index, name: r.name, objects: r.objects, copies: r.copies, thumbnail: r.png ? 'data:image/png;base64,' + r.png.toString('base64') : null, analysis: a };
+});
+const paramsOf = (mesh, params) => (mesh.settings ? { ...params, ...mesh.settings, own_settings: true } : params);
+
 const ops = {
   // Dosyayı okur, hesaplar ve içerik özetiyle "modeller" klasörüne kopyalar
   async import({ src, ext, modelsDir, params, previewMax, thumbMax }) {
     const buf = fs.readFileSync(src);
     const mesh = await readModel(buf, ext);
-    const analysis = analyzeMesh(mesh, params);
+    const own = paramsOf(mesh, params); // 3MF projesinin kendi katman, duvar ve dolgu ayarı varsayılandan doğrudur
+    const analysis = analyzeMesh(mesh, own);
+    const plateInfo = plateAnalyses(mesh, own).map((p) => ({ ...p, analysis: p.analysis || analysis }));
     const file = crypto.createHash('sha256').update(buf).digest('hex') + ext;
     const dst = path.join(modelsDir, file);
     if (!fs.existsSync(dst)) {
@@ -53,7 +62,7 @@ const ops = {
       try { fs.writeFileSync(tmp, buf); fs.renameSync(tmp, dst); } finally { fs.rmSync(tmp, { force: true }); }
     }
     if (isStep(file)) writeMeshCache(dst, mesh);
-    return { file, analysis, ...views(mesh.pos, previewMax, thumbMax) };
+    return { file, analysis, plates: mesh.plates || 1, plate_list: plateInfo, settings: mesh.settings || null, ...views(mesh.pos, previewMax, thumbMax) };
   },
   // Kayıtlı dosyayı belleğe alır
   async load({ path: p, previewMax, thumbMax }) {
@@ -62,7 +71,7 @@ const ops = {
       mesh = await readModel(fs.readFileSync(p), p);
       if (isStep(p)) writeMeshCache(p, mesh);
     }
-    return views(mesh.pos, previewMax, thumbMax);
+    return { plates: mesh.plates || 1, settings: mesh.settings || null, ...views(mesh.pos, previewMax, thumbMax) };
   },
   analyze: ({ pos, closed, params }) => analyzeMesh({ pos, closed }, params),
   risk: ({ pos, params, orientations }) => require('./printrisk').analyzeRisk({ pos }, params, orientations),
@@ -75,8 +84,28 @@ const ops = {
     const rotated = stl.rotate(mesh.pos, rotate);
     return { pos: rotated.buffer instanceof SharedArrayBuffer ? Float32Array.from(rotated) : rotated, ...cd };
   },
+  // Dilimleyiciye verilecek proje: ayarlarında düzeltme gerekiyorsa (slicer.js → fixedProject) kopyası yazılır
+  slicePrepare({ path: p, out }) {
+    const buf = fs.readFileSync(p);
+    const { readZip, projectSettings, zipReplace } = require('./threemf');
+    const cfg = projectSettings(readZip(buf));
+    if (!cfg) return { project: false };
+    const fixed = require('./slicer').fixedProject(cfg);
+    if (!fixed) return { project: true, path: p };
+    fs.writeFileSync(out, zipReplace(buf, 'Metadata/project_settings.config', Buffer.from(JSON.stringify(fixed), 'utf8')));
+    return { project: true, path: out };
+  },
+  sliceStl({ pos, rotate, out }) {
+    const p = stl.rotate(pos, rotate || 'none');
+    const n = p.length / 9;
+    const b = Buffer.alloc(84 + n * 50); // normaller sıfır: dilimleyici köşelerden kendisi hesaplar
+    b.writeUInt32LE(n, 80);
+    for (let t = 0; t < n; t++) for (let k = 0; k < 9; k++) b.writeFloatLE(p[t * 9 + k], 84 + t * 50 + 12 + k * 4);
+    fs.writeFileSync(out, b);
+    return true;
+  },
   // Dilimlenmiş dosya (G-code / .gcode.3mf): süre, gram, önizleme resmi
-  sliced({ path: p, name }) {
+  sliced({ path: p, name, support }) {
     const size = fs.statSync(p).size;
     let buf;
     const fd = fs.openSync(p, 'r');
@@ -93,7 +122,7 @@ const ops = {
       }
     } finally { fs.closeSync(fd); }
     let res;
-    try { res = require('./gcode').parseSliced(buf, name); } catch (e) { throw Object.assign(e, { expected: true }); }
+    try { res = require('./gcode').parseSliced(buf, name, { support }); } catch (e) { throw Object.assign(e, { expected: true }); }
     return { ...res, plates: res.plates.map((x) => ({ ...x, thumbnail: x.thumbnail ? 'data:image/png;base64,' + x.thumbnail.toString('base64') : null })) };
   },
 };
@@ -106,6 +135,6 @@ function analyzeMesh(mesh, params) {
     const result = await ops[workerData.op](workerData);
     parentPort.postMessage({ ok: true, result });
   } catch (e) {
-    parentPort.postMessage({ ok: false, error: e && e.message ? e.message : String(e), stack: e && e.stack, expected: !!(e && e.expected) });
+    parentPort.postMessage({ ok: false, error: e && e.message ? e.message : String(e), code: e && e.code, stack: e && e.stack, expected: !!(e && e.expected) });
   }
 })();

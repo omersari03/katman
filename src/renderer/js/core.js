@@ -1,9 +1,11 @@
 'use strict';
 // Ortak yardımcılar: biçimlendirme, API çağrısı, modal, bildirim, tablo, router.
 const L = (window.L = { pages: {}, state: {} });
+L.phone = (window.lume && window.lume.phone) || null; // telefonda çalışıyorsa src/phone/phone.js verir
 
 // ---------------------------------------------------------------- simgeler
 const ICON_PATHS = {
+  sliders: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
   cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L22 8H6"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
@@ -105,6 +107,18 @@ L.sys = async (channel, args, { quiet = false } = {}) => {
   if (!r.ok) { if (!quiet) L.toast(r.error, 'error'); throw new Handled(r.error); }
   return r.data;
 };
+// Satış kanalları: Ayarlar → Listeler'deki kanallar; Trendyol ve Dolap her zaman seçilebilir (kesintileri ayrı hesaplanır)
+L.MARKETS = ['Trendyol', 'Dolap'];
+L.channels = () => [...new Set([...(L.state.settings.channels || []), 'Instagram', ...L.MARKETS].filter(Boolean))];
+// Siparişteki kesintinin açıklaması: "%3 + ₺2,50"
+L.feeText = (o) => [o.commission_rate ? `%${L.num(o.commission_rate, 1)}` : '', o.sale_fee_kurus ? L.money(o.sale_fee_kurus) : ''].filter(Boolean).join(' + ');
+L.feeLabel = (channel) => (L.MARKETS.includes(channel) ? `${channel} kesintisi` : 'Satış komisyonu');
+// Programa yüklenmiş dosya veya görseli bilgisayara kaydeder
+L.downloadFile = async (file, name) => {
+  const r = await L.sys('sys.stlExport', { file, name });
+  if (r) L.toast(r.source === 'arsiv' ? 'Dosya kaydedildi (yedek arşivinden alındı).' : 'Dosya kaydedildi.', 'success');
+};
+L.downloadImage = async (file, name) => { if (await L.sys('sys.imageExport', { file, name })) L.toast('Görsel kaydedildi.', 'success'); };
 window.addEventListener('unhandledrejection', (e) => {
   if (e.reason instanceof Handled) { e.preventDefault(); return; }
   L.toast('Beklenmeyen hata: ' + (e.reason && e.reason.message ? e.reason.message : e.reason), 'error');
@@ -164,6 +178,20 @@ L.modal = ({ title, body = '', size = '', actions = [], onOpen, onClose, headExt
   if (first) setTimeout(() => first.focus(), 30);
   return { root, close };
 };
+// fn kutuları yeniden çizerse yazılmakta olan kutuya ve imlecin yerine geri dönülür
+L.keepFocus = (root, fn) => {
+  const a = document.activeElement;
+  const sel = a && a !== root && root.contains(a) ? [...a.attributes].filter((x) => x.name === 'id' || x.name === 'name' || x.name.startsWith('data-')).map((x) => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : '';
+  const i = sel ? L.$$(sel, root).indexOf(a) : -1;
+  const at = i >= 0 && /^(text|search)$/.test(a.type || '') ? [a.selectionStart, a.selectionEnd] : null;
+  fn();
+  const b = i >= 0 && !a.isConnected ? L.$$(sel, root)[i] : null;
+  if (!b) return;
+  b.focus();
+  if (at && b.setSelectionRange) b.setSelectionRange(...at);
+};
+// Açık pencereleri kendi Kapat düğmeleriyle kapatır (kapanış işlemleri çalışır)
+L.closeModals = () => { [...document.querySelectorAll('.modal-back [data-close]')].reverse().forEach((b) => b.click()); };
 L.confirm = (message, { title = 'Onay', ok = 'Evet', danger = false, detail = '' } = {}) => new Promise((resolve) => {
   let answered = false;
   L.modal({
@@ -224,6 +252,33 @@ L.fieldHtml = (f) => {
   }
   return `<label class="field ${col}"><span>${L.esc(f.label)}${req}</span>${input}${f.help ? `<small>${L.esc(f.help)}</small>` : ''}</label>`;
 };
+// Görselli seçim listesi: dosyadaki ürünlerden / tablalardan hangileri. rows: [{ id, no, image, title, sub, right, checked }]
+L.pickList = (rows, { qty = false, locked = false } = {}) => `<div class="pick-list" data-picklist>
+  ${rows.length > 1 ? `<label class="check pick-all"><input type="checkbox" data-pall ${rows.every((r) => r.checked) ? 'checked' : ''} ${locked ? 'disabled' : ''}> Hepsini seç</label>` : ''}
+  ${rows.map((r) => `<div class="pick-row"><label class="pick-main"><input type="checkbox" data-pid="${r.id}" ${r.checked ? 'checked' : ''} ${locked ? 'disabled' : ''}>${r.image ? `<img src="${L.imgUrl(r.image)}" alt="">` : `<span class="pp-no">${L.esc(r.no ?? '')}</span>`}
+    <span><b>${L.esc(r.title)}</b><span class="muted small">${r.sub || ''}</span></span></label>${r.right ? `<b class="nowrap">${r.right}</b>` : ''}${qty ? `<div class="input-suffix pick-qty"><input type="text" inputmode="numeric" data-pqty="${r.id}" value="1" aria-label="${L.esc(r.title)} adedi"><em>ad.</em></div>` : ''}</div>`).join('')}</div>`;
+L.pickBind = (root, onChange = () => {}) => {
+  const all = root.querySelector('[data-pall]');
+  const boxes = [...root.querySelectorAll('[data-pid]')];
+  const sync = () => { if (all) { const n = boxes.filter((b) => b.checked).length; all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; } onChange(); };
+  if (all) all.onchange = () => { boxes.forEach((b) => { b.checked = all.checked; }); sync(); };
+  boxes.forEach((b) => { b.onchange = sync; });
+  // Adet yazılan satır seçilmiş sayılır
+  root.querySelectorAll('[data-pqty]').forEach((q) => { q.onfocus = () => q.select(); q.oninput = () => { boxes.find((b) => b.dataset.pid === q.dataset.pqty).checked = Number(q.value) > 0; sync(); }; });
+  sync();
+};
+// Seçilenler: [{ id, qty }]; adet geçersizse hata
+L.pickRead = (root) => [...root.querySelectorAll('[data-pid]')].filter((b) => b.checked).map((b) => {
+  const el = root.querySelector(`[data-pqty="${b.dataset.pid}"]`);
+  const qty = el ? Number(el.value.trim()) : 1;
+  if (!Number.isInteger(qty) || qty < 1 || qty > 9999) { el.classList.add('invalid'); el.focus(); throw new Error('Adet en az 1 olan tam sayı olmalı.'); }
+  return { id: Number(b.dataset.pid), qty };
+});
+// En küçük – en büyük değer (dosyadaki ürünlerin gramı, süresi, fiyatı)
+L.minMax = (list, fmt) => { const a = Math.min(...list); const b = Math.max(...list); return a === b ? fmt(a) : `${fmt(a)} – ${fmt(b)}`; };
+// Tablası ayrı satılan ürünün satırları (varyasyonları)
+L.plateItems = (p) => (p && p.separate ? p.variants.filter((v) => v.plate) : []);
+L.plateRows = (p) => L.plateItems(p).map((v) => ({ id: v.id, no: v.plate, image: v.image, title: v.name, sub: `${L.num(v.weight_g, 1)} g · ${L.minutes(v.print_minutes)}${v.filament_name ? ` · ${L.esc(v.filament_name)}` : ''}` }));
 L.readForm = (root) => {
   const o = {};
   root.querySelectorAll('[name]').forEach((el) => {
@@ -264,10 +319,10 @@ L.table = (container, { columns, rows, onRow, empty = 'Kayıt bulunamadı.', pag
     const slice = data.slice(page * pageSize, page * pageSize + pageSize);
     container.innerHTML = `
       ${id ? `<div class="row" style="justify-content:flex-end;margin:-6px 0 6px"><button class="btn ghost sm" data-cols>${L.icon('menu')} Sütunlar</button></div>` : ''}
-      <div class="table-wrap"><table class="t"><thead><tr>${cols.map((c) => `<th class="${c.cls || ''} ${c.nosort ? '' : 'sortable'}" data-k="${c.key}">${L.esc(c.label)}${sortKey === c.key ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
-      <tbody>${slice.length ? slice.map((r, i) => `<tr class="${onRow ? 'click' : ''}" data-i="${page * pageSize + i}">${cols.map((c) => `<td class="${c.cls || ''}">${c.render ? c.render(r) : L.esc(r[c.key])}</td>`).join('')}</tr>`).join('')
+      <div class="table-wrap"><table class="t cards"><thead><tr>${cols.map((c) => `<th class="${c.cls || ''} ${c.nosort ? '' : 'sortable'}" data-k="${c.key}">${L.esc(c.label)}${sortKey === c.key ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
+      <tbody>${slice.length ? slice.map((r, i) => `<tr class="${onRow ? 'click' : ''}" data-i="${page * pageSize + i}">${cols.map((c) => `<td class="${c.cls || ''}" data-l="${L.esc(c.label)}">${c.render ? c.render(r) : L.esc(r[c.key])}</td>`).join('')}</tr>`).join('')
         : `<tr><td colspan="${cols.length}"><div class="empty"><div class="ico">${L.icon('layers')}</div><h4>${L.esc(empty)}</h4></div></td></tr>`}</tbody>
-      ${footer && slice.length ? `<tfoot><tr>${cols.map((c) => `<td class="${c.cls || ''}">${footer[c.key] ?? ''}</td>`).join('')}</tr></tfoot>` : ''}
+      ${footer && slice.length ? `<tfoot><tr>${cols.map((c) => `<td class="${c.cls || ''}" data-l="${L.esc(c.label)}">${footer[c.key] ?? ''}</td>`).join('')}</tr></tfoot>` : ''}
       </table></div>
       ${pages > 1 ? `<div class="pager">${data.length} kayıt · Sayfa ${page + 1}/${pages} <button class="btn sm" data-p="-1" ${page ? '' : 'disabled'}>‹ Önceki</button><button class="btn sm" data-p="1" ${page < pages - 1 ? '' : 'disabled'}>Sonraki ›</button></div>` : `<div class="pager">${data.length} kayıt</div>`}`;
     container.querySelectorAll('th.sortable').forEach((th) => { th.onclick = () => { if (sortKey === th.dataset.k) dir = -dir; else { sortKey = th.dataset.k; dir = 1; } draw(); }; });
@@ -291,12 +346,12 @@ L.$$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 // ---------------------------------------------------------------- router
 L.go = (hash) => { if (location.hash === hash) L.render(); else location.hash = hash; };
-L.render = async () => {
+L.render = async ({ quiet = false } = {}) => {
   const [name, ...rest] = (location.hash.replace(/^#\/?/, '') || 'panel').split('/');
   const page = L.pages[name] || L.pages.panel;
   L.$$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === name || (name === '' && a.dataset.page === 'panel')));
   const view = document.getElementById('view');
-  view.innerHTML = '<div class="loading">Yükleniyor…</div>';
+  if (!quiet) view.innerHTML = '<div class="loading">Yükleniyor…</div>';
   try {
     await page(view, rest);
   } catch (e) {
@@ -305,6 +360,22 @@ L.render = async () => {
   }
 };
 document.addEventListener('click', (e) => { if (e.target.closest('[data-retry]')) L.render(); });
+// Kayıt başka yerden (telefon ↔ bilgisayar) değişti: açık sayfa yerinde yenilenir. Pencere açıksa veya yazı yazılıyorsa
+// beklenir; bilgi girilen sayfalara dokunulmaz, yarım iş silinmez.
+const ENTRY_PAGES = /^#\/(yeni-siparis|siparis-duzenle|ayarlar|pazaryeri)/;
+let stale = null;
+const freshen = async () => {
+  const view = document.getElementById('view');
+  const a = document.activeElement;
+  if (document.querySelector('.modal-back') || (a && view.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+  clearInterval(stale); stale = null;
+  L.state.settings = await L.call('settings.get', undefined, { quiet: true });
+  if (ENTRY_PAGES.test(location.hash)) return;
+  const top = view.scrollTop;
+  await L.render({ quiet: true });
+  view.scrollTop = top;
+};
+L.refresh = () => { if (!stale) { stale = setInterval(() => freshen().catch(() => {}), 800); freshen().catch(() => {}); } };
 
 // Ürün görseli küçük resimleri (sipariş listesi, pano, üretim hattı)
 L.prodImg = (img, cls = '') => (img

@@ -29,11 +29,13 @@ test('STL: 20 mm küp — ölçü, hacim, kapalılık, desteksiz', () => {
   assert.equal(a.support_g, 0);
   assert.equal(a.needs_support, false);
   assert.equal(a.layers, 100);
-  // Bağımsız hesap: kabuk = 2×400×(4×0,2) + 4×400×(2×0,42) = 1984 mm³; dolgu = (8000−1984)×%15 = 902,4
-  const expectG = (1984 + 902.4) * 1.24 / 1000;
-  assert.equal(a.part_g, Math.round(expectG * 10) / 10);
-  const sec = (1984 / (8 * 0.55) + 902.4 / 8 + 100 * 2) * 1.15;
-  assert.equal(a.print_minutes, Math.round(sec / 60));
+  // Bağımsız hesap: içteki boşluk (20 − 2×0,84)² × (20 − 2×0,8) → gerçek kabuk 1825 mm³; köşeler iki kez sayılırsa 1984 çıkıyordu
+  const shell = 8000 - (20 - 1.68) ** 2 * (20 - 1.6);
+  const exact = (shell + (8000 - shell) * 0.15) * 1.24 / 1000;
+  assert.ok(Math.abs(a.part_g - exact) / exact < 0.03, `${a.part_g} g ≈ ${exact.toFixed(2)} g`);
+  // Süre: itilen hacim / 12 mm³/sn + katman başına 9 sn
+  const sec = (a.part_g / 1.24) * 1000 / 12 + 100 * 9;
+  assert.ok(Math.abs(a.print_minutes - sec / 60) <= 1, `${a.print_minutes} dk ≈ ${(sec / 60).toFixed(1)} dk`);
 });
 
 test('STL: ASCII ve ikili dosya aynı sonucu verir', () => {

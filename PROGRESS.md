@@ -1,5 +1,106 @@
 # İlerleme raporu
 
+## Sürüm 0.27.1 — Drive diskinin kendisi seçilince kopyalama (25.12.2026)
+- **Hata:** klasör olarak Google Drive diskinin kendisi (`G:\`) seçilince hiçbir dosya kopyalanmıyordu; disk yalnız içindeki "Drive'ım" klasörüne yazmaya izin veriyor. Artık `Drive'ım` kendiliğinden kullanılır; önceden yapılmış seçim de düzelir.
+- Yazılamayan klasör seçim anında söylenir. Aynı kopyalama hatası kayıt dosyasına bir kez yazılır.
+- Denenenler: kopyalama, klasör taşıma ve eski sürüm saklama gerçek Google Drive programında (uydurma dosyalarla). Aracı sunucu kullanıcının gerçek Cloudflare hesabına kuruldu ve internetten yanıt verdi.
+- Testler: `tests/drive.test.js` (+2). Toplam 293/293.
+
+## Sürüm 0.27.0 — Ürün dosyaları Drive'da, ev dışından kullanım, arka planda çalışma (24.12.2026)
+- **Drive kopyası** (`src/main/drive.js`): ürünün STL, 3MF, STEP, dilimlenmiş dosyası ve görseli seçilen klasöre `Kategori/Ürün/dosya` olarak kendiliğinden kopyalanır. Ad veya kategori değişince klasör taşınır. Tek yönlüdür, hiçbir şey silmez; değişen dosyanın eskisi "Eski sürümler"dedir.
+- **Ev dışından bağlantı:** bilgisayar kayıtların tek yeri olarak kalır. Kullanıcının ücretsiz Cloudflare hesabına programın içinden küçük bir aracı sunucu kurulur (`src/kopru/worker.mjs`, `src/main/cloudflare.js`, `src/main/bridge.js`). Aracı şifreli içeriği okuyamaz. Android evdeyken doğrudan, dışarıdayken aracıdan bağlanır; iPhone güvenli (https) adresle çalışır ve indirilen dosya paylaş menüsünden kaydedilir.
+- **Arka planda çalışma:** Windows ile gizli açılır, pencere kapatılınca saatin yanında sürer, uykuya geçişi engeller. Ev dışından bağlantı kurulunca kendiliğinden işaretlenir, kapatılabilir.
+- **Şifreleme genişledi:** ürün görselleri artık ev ağında da şifreli gelir. Aracı adresiyle gelen eşlemede telefon önce onay ister.
+- **Android uygulaması yenilendi:** ev dışından bağlantı için 0.27.0 uygulaması eskisinin üstüne kurulmalıdır (kayıtlı bağlantı korunur). Eski uygulama evde çalışmayı sürdürür.
+- Denenenler: aracı Cloudflare'in gerçek motorunda (workerd) yerelde; kurulum, kaldırma ve yeniden kurma sahte Cloudflare API'siyle ekrandan; Android 11 sanal telefonda yalnız aracıdan eşleme, kayıt, 24,8 MB dosya indirme, bilgisayar kapanınca kopya, eve dönünce doğrudan bağlantı; telefon boyutunda Chromium'da yükleme ve indirme.
+- Sınırlar: gerçek Cloudflare hesabı, gerçek Google Drive programı, gerçek telefonlar ve mobil veri ile denenmedi. Bilgisayar kapalıyken telefondan kayıt girilemez.
+- Testler: `tests/drive.test.js` (10), `tests/relay.test.js` (9), `tests/phone.test.js` (+2). Toplam 291/291.
+
+## Sürüm 0.26.0 — Telefondan kullanım: Android uygulaması ve iPhone (24.12.2026)
+- **Tek kayıt yeri bilgisayar:** program içinde yerel ağa açılan küçük bir sunucu vardır (`src/main/phone.js`, varsayılan kapalı). Telefon aynı ekranları ve aynı işlemleri kullanır; sipariş, ürün, stok, üretim iki tarafta anında görünür. Bulut hesabı yoktur.
+- **Telefondan model ve fotoğraf:** 3MF, STL, STEP, G-code telefonun dosya seçicisinden yüklenir, analiz ve dilimleme bilgisayarda yapılır. Telefon kapansa da başlamış hesap bilgisayarda sürer ve ürüne yazılır. Dosya, Excel ve PDF telefona indirilir.
+- **Android uygulaması** (`telefon/android`, Android 10+): ince kabuk, yalnız ağ izni, ek kitaplık yok. Ekranları bilgisayardan alır, program güncellenince kendiliğinden yenilenir. Bağlantı yokken son kopya yalnız okunur açılır. Kurulumun içinde gelir; telefon QR sayfasından indirir.
+- **iPhone:** Safari → Ana Ekrana Ekle. Çevrimdışı kullanım yoktur (mağaza dışı uygulama için Mac ve Apple geliştirici hesabı gerekir).
+- **Güvenlik:** her telefona özel 256 bit anahtar (yalnız QR kodda), şifreli iletiler, tek tek kaldırma, yalnız yerel ağ / Tailscale adresleri. Klasör, geri yükleme, güncelleme ve telefon yönetimi telefona kapalıdır.
+- **Bulunan eski hatalar düzeltildi:** Raporlar'da **Genel özet** ve **Renk / Varyasyon** Excel'e aktarılırken hata veriyordu.
+- Denemede bulunup düzeltilen: kaldırılan telefonda bağlantı anahtarı kalabiliyordu; bağlantı da kopya da yokken sayfa boş kalıyordu; koyu görünümde durum çubuğu okunmuyordu.
+- Sınırlar: gerçek iPhone ve gerçek Android telefonda denenmedi (Android 11 sanal telefon ve telefon boyutunda Chromium ile denendi). Sanal telefonun 2020 model WebView'i eksik işlevlerle desteklenerek çalıştırıldı; çevrimdışı motorun WASM hâli ayrıca güncel Chromium'da sınandı. Ürün görselleri ve iPhone indirmeleri yerel ağda şifresizdir. Tailscale denenmedi.
+- Testler: `tests/phone.test.js` (13), `tests/export.test.js` (+1). Toplam 270/270.
+
+## Sürüm 0.25.0 — Beklemeden dosya ekleme, bütün maliyet kalemleri, kayan yazılar (24.12.2026)
+- **Kayan yazılar:** boşluksuz uzun adlar (dosya adından gelen ürün adı) satır içinde bölünmüyor, maliyet kartını ve tabloları genişletiyordu. Maliyet tablosu, panel listesi, üretim kartı, sipariş listesi ve detayı, pencere başlığı düzeltildi. Bütün ekranlar uzun adlarla açık ve koyu temada tarandı; çok uzun adda sipariş detayının ürün tablosu kendi içinde kayar.
+- **Dosya ekleme beklemiyor** (`src/renderer/js/calc.js`): pencere tahmini değerlerle hemen açılır, Bambu Studio arka planda sırayla (küçük dosya önce) dilimler. Sonuç açık forma, form kaydedildiyse kayıtlı ürüne yazılır (`products.calc`; ürün arada değiştiyse yeniden okunur). Elle değiştirilen gram / süre korunur. Kaydedilmeden kapatılan formun hesabı durur. Yarıda kalan hesap **Kesin hesapla** ile sürer. Beş dosyalık denemede bekleme 3–5 saniye (önce dilimleme bitene kadar, dosya başına 4–49 sn).
+- **Dilimleme sonucu saklanır** (program ayar klasöründe `dilimleme`, en yeni 400 sonuç): aynı dosya, aynı ayar ve aynı Bambu Studio sürümüyle yeniden hesaplanmaz. İki dosya aynı anda okunur, toplam 16 MB sınırıyla. Dilimlenmemiş projede tabla resmi de hemen gelir. Program kapanırken dilimleyici durdurulur, eski geçici klasörler temizlenir.
+- **Ayarlar → Maliyet yenilendi:** amortisman alış bedeli, kalan değer ve ömürden kendisi hesaplanır (değerler saklanır; **Hesapla** penceresi kalktı). Yeni kalemler: bakım ve yedek parça, aylık sabit giderler ÷ aylık baskı saati, yeni üründe işçilik süresi ile etiket / yardımcı malzeme, sipariş başına işlem ücreti, satıcının ödediği kargo payı, isteğe bağlı KDV ve gelir vergisi. Canlı **Örnek hesap** programın kendi hesabını kullanır (`settings.preview`).
+- Yeni kalemlerin varsayılanı 0'dır: doldurulmadıkça hiçbir ürünün maliyeti değişmez. İşlem ücreti siparişin kendi kaydındadır (`orders.sale_fee_kurus`, **v20 göçü**, öncesinde otomatik yedek).
+- **Çift sayım yok:** ürün maliyetine dağıtılan sabit gider, Finans'taki aynı adlı gider kaydından kâr hesabında bir kez düşer (`overhead_in_cost_kurus`).
+- Sınırlar: vergi yalnız ürün fiyatı hesabındadır; sipariş ve Finans vergi öncesidir. KDV mükellefi maliyetleri KDV hariç yazmalıdır. Yazıcı bilgisi tek ortalama yazıcı içindir.
+- Testler: `tests/calc.test.js` (8), `tests/cost.test.js` (7), `tests/layout.test.js` (3). İki eski göç testinin eski sürüm verisi artık düz SQL ile kurulur; denetledikleri aynıdır. Toplam 256/256.
+
+## Sürüm 0.24.0 — Pazar yeri fiyatı: Trendyol ve Dolap tek sayfada (23.12.2026)
+- **Tek sayfa** (`L.pages.pazaryeri`, menüde **Pazar yeri fiyatı**): Trendyol / Dolap sayfanın başında seçilir, son seçim hatırlanır. Ürün, maliyet ve hedef ortaktır; iki pazar yerinin fiyatı düğmelerin üstünde ve ürün listesinde yan yana görünür. Ayrı "Trendyol fiyatı" sayfası kalktı.
+- **Dolap hesabı** (`src/main/dolap.js`; kaynak: Dolap Üyelik Sözleşmesi Ek-1 ve Ek-2, 23.12.2026): komisyon (profesyonel %18, bireysel %15, 100 ₺ altı sabit 20 ₺, 10.000 ₺ ve üstü sabit 2.000 ₺), fiyata ve paket boyuna göre kargo payı, 7 kargo seçeneğinin ek ücreti ve 6–30 desi tarifesi, "Kargo bedava", iade, öne çıkarma payı, %1 stopaj, KDV. Alıcının ödeyeceği toplam ve Dolap Bakiyem'e geçecek kazanç görünür.
+- **Pazarlık payı:** alıcının en çok %30 indirimli teklifine karşı hedefi koruyan ilan fiyatı.
+- **Zarar ettiren aralıklar:** fiyat sınırlarında (Dolap 250 / 400 / 10.000 ₺, Trendyol baremleri) her aralık ayrı çözülür; zarar eden aralıklar, daha ucuz ama daha kârlı fiyat ve paketi küçültmenin kazancı yazılır.
+- Hesap motoru ortaklaştı (`src/main/market.js`); vergi ve yuvarlama ayarları iki pazar yerinde ortaktır (`settings.trendyol`), Dolap'a özel olanlar `settings.dolap` içindedir. Ürüne özel Dolap komisyonu, desisi ve fiyatı `products.dolap` (**v19 göçü**); ayrı tablalı ürünlerde tablaya özeldir.
+- **Sipariş kanalı Dolap:** kârdan Dolap komisyonu ve stopaj düşer. Kargo payı siparişte "Kargoya ödenen" olarak girilir.
+- **Değişen davranış:** Trendyol siparişinde artık ürüne kaydedilmiş komisyon kullanılır (önce yalnız varsayılan oran kullanılıyordu). Kayıtlı siparişler düzenlenmedikçe değişmez.
+- Ürün formunun maliyet kartında iki pazar yerinin fiyatı; Raporlar → **Pazar yeri fiyat listesi** (iki pazar yeri birlikte).
+- Denemede bulunup düzeltilen: değer değiştirilir değiştirilmez **Bu ürüne kaydet**'e basılınca önceki hesabın fiyatı kaydediliyordu; hesap sürerken sayfadan çıkılınca hata bildirimi çıkıyordu.
+- Sınırlar: sözleşme komisyona KDV eklenip eklenmediğini yazmaz, içinde kabul edildi. İadede gidiş kargosunun satıcıda kaldığı varsayıldı. Dolap'ın en düşük satış fiyatı yalnız uygulamada göründüğü için programda denetlenmez.
+- Testler: `tests/dolap.test.js` (10 yeni). Toplam 238/238.
+
+## Sürüm 0.23.0 — Tek dosya düğmesi, her tabla ayrı ürün, dilimleyiciyle aynı gram ve süre (23.12.2026)
+- **Sorun:** dosya için üç ayrı düğme vardı; 5 ürünlü tek dosya siparişte ve üretimde tek ürün sayılıyordu; dilimlenmemiş dosyanın gram ve süresi kaba tahmindi (hızlı yazıcılarda süre çok sapıyordu).
+- **Tek düğme:** ürün formunda **Dosyalar → Dosya seç** (veya sürükle bırak). 3MF, STL, STEP, G-code ve birden çok dosya aynı yerden; türü program anlar (`sys.filePick`, `sys.fileImport`).
+- **Her tabla ayrı ürün** (`sliced.mode` = `ayri` / `parca`, `product_variants.plate`; **v18 göçü**): tabla satırının gramı, süresi, malzemesi, resmi, ölçüsü, fiyatı, maliyeti ve kârı kendine aittir. Tabladan birden çok adet çıkabilir (`plates[].qty`). Önceki kayıtlar tek ürün olarak kalır; ürün formundan tek tıkla ayrılır.
+- **Seçim:** yeni siparişte ve elle işte hangi ürünler, kaçar adet; üretime verirken hangi tablalar (`production.assignPlates`, `order_items.plates`). Seçime göre satırın gramı, süresi, malzemesi, rezervi ve maliyeti yenilenir, satış fiyatı değişmez. Bir kısmı hatta olan satırın seçimi değişmez. Teklif, ürün listesi, Trendyol fiyat listesi ve raf da ürün ürün çalışır.
+- **Gram ve süre** (`src/main/slicer.js`): dilimlenmemiş dosyayı bilgisayarda kurulu Bambu Studio arka planda dilimler; sonuç G-code'dan okunur, destek payı ayrılır. 3MF projesi kendi ayarlarıyla, STL / STEP yazıcının profiliyle (Bambu Studio, Anycubic Slicer Next, OrcaSlicer profilleri). Kullanıcı dosyası değişmez, geçici klasör silinir, dosyadaki `post_process` komutları temizlenir. Vazgeçilebilir, 5 dakikada durur. Kapatma: Ayarlar → Maliyet.
+- **Tahmin** yenilendi: ince cidarlı modelde duvar payı düzeltildi; süre formülü akış + katman başına ek süre. Varsayılanlar 8 mm³/s + 2 sn yerine 12 mm³/s + 9 sn; elle değiştirilmiş ayar aynı süreyi verecek karşılığına çevrilir (v18).
+- **Eski hata düzeltildi (0.4.0'dan beri):** Ayarlar → Maliyet sayfası kaydedilemiyordu; `slice_flow_mm3s` adındaki rakam yüzünden bütün form "Geçersiz ayar anahtarı" ile reddediliyordu. Elektrik, işçilik, marj ve dilimleme ayarları artık kaydedilir.
+- Kalınlığı olmayan (düz yüzey) dosya 0 gramlık ürün olarak alınmaz, nedeni söylenir.
+- **Trendyol:** tablası ayrı ürünlerde fiyat ve desi tablaya özeldir (`trendyol.variants`, `trendyol.variant_desi`).
+- **Sadeleşen:** iki ayrı dosya düğmesi, "Dosyadan tabla ekle", ayrı ürünlerde ikinci kez görünen gram / süre / ölçü alanları ve kullanılmayan üç IPC kanalı kalktı.
+- Sınırlar: aynı tabladaki farklı modeller tek ürün sayılır. Dilimleyiciyle hesap yalnız Bambu Studio kurulu bilgisayarda ve yazıcının profili bulunursa (STL / STEP) çalışır; yoksa "Tahmin" yazar.
+- Testler: `tests/separate.test.js` (22 yeni). Toplam 228/228.
+
+## Sürüm 0.22.0 — Trendyol fiyatı ve kârlılık hesabı (21.12.2026)
+- **Trendyol fiyatı** sayfası (Katalog altında): ürünün maliyeti ve programdaki fiyatından, Trendyol'da aynı net kârı (veya istenen marjı / tutarı) bırakan satış fiyatını bulur. Elle yazılan fiyatın net kârını da gösterir. Başabaş fiyatı, kendi kanalınızla yan yana döküm, Trendyol'un yatıracağı hakediş ve bu satıştan ödenecek KDV görünür.
+- Hesap (`src/main/market.js`, kuruş cinsinden): komisyon KDV dahil satış fiyatından (Trendyol Akademi'nin tarifi); kargo barem / desi tarifesi ve platform hizmet bedeli (10,99 ₺, "Bugün Kargoda" 4,99 ₺) KDV eklenerek; %1 e-ticaret stopajı KDV hariç tutardan; satıştaki KDV'den giderlerin KDV'si düşülür. İsteğe bağlı: iade oranı (kargo gidiş-dönüş + hizmet bedeli), reklam payı, gelir / kurumlar vergisi, stopaj mahsubu, KDV mükellefi olmama, kendi kargo anlaşması. Barem aralıkları ayrı ayrı çözülür, en düşük uygun fiyat seçilir, yuvarlama (,90 / tam lira) hedefi bozmaz.
+- Tarifeler 05.10.2026 tarihli (TEX, PTT, Aras, Sürat, Yurtiçi; 1–30 desi). Bütün oranlar sayfadaki ayarlardan değiştirilip varsayılan olarak saklanır (`settings.trendyol`).
+- Ürüne özel komisyon, desi ve Trendyol fiyatı saklanır (`products.trendyol`, **v17 göçü**). Desi girilmemişse ürün ölçüsüne 2 cm ambalaj payı eklenerek tahmin edilir. Ürün formunun maliyet kartında "Trendyol fiyatı" satırı vardır.
+- Bütün ürünlerin Trendyol fiyat listesi sayfada ve Excel / PDF / CSV olarak (Raporlar → Trendyol fiyat listesi).
+- **Satış kanalı** yeni siparişte seçilir. Trendyol siparişinde kârdan komisyon + hizmet bedeli + stopaj ("Trendyol kesintisi") düşer; sipariş düzenlenince yeniden hesaplanır. Yeni rapor: **Satış kanalları** (kanal bazında ciro, kesinti, kâr, marj).
+- Testler: `tests/market.test.js` (8 yeni). Toplam 206/206.
+
+## Sürüm 0.21.0 — Tabla tabla gram, renk ve süre (20.12.2026)
+- **Sorun:** çok tablalı üründe yalnız toplam gram ve süre değiştirilebiliyordu; hangi tablaya hangi renkten ne kadar gittiği görünmüyor, yazılamıyordu. Üretim hattı da 5 tablalık işi tek baskı sayıyordu.
+- **Tablalar penceresi** (`L.slicedDialog`): her satır bir tabla, her renk bir sütun. Tabla başına ad, süre, renk renk gram, toplam ve filament tutarı yazılır / görünür. Boş tabla, renk ve ikinci dosyadan tabla eklenir; tabla kopyalanır, silinir. En alttaki toplam değişirse fark seçili tablalara oranlı dağıtılır.
+- **Elle giriş:** dosya olmadan da açılır (**Tablaları elle gir**); formdaki filament, gram ve süre ilk tabla olur. Eski ürünlerde de çalışır. Ürün formunda salt okunur tabla dökümü vardır; form değeri tablalardan farklıysa söylenir.
+- **Üretim hattı** (`print_jobs.plates`, **v16 göçü**): iş açılırken ürünün tablaları kopyalanır. Her tabla ayrı başlatılır ve bitirilir (istenen sırayla); filament o tablanın kendi renklerinden düşer, rezervden çıkar. Ürün yalnız son tablada "Üretildi" olur ya da rafa girer. Fire yalnız basılan tablayı etkiler. Kalan tablalar tek kayıtla da bitirilebilir. Tek tablalı işler eskisi gibidir.
+- Üretim föyünde tabla listesi; sipariş ekranındaki firede tabla seçimi; baskı geçmişinde her tabla ayrı baskı sayılır.
+- **İncelemede bulunup düzeltilenler:** 0,01 g'lık destek / renk değeri yuvarlanınca ürün kaydedilemiyordu; ek renk veya destek olarak kullanılan filament kalıcı silinebiliyor, sonra o iş bitirilemiyordu; stok yetmeyeceği ancak "Bitir"de anlaşılıyordu (iş kartında önceden uyarılır); basılan işte tahmini bitiş saati yoktu.
+- Sınırlar: bir işin tablaları aynı anda iki yazıcıda basılamaz (kalan tablalarla başka yazıcıya taşınabilir). Tablaları basılmaya başlamış işin adedi bölünemez. Güncellemeden önce sıraya alınmış işler tablasız devam eder.
+- **Yüklenen her şey geri indirilir:** dilimlenmiş dosyanın özgün hâli artık ürünle saklanır (`products.sliced.files`; `modeller` klasöründe içerik özetiyle, aynı dosya bir kez, yedeğe girer) ve ürün formundan indirilir. Eski kayıtlara dosya **Dosyayı ürünle sakla** ile eklenir. Ürün görseli, baskı fotoğrafı ve logo da indirilir; yazıcı kataloğu yeniden içe aktarılabilir CSV olarak, ürün ve müşteri listeleri Raporlar'dan Excel / PDF / CSV olarak alınır. Görseller özgün adıyla değil ürün adıyla iner.
+- Testler: `tests/plates.test.js` (12 yeni), `tests/download.test.js` (6 yeni). Toplam 198/198.
+
+## Sürüm 0.20.2 — Dilimlenmiş dosya sonradan düzenlenir (19.12.2026)
+- **Sorun:** dilimlenmiş dosyadan okunan tabla / renk bilgisi forma yazıldıktan sonra atılıyordu; gramı tabla ve renk bazında düzeltmek için dosyayı yeniden seçmek gerekiyordu.
+- **Kayıt:** `products.sliced` (JSON, **v15 göçü**; doğrulama `src/main/sliced.js`). Tabla tabla gram ve süre, dilimleyicinin ilk değerleri (`grams0`, `minutes0`), seçili tablalar, adet, stok eşlemesi ve roller. Tabla resimleri `gorseller` klasöründe dosyadır (yedeğe girer). Ürün listesine gönderilmez; kayıtta gönderilmezse korunur, kopyalanan ürüne geçer.
+- **Arayüz:** ürün formunda dosya kutusu: **Gram ve süreyi düzenle** / Başka dosya seç / Kaldır. Pencerede gram ve süre yazılabilir; toplamdaki değişiklik seçili tablalara oranlı dağıtılır; **Dilimleyici değerlerine dön** vardır. Formdaki değer kayıttan farklıysa uyarılır.
+- Yeniden dilimlenen dosya seçilince sırası, türü ve rengi aynı kalan filamentin eşlemesi ve rolü korunur. Stokta kalmamış ama daha önce seçilmiş filament listede kalır.
+- Düzeltmeler: Bambu Studio düz `.gcode` dosyasında süre iki kez sayılıyordu; yalnız destekte kullanılan filament artık `slice_info` bilgisinden tanınır; çok tablalı 3MF modeli eklenince tabla dizilişinden gelen ölçüler ilk yüklemede de yazılmaz.
+- 0.20.1 ve öncesinde aktarılan ürünlerde kayıt yoktur; düzenleme düğmesi için dosya bir kez daha seçilmelidir.
+- Testler: `tests/gcode.test.js` (4 yeni). Toplam 180/180.
+
+## Sürüm 0.20.1 — Çok tablalı 3MF (19.12.2026)
+- **Sorun:** birden çok tablalı `.gcode.3mf` dosyasında "Dilimlenmiş dosyadan doldur" yalnız listeden seçili tablanın süre ve gramını aktarıyordu; 5 tablalık işte 1.208 g yerine 225 g yazılıyordu.
+- **Düzeltme:** bütün tablalar resim, gram ve süreleriyle listelenir, hepsi seçili gelir ve toplamları aktarılır (`L.slicedMerge`: filamentler sıra numarasına göre birleşir, yükseklik en yüksek tabladan). Tabla çıkarılabilir; ürün görseli ayrıca seçilir. Birden çok tablada adet varsayılanı 1'dir; pencerede ürün başına gram ve süre görünür.
+- Projede dilimlenmemiş tabla varsa toplamın eksik kalacağı bildirilir (`unsliced`). Gramlar artık 0,01 g hassasiyetle toplanır.
+- **3B model ekleme:** 3MF'teki tabla sayısı gösterilir (ağırlık ve süre zaten bütün tablaların toplamıydı); tablaların yan yana dizilişinden gelen ölçüler varsayılan olarak aktarılmaz. `.gcode.3mf` model olarak eklenirse doğru düğmeye yönlendirilir.
+- Hız testleri tek ölçüm yerine en çok 3 denemeyle ölçülür (sınır aynı: 6 sn); 0.20.0'daki işlemci süresi ölçümü paralel koşuda yetmemişti.
+- Veritabanı değişmedi (v14). Testler: `tests/gcode.test.js` (3 yeni). Toplam 176/176.
+
 ## Sürüm 0.20.0 — Tekrarlar sadeleşti (18.12.2026)
 - **Üretim ve fire tek yoldan:** sipariş detayındaki "Üretildi" ve "Fire" artık üretim hattındaki Bitir / Fire ile aynı alanları kullanır: yazıcı (varsayılan ürünün yazıcısı), sonuç, 10 nedenlik liste, not, fotoğraf. Yazıcı seçilince kayıt `print_jobs`'a (`kind='siparis'`, tarif fotoğrafıyla) yazılır ve filament hareketi bu kayda bağlanır; ölçülen fire oranı, yazıcı geçmişi ve danışmanın kanıtlı tarifi bunu görür (`production.itemAttempt`). Yazıcı eklenmemiş atölyede eski davranış sürer (yalnız adet ve stok). Ortak alanlar `L.RESULT_FIELD` ve `L.bindResultReason`.
 - **Menü 13 → 11 satır:** "Üretim panosu" (Siparişler → Pano) ve "Yazıcı kataloğu" (Yazıcılarım → Yazıcı kataloğu) menüden çıktı; açıldıklarında üst sayfanın satırı işaretli kalır. Siparişler başlığındaki ikinci "Yeni sipariş" düğmesi kaldırıldı (üst çubukta ve menüde duruyor).

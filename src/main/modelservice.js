@@ -6,6 +6,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const stl = require('./stl');
 const { UserError } = require('./services');
+const { createSlicer } = require('./slicer');
 
 // Paketlenmiş programda iş parçacığı dosyaları app.asar dışına açılır (package.json → build.asarUnpack).
 const WORKER = path.join(__dirname, 'model-worker.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
@@ -16,11 +17,13 @@ const COLOR_MAX_TRIANGLES = 1500000;
 const MAX_FILE_MB = 400;
 const CACHE_BYTES = 256 * 1024 * 1024; // bellekte tutulan modellerin toplam sınırı (en az bir model kalır)
 const THUMB_FILES = 300;              // diskte tutulan küçük resim modeli sayısı
+const SLICE_FILES = 400;              // diskte tutulan dilimleme sonucu sayısı
+const READ_BYTES = 16 * 1024 * 1024;  // aynı anda okunan dosyaların toplam sınırı; büyük dosya tek başına okunur
 
 /**
- * @param {{ modelsDir: () => string, thumbsDir: () => string, log: Function }} o
+ * @param {{ modelsDir: () => string, thumbsDir: () => string, slicesDir?: () => string, log: Function }} o
  */
-function createModelService({ modelsDir, thumbsDir, log }) {
+function createModelService({ modelsDir, thumbsDir, slicesDir = null, log, slicer: slicerOptions = {} }) {
   const running = new Map(); // iş adı -> Set(durdurma)
   const models = new Map();  // dosya -> Promise<{ pos, preview, closed }> (son kullanılan sonda)
   const risks = new Map();   // dosya + ayarlar -> sonuç
@@ -44,13 +47,32 @@ function createModelService({ modelsDir, thumbsDir, log }) {
     if (job) { if (!running.has(job)) running.set(job, new Set()); running.get(job).add(stop); }
     w.once('message', (r) => {
       if (r.ok) return finish(resolve, r.result);
-      if (r.expected) return finish(reject, new UserError(r.error));
+      if (r.expected) return finish(reject, Object.assign(new UserError(r.error), r.code ? { code: r.code } : {}));
       finish(reject, Object.assign(new Error(r.error), { stack: r.stack }));
     });
     w.once('error', (e) => finish(reject, e && e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? new UserError('Model bu bilgisayarın belleği için çok büyük. Dilimleyicide sadeleştirip yeniden deneyin.') : e));
     w.once('exit', (code) => finish(reject, new Error(`Model işlemi beklenmedik şekilde bitti (kod ${code}).`)));
   });
-  const cancel = (job) => { cancelled.add(job); for (const stop of [...(running.get(job) || [])]) stop(); };
+  // ---- dilimleme sonuçları (program klasöründe): aynı dosya aynı ayarlarla yeniden eklenince Bambu Studio beklenmez
+  const slicePath = (key) => path.join(slicesDir(), `${key}.json`);
+  const slices = slicesDir && {
+    get(key) { try { return JSON.parse(fs.readFileSync(slicePath(key), 'utf8')); } catch (_) { return null; } }, // yok veya bozuk: yeniden hesaplanır
+    set(key, r) {
+      try {
+        fs.mkdirSync(slicesDir(), { recursive: true });
+        fs.writeFileSync(slicePath(key), JSON.stringify(r));
+        trim(slicesDir(), '.json', SLICE_FILES);
+      } catch (e) { log('dilimleme sonucu saklanamadı', e.message); }
+    },
+  };
+  // Klasörde en yeni "max" dosya kalır
+  const trim = (dir, ext, max) => {
+    const all = fs.readdirSync(dir).filter((n) => n.endsWith(ext));
+    if (all.length <= max) return;
+    all.map((n) => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs })).sort((a, b) => a.t - b.t).slice(0, all.length - max).forEach(({ n }) => fs.rmSync(path.join(dir, n), { force: true }));
+  };
+  const slicer = createSlicer({ work: run, log, cache: slices, ...slicerOptions });
+  const cancel = (job) => { cancelled.add(job); slicer.cancel(job); for (const stop of [...(running.get(job) || [])]) stop(); };
 
   // ---- bellek önbelleği
   const remember = (file, promise) => {
@@ -83,11 +105,7 @@ function createModelService({ modelsDir, thumbsDir, log }) {
     try {
       fs.mkdirSync(thumbsDir(), { recursive: true });
       fs.writeFileSync(thumbPath(file), Buffer.from(thumb.buffer, thumb.byteOffset, thumb.byteLength));
-      const all = fs.readdirSync(thumbsDir()).filter((n) => n.endsWith('.onizleme'));
-      if (all.length > THUMB_FILES) {
-        all.map((n) => ({ n, t: fs.statSync(path.join(thumbsDir(), n)).mtimeMs })).sort((a, b) => a.t - b.t)
-          .slice(0, all.length - THUMB_FILES).forEach(({ n }) => fs.rmSync(path.join(thumbsDir(), n), { force: true }));
-      }
+      trim(thumbsDir(), '.onizleme', THUMB_FILES);
     } catch (e) { log('küçük resim modeli yazılamadı', file, e); }
   };
   const readThumb = (file) => {
@@ -98,32 +116,41 @@ function createModelService({ modelsDir, thumbsDir, log }) {
     } catch (_) { return null; }
   };
 
+  // Aynı anda birkaç dosya okunabilir; toplam boyut sınırı aşılmaz, sınırdan büyük dosya tek başına okunur
+  let reading = 0; const line = [];
+  const nextRead = () => { while (line.length && (!reading || reading + line[0].size <= READ_BYTES)) { const x = line.shift(); reading += x.size; x.go(); } };
+  const inTurn = async (size, fn) => {
+    await new Promise((go) => { line.push({ size, go }); nextRead(); });
+    try { return await fn(); } finally { reading -= size; nextRead(); }
+  };
+
   // light: döndürürken çizilen hafif kopya
   const meshes = (m, rotate) => ({ mesh: stl.rotate(m.preview, rotate), light: stl.rotate(m.thumb, rotate) });
 
   return {
     cancel,
-    // Bir dosyayı ekler: okur, "modeller" klasörüne kopyalar, analiz eder
-    async importFile(src, params, job) {
+    stopAll: () => slicer.stopAll(),
+    // Bir dosyayı ekler: okur, "modeller" klasörüne kopyalar, analiz eder. small: yalnız küçük resmin modeli döner (çok dosya eklenirken)
+    async importFile(src, params, job, { small = false } = {}) {
       const base = typeof src === 'string' ? path.basename(src) : 'dosya';
       const ext = typeof src === 'string' ? path.extname(src).toLowerCase() : '';
       if (!stl.MODEL_EXTS.includes(ext)) throw new UserError(`${base}: yalnızca .stl, .3mf, .step veya .stp dosyası yüklenebilir.`);
       if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw new UserError(`${base}: dosya bulunamadı.`);
       if (fs.statSync(src).size > MAX_FILE_MB * 1024 * 1024) throw new UserError(`${base}: model dosyası ${MAX_FILE_MB} MB'tan büyük olamaz.`);
       let r;
-      try { r = await run('import', { src, ext, modelsDir: modelsDir(), params, previewMax: PREVIEW_MAX, thumbMax: THUMB_MAX }, job); } catch (e) {
-        if (e instanceof UserError && !e.cancelled) throw new UserError(`${base}: ${e.message}`);
+      try { r = await inTurn(fs.statSync(src).size, () => run('import', { src, ext, modelsDir: modelsDir(), params, previewMax: PREVIEW_MAX, thumbMax: THUMB_MAX }, job)); } catch (e) {
+        if (e instanceof UserError && !e.cancelled) throw Object.assign(new UserError(`${base}: ${e.message}`), e.code ? { code: e.code } : {});
         throw e;
       }
-      remember(r.file, Promise.resolve({ pos: r.pos, preview: r.preview, thumb: r.thumb, closed: r.analysis.watertight }));
+      remember(r.file, Promise.resolve({ pos: r.pos, preview: r.preview, thumb: r.thumb, plates: r.plates, settings: r.settings, closed: r.analysis.watertight }));
       saveThumb(r.file, r.thumb);
-      return { file: r.file, name: base, analysis: r.analysis, ...meshes(r, params.rotate) };
+      return { file: r.file, name: base, analysis: r.analysis, plates: r.plates, plate_list: r.plate_list, project: !!r.settings, ...(small ? { mesh: stl.rotate(r.thumb, params.rotate) } : meshes(r, params.rotate)) };
     },
     async analyze(file, params, job) {
       const m = await load(file);
-      const analysis = await run('analyze', { pos: m.pos, closed: m.closed, params }, job);
+      const analysis = await run('analyze', { pos: m.pos, closed: m.closed, params: m.settings ? { ...params, ...m.settings, own_settings: true } : params }, job);
       m.closed = analysis.watertight;
-      return { file, analysis, ...meshes(m, params.rotate) };
+      return { file, analysis, plates: m.plates, project: !!m.settings, ...meshes(m, params.rotate) };
     },
     // Aynı model ve ayarlarla yapılan ölçüm bellekten döner (ör. yön değiştirip geri gelince)
     async risk(file, params, job) {
@@ -148,6 +175,10 @@ function createModelService({ modelsDir, thumbsDir, log }) {
       return stl.rotate(readThumb(file) || (await load(file)).thumb, rotate);
     },
     sliced: (p, name) => run('sliced', { path: p, name }),
+    // Dilimleyicinin kendi gram ve süresi (slicer.js). Proje: dosyanın kendi ayarları; model: yazıcının profili.
+    slicer: () => ({ name: slicer.name, available: slicer.available() }),
+    sliceProject: (file, o) => slicer.project(storedPath(file), { ...o, id: file }),
+    async sliceModel(file, o) { storedPath(file); return slicer.mesh(async () => (await load(file)).pos, { ...o, id: file }); },
   };
 }
 

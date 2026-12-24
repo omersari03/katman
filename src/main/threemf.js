@@ -32,6 +32,7 @@ function readZip(buf) {
   for (let i = 0; i < count; i++) {
     if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw new Error('3MF dosyasının içindekiler listesi bozuk.');
     const method = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
     let csize = buf.readUInt32LE(p + 20);
     let usize = buf.readUInt32LE(p + 24);
     const nlen = buf.readUInt16LE(p + 28), xlen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32);
@@ -53,7 +54,7 @@ function readZip(buf) {
         x += 4 + sz;
       }
     }
-    entries.set(name.toLowerCase(), { name, method, csize, usize, local });
+    entries.set(name.toLowerCase(), { name, method, crc, csize, usize, local });
     p += 46 + nlen + xlen + clen;
   }
   let total = 0;
@@ -71,6 +72,37 @@ function readZip(buf) {
     throw new Error('3MF dosyası desteklenmeyen bir yöntemle sıkıştırılmış.');
   };
   return { entries, read };
+}
+
+// ZIP'in kopyası, yalnız bir dosyanın içeriği değişmiş hâlde. Diğer dosyalar sıkıştırılmış hâlleriyle aynen taşınır.
+function zipReplace(buf, name, data) {
+  const zip = readZip(buf);
+  const key = String(name).toLowerCase();
+  const parts = []; const dir = [];
+  let at = 0;
+  for (const [k, e] of zip.entries) {
+    const raw = k === key ? zlib.deflateRawSync(data) : buf.subarray(e.local + 30 + buf.readUInt16LE(e.local + 26) + buf.readUInt16LE(e.local + 28)).subarray(0, e.csize);
+    const crc = k === key ? zlib.crc32(data) : e.crc;
+    const usize = k === key ? data.length : e.usize;
+    if (at + raw.length > 0xfffffff0 || usize > 0xfffffff0) throw new Error('3MF dosyası çok büyük.');
+    const nm = Buffer.from(e.name, 'utf8');
+    const head = (sig, extra) => {
+      const h = Buffer.alloc(extra ? 46 : 30);
+      const o = extra ? 2 : 0;
+      h.writeUInt32LE(sig, 0); if (extra) h.writeUInt16LE(20, 4);
+      h.writeUInt16LE(20, 4 + o); h.writeUInt16LE(0x0800, 6 + o); h.writeUInt16LE(k === key ? 8 : e.method, 8 + o); h.writeUInt32LE(0x00210000, 10 + o);
+      h.writeUInt32LE(crc, 14 + o); h.writeUInt32LE(raw.length, 18 + o); h.writeUInt32LE(usize, 22 + o); h.writeUInt16LE(nm.length, 26 + o);
+      if (extra) h.writeUInt32LE(at, 42);
+      return h;
+    };
+    dir.push(head(0x02014b50, true), nm);
+    parts.push(head(0x04034b50, false), nm, raw);
+    at += 30 + nm.length + raw.length;
+  }
+  const cd = Buffer.concat(dir);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(zip.entries.size, 8); end.writeUInt16LE(zip.entries.size, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, cd, end]);
 }
 
 // ------------------------------------------------------------------ XML yardımcıları
@@ -336,7 +368,54 @@ function readBambuMeta(zip) {
   return meta;
 }
 
-function parse3mf(buf, { colors = false } = {}) {
+const plain = (s) => s.replace(/&(lt|gt|quot|apos|amp);/g, (_, k) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[k]));
+// Nesne adı → ürün adı: "02_Kucuk_Vazo_Desteksiz.stl_A" gibi adların uzantısı atılır, alt çizgiler boşluk olur
+const objectTitle = (s) => plain(String(s || '')).replace(/\.(stl|3mf|step|stp|obj|amf)(?=$|[\s_:-])/gi, ' ').replace(/[_+]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+// Tabladaki nesne adlarından: hepsi aynı parçaysa kaç kopya olduğu (değilse 1) ve tablanın adı yoksa önerilecek ad
+function plateTitle(names) {
+  const list = names.map(objectTitle);
+  const uniq = [...new Set(list)];
+  const same = uniq.length === 1 && !!uniq[0];
+  return { copies: same ? list.length : 1, title: same ? uniq[0] : null };
+}
+
+// Dilimleyici projesindeki tablalar (Bambu Studio / Orca / Anycubic): sıra no, ad, üzerindeki nesneler
+function plateList(zip) {
+  const ms = zip.read('Metadata/model_settings.config');
+  if (!ms) return [];
+  const xml = ms.toString('utf8');
+  const names = new Map();
+  const oRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/g;
+  let m;
+  while ((m = oRe.exec(xml))) names.set(String(attrs(m[1]).id), (/<metadata\b[^>]*key="name"[^>]*value="([^"]*)"/.exec(m[2].replace(/<part\b[\s\S]*?<\/part>/g, '')) || [])[1] || '');
+  return (xml.match(/<plate>[\s\S]*?<\/plate>/g) || []).map((body, i) => {
+    const get = (key, s = body) => (new RegExp(`<metadata\\s+key="${key}"\\s+value="([^"]*)"`).exec(s) || [])[1];
+    const items = (body.match(/<model_instance>[\s\S]*?<\/model_instance>/g) || []).map((x) => ({ id: String(get('object_id', x) || ''), instance: Number(get('instance_id', x)) || 0 }));
+    return { index: Number(get('plater_id')) || i + 1, name: plain(get('plater_name') || '').trim() || null, objects: items.length, items, ...plateTitle(items.map((x) => names.get(x.id) || '')) };
+  });
+}
+
+// 3MF'in içindeki dilimleme ayarları (project_settings.config). Tahmin, varsayılan ayar yerine dosyanın kendi ayarıyla yapılır.
+function projectSettings(zip) {
+  const ps = zip.read('Metadata/project_settings.config');
+  if (!ps) return null;
+  try { const j = JSON.parse(ps.toString('utf8')); return j && typeof j === 'object' ? j : null; } catch (_) { return null; }
+}
+function projectParams(j) {
+  if (!j) return null;
+  const n = (k) => { const v = parseFloat(Array.isArray(j[k]) ? j[k][0] : j[k]); return Number.isFinite(v) ? v : null; };
+  const nozzle = n('nozzle_diameter') || 0.4;
+  const line = String(j.sparse_infill_line_width || j.line_width || '').includes('%') ? null : n('sparse_infill_line_width') || n('line_width');
+  const top = n('top_shell_layers'); const bottom = n('bottom_shell_layers');
+  const out = {
+    layer_mm: n('layer_height') || null, walls: n('wall_loops'), infill_pct: n('sparse_infill_density'), line_mm: line > 0.1 ? line : nozzle * 1.05,
+    top_bottom_layers: top !== null && bottom !== null ? (top + bottom) / 2 : null, support: j.enable_support === undefined ? null : ['1', 'true'].includes(String(j.enable_support)),
+  };
+  return out.layer_mm ? Object.fromEntries(Object.entries(out).filter(([, v]) => v !== null)) : null;
+}
+
+// plates: true → modele ek olarak tablaların üçgen aralıkları da döner (plateRanges); nesneler tabla sırasıyla dizilir
+function parse3mf(buf, { colors = false, plates = false } = {}) {
   if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
   if (buf.length < 22 || buf.readUInt32LE(0) !== 0x04034b50) throw new Error('Dosya 3MF değil (ZIP arşivi değil) veya bozuk.');
   const zip = readZip(buf);
@@ -402,14 +481,33 @@ function parse3mf(buf, { colors = false } = {}) {
     for (const c of obj.components) emit(c.path || mdl.path, c.objectid, mul(c.transform, tf), depth + 1, { root: ctx.root, name: ctx.name });
   };
   const items = root.items.length ? root.items : [...root.objects.keys()].map((id) => ({ objectid: id, path: null, transform: IDENTITY }));
-  for (const it of items) {
+  const place = (it) => {
     const o = root.objects.get(String(it.objectid));
     emit(it.path || root.path, it.objectid, it.transform, 0, { root: it.objectid, name: o && o.name });
+  };
+  const plateRanges = [];
+  if (plates) {
+    // Aynı nesnenin n. yerleşimi = instance_id n
+    const byKey = new Map(); const seen = new Map();
+    for (const it of items) { const id = String(it.objectid); const k = seen.get(id) || 0; seen.set(id, k + 1); byKey.set(`${id}|${k}`, it); }
+    for (const p of plateList(zip)) {
+      const from = len;
+      for (const x of p.items) { const it = byKey.get(`${x.id}|${x.instance}`); if (it) { place(it); byKey.delete(`${x.id}|${x.instance}`); } }
+      // Dilimleyicinin projeye koyduğu tabla resmi (dosya dilimlenmemiş olsa da vardır)
+      const png = zip.read(`Metadata/plate_${p.index}.png`);
+      if (len > from) plateRanges.push({ index: p.index, name: p.name || p.title, objects: p.objects, copies: p.copies, png: png && png.length < 4e6 && png.length > 8 && png.readUInt32BE(0) === 0x89504e47 ? png : null, from: from / 9, to: len / 9 });
+    }
+    if (!plateRanges.length) items.forEach(place);
+  } else items.forEach(place);
+  if (!len) {
+    // .gcode.3mf yalnız dilimlenmiş sonucu taşır, model içermez
+    if ([...zip.entries.keys()].some((n) => /^metadata\/plate_\d+\.gcode$/.test(n))) throw Object.assign(new Error('Bu dilimlenmiş bir dosya, içinde 3B model yok; gram ve süreleri "Dosya ekle" ile ürüne yazılır.'), { code: 'NO_MODEL' });
+    throw Object.assign(new Error('3MF dosyasında üçgen bulunamadı.'), { code: 'NO_MODEL' });
   }
-  if (!len) throw new Error('3MF dosyasında üçgen bulunamadı.');
-  const res = { triangles: len / 9, pos: out.slice(0, len) };
+  const res = { triangles: len / 9, pos: out.slice(0, len), plates: plateList(zip).filter((p) => p.objects > 0).length || 1 };
+  if (plates) { res.plateRanges = plateRanges; res.settings = projectParams(projectSettings(zip)); }
   if (colors) res.colors = { bodyOf: bodyOf.slice(0, len / 9), extOf: extOf.slice(0, len / 9), bodies, paint, filamentColors: meta.colors };
   return res;
 }
 
-module.exports = { parse3mf, readZip, decodePaint };
+module.exports = { parse3mf, readZip, zipReplace, decodePaint, plateList, plateTitle, projectSettings, projectParams };

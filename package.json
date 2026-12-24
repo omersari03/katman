@@ -1,7 +1,7 @@
 {
   "name": "katman",
   "productName": "Katman",
-  "version": "0.20.0",
+  "version": "0.27.1",
   "description": "Katman — 3D baskı atölyeleri için sipariş, üretim, stok ve finans takip programı",
   "main": "src/main/main.js",
   "author": "omersari03",
@@ -10,12 +10,15 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
+    "apk": "node telefon/android/yap.js",
     "dist": "electron-builder --win nsis --x64"
   },
   "dependencies": {
     "exceljs": "^4.4.0",
     "occt-import-js": "^0.0.23",
-    "sql.js": "^1.17.0"
+    "qrcode-generator": "^1.4.4",
+    "sql.js": "^1.17.0",
+    "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
     "electron": "^45.6.1",
@@ -33,6 +36,15 @@
       "assets/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "dist/telefon",
+        "to": "telefon",
+        "filter": [
+          "*.apk"
+        ]
+      }
+    ],
     "asarUnpack": [
       "src/main/step-worker.js",
       "src/main/step.js",
@@ -40,6 +52,7 @@
       "src/main/stl.js",
       "src/main/threemf.js",
       "src/main/gcode.js",
+      "src/main/slicer.js",
       "src/main/printrisk.js",
       "src/main/meshgrid.js",
       "src/main/meshsimplify.js",

@@ -15,14 +15,14 @@ function densityFor(material) {
 
 const DEFAULT_PARAMS = {
   layer_mm: 0.2, walls: 2, line_mm: 0.42, top_bottom_layers: 4, infill_pct: 15,
-  overhang_deg: 45, support_density_pct: 15, flow_mm3s: 8, layer_change_s: 2,
+  overhang_deg: 45, support_density_pct: 15, flow_mm3s: 12, layer_change_s: 9,
   weight_factor: 1, time_factor: 1, density: 1.24,
 };
 
 // ------------------------------------------------------------------ okuma
 // Uzantıya göre STL veya 3MF okur (dosya adı veya ".stl"/".3mf" verilebilir).
 function parseModel(buf, nameOrExt) {
-  if (/\.3mf$/i.test(String(nameOrExt || ''))) return require('./threemf').parse3mf(buf, { colors: true });
+  if (/\.3mf$/i.test(String(nameOrExt || ''))) return require('./threemf').parse3mf(buf, { colors: true, plates: true });
   if (/\.(step|stp)$/i.test(String(nameOrExt || ''))) throw new Error('STEP dosyası için parseModelAsync kullanılmalı.');
   return parseStl(buf);
 }
@@ -105,6 +105,7 @@ function analyze(mesh, params = {}) {
     if (y < minY) minY = y; if (y > maxY) maxY = y;
     if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
   }
+  if (Math.min(maxX - minX, maxY - minY, maxZ - minZ) < 0.01) throw new Error('Modelin kalınlığı yok (düz yüzey); basılabilir bir 3B model değil.');
 
   // Yüzey, hacim (işaretli dörtyüzlü toplamı) ve birim normaller.
   // Hacim modelin merkezine göre hesaplanır: kapalı modelde sonuç aynıdır; açık kenarlı ve
@@ -145,7 +146,9 @@ function analyze(mesh, params = {}) {
     const z = Math.abs(nz[t]);
     shell += area[t] * (z * tbTh + Math.sqrt(Math.max(0, 1 - z * z)) * wallTh);
   }
-  shell = Math.min(shell, volume);
+  // Köşelerde ve ince yerlerde duvarlar üst üste biner; yüzey × kalınlık bunu iki kez sayar. Üs, 35 gerçek tablanın
+  // dilimleyici sonucuyla karşılaştırılarak seçildi (0.23.0): gram sapmasının %90'lık sınırı %31'den %18'e indi.
+  shell = volume > 0 ? volume * (1 - (1 - Math.min(1, shell / volume / 1.5)) ** 1.5) : 0;
   const infill = (volume - shell) * (P.infill_pct / 100);
   const partVol = shell + infill;
 
@@ -190,8 +193,8 @@ function analyze(mesh, params = {}) {
   const supportG = supportMat * gPerMm3 * P.weight_factor;
   const height = maxZ - minZ;
   const layers = Math.max(1, Math.ceil(height / P.layer_mm));
-  // Duvarlar daha yavaş basılır; boşta gezinme için %15 pay.
-  const seconds = (shell / (P.flow_mm3s * 0.55) + infill / P.flow_mm3s + supportMat / (P.flow_mm3s * 0.8) + layers * P.layer_change_s) * 1.15 * P.time_factor;
+  // Akış ve katman payı (hızlanma, gezinme, Z hareketi) aynı 35 tablanın dilimleyici sürelerine oturtuldu (0.23.0).
+  const seconds = ((shell + infill + supportMat) / P.flow_mm3s + layers * P.layer_change_s) * P.time_factor;
 
   const warnings = [];
   const maxDim = Math.max(maxX - minX, maxY - minY, height);

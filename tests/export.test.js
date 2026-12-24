@@ -66,3 +66,21 @@ test('Test 18 — yedek baytları ayrı ortamda açılır ve veriler eksiksizdir
   assert.deepEqual(b.map((o) => [o.order_no, o.total_kurus, o.paid_kurus]), a.map((o) => [o.order_no, o.total_kurus, o.paid_kurus]));
   assert.equal(api2['accounts.list']()[0].balance_kurus, 100000);
 });
+
+test('Bütün raporlar Excel, CSV ve PDF olarak çıkar (iki sütunlu "Genel özet" dahil)', async () => {
+  const { api } = await setup();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lume-x-'));
+  const src = fs.readFileSync(path.join(__dirname, '../src/renderer/js/pages/reports.js'), 'utf8');
+  const types = [...src.slice(0, src.indexOf('];')).matchAll(/^ {2}\['([\w-]+)'/gm)].map((m) => m[1]);
+  assert.ok(types.length >= 14);
+  for (const type of types) {
+    const table = api['reports.table']({ type, from: today(), to: today() });
+    const file = path.join(dir, `${type}.xlsx`);
+    await buildXlsx(table, meta, file);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(file);
+    assert.equal(wb.worksheets[0].getRow(5).getCell(1).value, table.columns[0].split('|')[0], type);
+    assert.ok(buildCsv(table, meta).length > 10, type);
+    assert.match(buildReportHtml(table, meta), /<table/, type);
+  }
+});

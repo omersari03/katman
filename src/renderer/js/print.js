@@ -71,7 +71,10 @@ L.print.productionSheet = (o) => {
   const body = `<div class="head"><h1 style="font-size:20px">Üretim Föyü</h1><div style="margin-left:auto;text-align:right"><b>${L.esc(o.order_no)}</b><br>${L.esc(o.ship_name)}<br>${o.due_date ? 'Teslim: ' + L.date(o.due_date) : ''}${o.priority === 'acil' ? '<br><b style="color:#EF4444">ACİL</b>' : ''}</div></div>
   <table><thead><tr><th>Ürün</th><th>Varyasyon</th><th class="n">Adet</th><th class="n">Üretilen</th><th class="n">Gramaj (adet)</th><th class="n">Süre (adet)</th><th>Not</th><th>✓</th></tr></thead><tbody>
   ${o.items.map((i) => `<tr><td><b>${L.esc(i.name)}</b></td><td>${L.esc(i.variant_name || '')}</td><td class="n">${i.qty}</td><td class="n">${i.produced_qty}</td><td class="n">${L.num(i.weight_g, 1)} g</td><td class="n">${L.minutes(i.print_minutes)}</td><td>${L.esc(i.note || '')}</td><td style="width:30px;border:1px solid #E4E0F0"></td></tr>`).join('')}
-  </tbody></table>${o.note ? `<div class="box" style="margin-top:14px"><b>Sipariş notu:</b> ${L.esc(o.note)}</div>` : ''}`;
+  </tbody></table>${o.items.filter((i) => i.plates).map((i) => `<h2 style="font-size:14px;margin:16px 0 6px">${L.esc(i.name)} — ${i.plates.length} tabla</h2>
+  <table><thead><tr><th>Tabla</th><th class="n">Baskı</th><th class="n">Süre</th><th>Renkler</th><th class="n">Toplam</th><th>✓</th></tr></thead><tbody>
+  ${i.plates.map((p) => `<tr><td><b>${L.esc(p.label)}</b></td><td class="n">${p.need} kez</td><td class="n">${p.minutes ? L.minutes(p.minutes) : '—'}</td><td>${p.colors.map((c) => `${L.esc(c.name)} ${L.num(c.grams, 1)} g`).join(' · ')}</td><td class="n">${L.num(p.grams, 1)} g</td><td style="width:30px;border:1px solid #E4E0F0"></td></tr>`).join('')}
+  </tbody></table>`).join('')}${o.note ? `<div class="box" style="margin-top:14px"><b>Sipariş notu:</b> ${L.esc(o.note)}</div>` : ''}`;
   return docHtml(`Üretim ${o.order_no}`, `<div style="padding:8px">${body}</div>`);
 };
 

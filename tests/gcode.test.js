@@ -3,6 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('zlib');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { parse3mf } = require('../src/main/threemf');
+const { Database } = require('../src/main/db');
+const { createServices } = require('../src/main/services');
 const { parseSliced, parseDuration } = require('../src/main/gcode');
 
 function zip(files) {
@@ -125,4 +131,125 @@ test('Bambu / Orca .gcode.3mf: plakalar, gram, süre, görsel', () => {
 test('dilimlenmemiş 3MF ve G-code olmayan dosya anlaşılır hata verir', () => {
   assert.throws(() => parseSliced(zip({ '3D/3dmodel.model': '<model/>' }), 'model.3mf'), /dilimlenmemiş/);
   assert.throws(() => parseSliced(Buffer.from('merhaba dünya'), 'not.gcode'), /./);
+});
+
+// ---- 0.20.1: çok tablalı dosyada bütün tablaların toplamı
+const multi = (extra = '') => {
+  const plate = (i, sec, g, fils) => `<plate><metadata key="index" value="${i}"/><metadata key="prediction" value="${sec}"/><metadata key="weight" value="${g}"/><object identify_id="${i}" name="p" skipped="false"/>${fils}</plate>`;
+  const fil = (id, color, g) => `<filament id="${id}" type="PLA" color="${color}" used_g="${g}"/>`;
+  return zip({
+    '3D/3dmodel.model': '<model/>',
+    'Metadata/slice_info.config': `<config>${plate(1, 19800, 224.75, fil(1, '#008000', 3.17) + fil(2, '#F7E6DE', 221.58))}${plate(2, 21780, 243.75, fil(1, '#008000', 243.75))}${plate(3, 600, 10, fil(3, '#FF0000', 10))}</config>`,
+    'Metadata/model_settings.config': `<config><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value="Kutu &amp; kapak"/><model_instance></model_instance></plate><plate><metadata key="plater_id" value="2"/></plate>${extra}</config>`,
+    'Metadata/plate_2.gcode': '; max_z_height: 70.4\n; layer_height = 0.2\n', 'Metadata/plate_1.gcode': '; max_z_height: 69.4\n; layer_height = 0.2\n', 'Metadata/plate_1.png': PNG,
+  });
+};
+function loadProducts() {
+  const win = { addEventListener() {} };
+  const ctx = vm.createContext({ window: win, console, setTimeout, Intl, document: { addEventListener() {} } });
+  for (const f of ['core.js', 'pages/products.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/renderer/js', f), 'utf8'), ctx, { filename: f });
+  return win.L;
+}
+
+test('çok tablalı dosya: seçili tabla değil bütün tablaların süre ve gramı toplanır', () => {
+  const r = parseSliced(multi(), 'set.gcode.3mf');
+  // Tabla adı verilmemişse üstündeki parçanın adı kullanılır (0.23.0)
+  assert.deepEqual(r.plates.map((p) => [p.index, p.name, p.total_g]), [[1, 'Kutu & kapak', 224.75], [2, 'p', 243.75], [3, 'p', 10]]);
+  assert.deepEqual(r.unsliced, []);
+  const L = loadProducts();
+  const all = L.slicedMerge(r.plates);
+  assert.equal(all.total_g, 478.5);
+  assert.equal(all.minutes, 330 + 363 + 10);
+  assert.equal(all.objects, 3);
+  // Aynı filament tabladan tablaya tek satırda toplanır; toplam korunur
+  assert.deepEqual([...all.filaments].map((f) => [f.index, f.grams, f.color]), [[1, 246.92, '#008000'], [2, 221.58, '#F7E6DE'], [3, 10, '#FF0000']]);
+  assert.equal(all.settings.height_mm, 70.4);
+  assert.equal(r.plates[0].filaments[0].grams, 3.17); // toplama, tablaların kendi değerini bozmaz
+  assert.equal(L.slicedMerge(r.plates.slice(1)).total_g, 253.75);
+  assert.equal(L.slicedMerge([r.plates[0]]), r.plates[0]);
+});
+
+test('projede dilimlenmemiş tabla varsa bildirilir; boş tabla sayılmaz', () => {
+  const r = parseSliced(multi('<plate><metadata key="plater_id" value="4"/><model_instance></model_instance></plate><plate><metadata key="plater_id" value="5"/></plate>'), 'x.3mf');
+  assert.deepEqual(r.unsliced, [4]);
+});
+
+test('3MF modelinde tabla sayısı okunur; dilimlenmiş dosya model olarak eklenince doğru düğmeye yönlendirir', () => {
+  const tri = '<object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>';
+  const model = `<model unit="millimeter"><resources>${tri}</resources><build><item objectid="1"/><item objectid="1" transform="1 0 0 0 1 0 0 0 1 300 0 0"/></build></model>`;
+  const pl = (i) => `<plate><metadata key="plater_id" value="${i}"/><model_instance></model_instance></plate>`;
+  const m = parse3mf(zip({ '3D/3dmodel.model': model, 'Metadata/model_settings.config': `<config>${pl(1)}${pl(2)}</config>` }));
+  assert.deepEqual([m.plates, m.triangles], [2, 2]); // iki tablanın modeli de hesaba girer
+  assert.equal(parse3mf(zip({ '3D/3dmodel.model': model })).plates, 1);
+  assert.throws(() => parse3mf(zip({ '3D/3dmodel.model': '<model><resources/><build/></model>', 'Metadata/plate_1.gcode': 'G1' })), /içinde 3B model yok/);
+});
+
+// ---- 0.20.2: dilimleme bilgisi ürünle saklanır ve sonradan düzenlenir
+test('gram ve süre düzeltmesi tablalara oranlı dağıtılır; toplam tam tutar, ilk değerler korunur', () => {
+  const L = loadProducts();
+  const src = parseSliced(multi(), 'set.gcode.3mf');
+  const s = L.slicedOpen(src);
+  L.slicedSetGrams(s.plates, 1, 100, null); // 3,17 + 243,75 → 100
+  const g = s.plates.map((p) => (p.filaments.find((f) => f.index === 1) || {}).grams);
+  assert.equal(Math.round((g[0] + g[1]) * 100) / 100, 100);
+  assert.ok(g[0] > 1.2 && g[0] < 1.4);
+  assert.equal(s.plates[0].total_g, Math.round((g[0] + 221.58) * 100) / 100);
+  assert.equal(L.slicedMerge(s.plates).filaments[0].grams0, 246.92);
+  L.slicedSetMinutes(s.plates, 100, null);
+  assert.equal(s.plates.reduce((a, p) => a + p.minutes, 0), 100);
+  assert.equal(L.slicedEdited(s.plates[0]), true);
+  assert.equal(src.plates[0].filaments[0].grams, 3.17); // kaynak değişmez (Vazgeç güvenli)
+  // Harf harf yazmak sonucu değiştirmez: oran yazmaya başlarkenki değerlerden
+  const a = L.slicedOpen(src), w = [3.17, 243.75];
+  for (const x of [5, 50, 500]) L.slicedSetGrams(a.plates, 1, x, w);
+  const b = L.slicedOpen(src); L.slicedSetGrams(b.plates, 1, 500, w);
+  assert.equal(JSON.stringify(a.plates), JSON.stringify(b.plates));
+  // 0 yazıp yeniden sayı girmek de çalışır
+  L.slicedSetGrams(a.plates, 1, 0, w); L.slicedSetGrams(a.plates, 1, 10, w);
+  assert.equal(L.slicedMerge(a.plates).filaments[0].grams, 10);
+});
+
+test('yeniden dilimlenen dosyada aynı filamentin eşlemesi korunur, rengi değişeninki korunmaz', () => {
+  const L = loadProducts();
+  const f = (index, color) => ({ index, type: 'PLA', color, grams: 1 });
+  const old = { plates: [{ filaments: [f(1, '#008000'), f(2, '#FFFFFF')] }], map: [{ index: 1, filament_id: 7, role: 'renk' }, { index: 2, filament_id: 8, role: 'ana' }] };
+  const r = L.slicedCarry({ plates: [{ filaments: [f(1, '#008000'), f(2, '#000000')] }] }, old);
+  assert.equal(JSON.stringify(r.map), JSON.stringify([old.map[0]]));
+  assert.equal(L.slicedCarry({ plates: [] }, null).map, undefined);
+});
+
+test('dilimleme kaydı ürünle saklanır, kopyalanır, listeyi ağırlaştırmaz; gönderilmezse korunur, null ile kalkar', async () => {
+  const L = loadProducts();
+  const db = await Database.open(null);
+  const api = createServices(db);
+  const fil = api['filaments.save']({ name: 'PLA', material: 'PLA', color: 'Yeşil', price_kg_kurus: 50000, initial_g: 5000 });
+  const s = L.slicedOpen(parseSliced(multi(), 'set.gcode.3mf'));
+  const sliced = { file: s.file, printer: 'P2S', unsliced: [], qty: 2, img: 1, picked: [1, 2], map: [{ index: 1, filament_id: fil.id, role: 'ana' }], plates: s.plates.map((p) => ({ ...p, thumbnail: undefined, image: p.index === 1 ? 'a-1.png' : '../x.png' })) };
+  const p = api['products.save']({ name: 'Çekmece', price_kurus: 1000, filament_id: fil.id, weight_g: 10, print_minutes: 10, sliced });
+  assert.deepEqual([p.sliced.file, p.sliced.qty, p.sliced.picked, p.sliced.plates.length], ['set.gcode.3mf', 2, [1, 2], 3]);
+  assert.deepEqual(p.sliced.plates.map((x) => x.image), ['a-1.png', null, null]); // klasör dışına çıkan ad alınmaz
+  const t = L.slicedSummary(p.sliced);
+  assert.deepEqual([t.count, t.total_g, t.per_g, t.minutes, t.edited], [2, 468.5, 234.25, 693, false]);
+  // Kaydedilen kayıt düzenlenip yeniden saklanır; dilimleyicinin ilk değeri kaybolmaz
+  const again = L.slicedOpen(p.sliced);
+  L.slicedSetGrams(again.plates.slice(0, 2), 1, 200, null);
+  const p2 = api['products.save']({ ...p, sliced: again });
+  assert.equal(L.slicedSummary(p2.sliced).edited, true);
+  assert.equal(L.slicedMerge(p2.sliced.plates.slice(0, 2)).filaments[0].grams, 200);
+  assert.equal(p2.sliced.plates[1].filaments[0].grams0, 243.75);
+  const { sliced: _drop, ...rest } = p2;
+  assert.ok(api['products.save'](rest).sliced);
+  assert.equal(api['products.list']()[0].sliced, null);
+  assert.deepEqual(api['products.duplicate'](p.id).sliced, p2.sliced);
+  assert.equal(api['products.save']({ ...p2, sliced: null }).sliced, null);
+  assert.equal(api['products.save']({ ...p2, sliced: { plates: 'bozuk' } }).sliced, null);
+});
+
+test('Bambu Studio düz G-code: süre iki kez sayılmaz; destek filamenti slice_info bilgisinden işaretlenir', () => {
+  const p = parseSliced(Buffer.from('; HEADER_BLOCK_START\n; BambuStudio 02.09.02.65\n; model printing time: 5h 22m 40s; total estimated time: 5h 29m 42s\n; total filament weight [g] : 3.17,221.58\nG1 X1\n'), 'p.gcode');
+  assert.equal(p.plates[0].minutes, 330);
+  assert.equal(p.generator, 'BambuStudio 02.09.02.65');
+  const f = (id, obj, sup) => `<filament id="${id}" type="PLA" color="#FFFFFF" used_g="10" used_for_object="${obj}" used_for_support="${sup}"/>`;
+  const r = parseSliced(zip({ 'Metadata/slice_info.config': `<config><plate><metadata key="index" value="1"/><metadata key="prediction" value="600"/>${f(1, true, true)}${f(2, false, true)}</plate></config>` }), 'x.gcode.3mf');
+  assert.deepEqual(r.plates[0].filaments.map((x) => x.support), [false, true]);
 });

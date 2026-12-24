@@ -129,10 +129,30 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 - v4: `printer_catalog` (ilk açılışta `assets/yazici-katalogu.csv`'den), `printers`, `print_jobs`; `filament_movements.job_id`.
 - Var olan bir veritabanında yeni migration çalışacaksa, `Database.open(..., { beforeMigrate })` kancası değişiklikten önce eski dosyanın yedeğini `yedekler/lume-…-surum-N-guncelleme-oncesi` klasörüne yazar.
 
+## Ürün dosyalarının Drive kopyası
+- `src/main/drive.js`: seçilen klasöre `Kategori/Ürün/özgün dosya adı` düzeninde tek yönlü kopya. Google hesabı veya API'si kullanılmaz; klasörü buluta Masaüstü için Google Drive gönderir. Hangi dosyanın nereye yazıldığı veri klasöründeki `drive-yedegi.json` dosyasındadır, ad veya kategori değişince klasör taşınır.
+- Dosya geçici adla yazılır, özeti doğrulanınca yerine alınır. Hiçbir şey silinmez: değişen dosyanın eskisi "Eski sürümler"e gider. Kullanıcının o klasöre koyduğu dosyaların üstüne yazılmaz.
+- Klasör yoksa (Drive kapalı, disk takılı değil) 5 dakikada bir yeniden denenir; ayrıca 6 saatte bir tam denetim yapılır.
+
+## Telefon bağlantısı
+- **Tek kaynak bilgisayardır.** `src/main/phone.js` program içinde küçük bir HTTP sunucusu açar (4780; varsayılan kapalı, ilk telefon eklenince açılır). Telefon aynı `services.js` işlemlerini çağırır; ayrı iş kuralı veya eşitleme yoktur.
+- **Ekranlar** `src/renderer` dosyalarının aynısıdır. `src/main/phoneui.js` bunlara telefon düzenini (`src/phone/phone.css`) ve `preload.js` yerine geçen köprüyü (`src/phone/phone.js`) ekler. İçerik özeti değişince telefon yeni ekranları kendiliğinden alır.
+- **Güvenlik:** her telefona 256 bit anahtar, yalnız QR kodun `#` bölümünde taşınır (sunucuya gitmez). İletiler NaCl secretbox ile şifreli ve tekrar oynatmaya karşı sıralıdır. Bilgisayarda anahtarlar Windows kullanıcısına bağlı şifrelenir (`safeStorage`). Telefona açık işlemler `PHONE_SYS` listesindedir; klasör, geri yükleme, güncelleme ve telefon yönetimi kapalıdır. Doğrudan bağlantıda yalnız yerel ağ ve Tailscale adresleri kabul edilir. Ürün görselleri de şifreli iletiyle gelir (`image`).
+- **Ev dışından bağlantı:** `src/kopru/worker.mjs` kullanıcının Cloudflare hesabına kurulan aracıdır (Worker + tek Durable Object). `src/main/bridge.js` bilgisayardan dışarıya WebSocket açar (`/pc`, `Authorization: Bearer`); telefonun HTTPS isteği bu bağlantıdan çerçeveler hâlinde yerel telefon sunucusuna iletilir. Aracı yalnız belirli yolları geçirir (`PATHS`, iki dosyada aynıdır), içeriği çözemez, saklamaz ve günlüğe yazmaz. Modemde kapı açılmaz.
+- **Kurulum:** `src/main/cloudflare.js` kullanıcının yapıştırdığı belgeyle aracıyı yükler. Belge saklanmaz; aracının kendi anahtarı `safeStorage` ile şifrelenir. Aracı kodu değişirse kullanıcının yeniden **Kur** demesi gerekir.
+- **Adres seçimi (Android):** önce ev ağı, 1,2 sn yanıt gelmezse aynı anda aracı denenir; dışarıdan bağlıyken eve dönülürse doğrudan bağlantıya geçilir.
+- **Aracının denenmesi:** `tests/relay.test.js` Worker'ı sahte Durable Object ile, bridge'i gerçek WebSocket ile dener. Cloudflare'in gerçek motorunda (workerd) denemek için proje dışında `npm i miniflare@4` kurup `worker.mjs` dosyasını `durableObjects: { KOPRU: { className: 'Kopru', useSQLite: true } }` ile çalıştırın.
+- **Çift kayıt olmaz:** her istek numaralıdır; yanıt kaybolup istek yinelenirse ilk sonuç döner.
+- **Bağlantı yokken (Android):** kayıtların kopyası `db.js` + `services.js` ile telefonda açılır (`PRAGMA query_only`).
+- **Android kabuğu** (`telefon/android`): tek sınıf, ek kitaplık ve Gradle yok, yalnız ağ izni. `KatmanNative` arayüzünü sağlar: ağ, ekran ve kopya dosyaları, indirme, dosya / kamera seçici.
+
 ## Dosya yapısı
 ```
 src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
 src/renderer/  index.html, app.css, js/core.js (yardımcılar, modal, tablo, router), js/app.js, js/charts.js, js/print.js, js/stlview.js, js/pages/*.js
+src/kopru/     Cloudflare'e kurulan aracı sunucu (worker.mjs)
+src/phone/     telefon: link.js (şifreli konuşma), phone.js (köprü), phone.css (düzen), giris.* (QR sayfası)
+telefon/android/  Android kabuğu ve üretim betiği (yap.js)
 tests/         core.test.js (iş kuralları), export.test.js (Excel/CSV/PDF/yedek), stl.test.js (STL analizi, şema güncellemesi), stage1.test.js, stlstore.test.js, production.test.js
 scripts/       seed-demo.js (ayrı örnek veritabanı)
 ```

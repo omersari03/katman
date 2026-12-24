@@ -260,8 +260,13 @@ test('Sürüm 4 güncellemesi: öncesinde yedek alınır, eski veriler korunur, 
   const later = schema.migrations.splice(3);
   try {
     const old = await Database.open(file);
-    const api = createServices(old);
-    api['orders.create']({ customer: { first_name: 'Eski' }, items: [{ name: 'Ü', qty: 1, unit_price_kurus: 100, unit_cost_kurus: 0 }] });
+    // Eski sürümün kaydı düz SQL ile yazılır; bugünkü servis o tabloda olmayan sütunları da yazar
+    const at = '2026-01-01 10:00:00';
+    old.tx(() => {
+      old.run("INSERT INTO customers(id, first_name, created_at, updated_at) VALUES (1,'Eski',?,?)", [at, at]);
+      old.run("INSERT INTO orders(id, order_no, customer_id, status, order_date, ship_name, items_subtotal_kurus, total_kurus, created_at, updated_at) VALUES (1,'SP-2026-000001',1,'alindi','2026-01-01','Eski',100,100,?,?)", [at, at]);
+      old.run("INSERT INTO order_items(order_id, name, qty, unit_price_kurus, unit_cost_kurus, line_total_kurus, created_at) VALUES (1,'Ü',1,100,0,100,?)", [at]);
+    });
     old.close();
   } finally { schema.migrations.push(...later); }
   const calls = [];

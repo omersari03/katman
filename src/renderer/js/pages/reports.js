@@ -5,11 +5,15 @@ const REPORTS = [
   ['siparisler', 'Sipariş listesi', 'Tüm siparişler, ödeme ve tahmini kâr'],
   ['urunler', 'Ürün kârlılığı', 'Ürün bazında adet, ciro, maliyet, kâr'],
   ['varyasyon', 'Renk / varyasyon', 'Hangi renk ve seçenek ne kadar sattı'],
+  ['kanallar', 'Satış kanalları', 'Instagram, Trendyol, Dolap… kanal bazında ciro, kesinti ve kâr'],
   ['musteriler', 'Müşteri satışları', 'En çok alışveriş yapan müşteriler'],
   ['tahsilat', 'Tahsilatlar', 'Tarih ve hesap bazında tahsilat ve iadeler'],
   ['alacaklar', 'Açık alacaklar', 'Ödemesi tamamlanmamış siparişler'],
   ['giderler', 'Gelir - gider', 'Sipariş dışı gelir, gider ve transferler'],
   ['filament', 'Filament stok ve tüketim', 'Stok, tüketim, fire ve stok değeri'],
+  ['urun-listesi', 'Ürün listesi', 'Bütün ürün kayıtları (tarihten bağımsız)'],
+  ['musteri-listesi', 'Müşteri listesi', 'Bütün müşteri kayıtları (tarihten bağımsız)'],
+  ['pazaryeri', 'Pazar yeri fiyat listesi', 'Ürün başına Trendyol ve Dolap fiyatı, başabaş ve kâr (tarihten bağımsız)'],
 ];
 
 L.pages.raporlar = async (view) => {

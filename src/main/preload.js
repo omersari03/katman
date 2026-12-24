@@ -11,4 +11,8 @@ contextBridge.exposeInMainWorld('lume', {
   // Sürükle-bırak ile gelen dosyanın yolu (yalnızca kullanıcının bıraktığı dosya)
   pathForFile: (file) => webUtils.getPathForFile(file),
   onDataReloaded: (fn) => ipcRenderer.on('data-reloaded', () => fn()),
+  onDataChanged: (fn) => ipcRenderer.on('data-changed', () => fn()), // kayıt telefondan yapıldı
+  onCalcTake: (fn) => ipcRenderer.on('calc-take', (_e, o) => fn(o)), // telefonda kaydedilen ürünün kalan hesabı
+  onDriveChanged: (fn) => ipcRenderer.on('drive-changed', (_e, s) => fn(s)),
+  onPhoneChanged: (fn) => ipcRenderer.on('phone-changed', () => fn()),
 });

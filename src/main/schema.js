@@ -524,6 +524,49 @@ CREATE INDEX idx_jobs_product ON print_jobs(product_id, status);
 CREATE INDEX idx_jobs_filament ON print_jobs(filament_id, printer_id);
 `;
 
+// v15: dilimlenmiş dosyadan okunan tabla / renk bilgisi (JSON, sliced.js) — 0.20.2. Ürün sonradan dosya olmadan düzenlenir.
+const v15 = `
+ALTER TABLE products ADD COLUMN sliced TEXT;
+`;
+
+// v16: çok tablalı ürün üretim hattında tabla tabla izlenir — 0.21.0. İş açılırken ürünün tablaları kopyalanır (JSON):
+// { per, current, list: [{ index, name, image, minutes, grams, materials, need, log: [{ g, m, at, r, why, note, photo }] }] }
+const v16 = `
+ALTER TABLE print_jobs ADD COLUMN plates TEXT;
+`;
+
+// v17: Trendyol fiyat hesabı için ürüne özel değerler (JSON, market.js): komisyon %, paket desisi, Trendyol'daki fiyat — 0.22.0
+const v17 = `
+ALTER TABLE products ADD COLUMN trendyol TEXT;
+`;
+
+// v18 (0.23.0): dosyadaki her tabla ayrı satılıp üretilebilir → varyasyon hangi tablayı bastığını bilir (products.sliced içindeki
+// tabla no; boş = ürünün tamamı). Süre tahmini gerçek dilimleyici sonuçlarına göre yenilendi: eski varsayılanlar yeni değere geçer,
+// elle ayarlanmış veya kalibre edilmiş ayar aynı süreyi verecek karşılığına çevrilir (duvar payı 0,55 ve %15 gezinme payı kalktı).
+const v18 = `
+ALTER TABLE product_variants ADD COLUMN plate INTEGER;
+ALTER TABLE order_items ADD COLUMN plates TEXT; -- üretime verirken seçilen tablalar (JSON tabla no listesi); boş = hepsi
+`;
+const TIME_SETTINGS = { slice_flow_mm3s: '12', slice_layer_change_s: '9' };
+function seedV18(db) {
+  const get = (k) => { const r = db.db.exec('SELECT value FROM settings WHERE key = ?', [k]); return r.length ? Number(r[0].values[0][0]) : null; };
+  const flow = get('slice_flow_mm3s'); const layer = get('slice_layer_change_s'); const factor = get('slice_time_factor');
+  if (flow === null && layer === null) return;
+  const old = flow === 8 && layer === 2 && (factor === null || factor === 1);
+  const next = old ? TIME_SETTINGS : { slice_flow_mm3s: String(Math.round(((flow || 8) * 0.55 / 1.15) * 100) / 100), slice_layer_change_s: String(Math.round((layer || 0) * 1.15 * 100) / 100) };
+  for (const [k, v] of Object.entries(next)) db.db.run('UPDATE settings SET value = ? WHERE key = ?', [v, k]);
+}
+
+// v19 (0.24.0): Dolap fiyat hesabı için ürüne özel değerler (JSON, trendyol sütunuyla aynı biçim)
+const v19 = `
+ALTER TABLE products ADD COLUMN dolap TEXT;
+`;
+
+// v20 (0.25.0): siparişin işlem ücreti (sabit). commission_kurus içindedir; sipariş düzenlenince kendi ücretiyle yeniden hesaplanır
+const v20 = `
+ALTER TABLE orders ADD COLUMN sale_fee_kurus INTEGER NOT NULL DEFAULT 0;
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -539,6 +582,12 @@ const migrations = [
   { version: 12, sql: v12 },
   { version: 13, sql: v13 },
   { version: 14, sql: v14 },
+  { version: 15, sql: v15 },
+  { version: 16, sql: v16 },
+  { version: 17, sql: v17 },
+  { version: 18, sql: v18, seed: seedV18 },
+  { version: 19, sql: v19 },
+  { version: 20, sql: v20 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

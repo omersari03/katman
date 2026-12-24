@@ -25,7 +25,7 @@ function display(v, type) {
 const isNumeric = (t) => ['money', 'int', 'pct'].includes(t);
 
 function totalsRow(table, cols) {
-  if (cols.some((c) => c.type === 'row')) return null;
+  if (table.noTotals || cols.some((c) => c.type === 'row')) return null;
   const sums = cols.map((c, ci) => (c.type === 'money' || (c.type === 'int' && !/stok|min/i.test(c.label)) ? table.rows.reduce((a, r) => a + (Number(r[ci]) || 0), 0) : null));
   return sums.some((x) => x !== null) && table.rows.length > 1 ? sums : null;
 }
@@ -35,7 +35,7 @@ async function buildXlsx(table, meta, file) {
   const wb = new ExcelJS.Workbook();
   wb.creator = meta.business;
   wb.created = new Date();
-  const ws = wb.addWorksheet(table.title.slice(0, 31));
+  const ws = wb.addWorksheet(table.title.replace(/[*?:\\/[\]]/g, '-').slice(0, 31));
   ws.addRow([meta.business]).font = { bold: true, size: 14, color: { argb: 'FF5E1FB8' } };
   ws.addRow([table.title]).font = { bold: true, size: 12 };
   ws.addRow([`Tarih aralığı: ${trDate(meta.from)} – ${trDate(meta.to)}`, '', `Oluşturma: ${trDate(meta.created.slice(0, 10))} ${meta.created.slice(11, 16)}`]);
@@ -69,8 +69,9 @@ async function buildXlsx(table, meta, file) {
     row.eachCell((cell, colNo) => { if (cols[colNo - 1].type === 'money') cell.numFmt = '#,##0.00 "₺"'; });
   }
   ws.columns.forEach((col, i) => {
+    if (!cols[i]) return; // başlık bloğu, az sütunlu raporda tablodan geniş olabilir
     const lens = table.rows.slice(0, 200).map((r) => String(display(r[i], cellType(table, cols, 0, i)) ?? '').length);
-    col.width = Math.min(60, Math.max(12, (cols[i] ? cols[i].label.length : 10) + 2, ...lens.map((l) => l + 2)));
+    col.width = Math.min(60, Math.max(12, cols[i].label.length + 2, ...lens.map((l) => l + 2)));
   });
   ws.views = [{ state: 'frozen', ySplit: 5 }];
   await wb.xlsx.writeFile(file);

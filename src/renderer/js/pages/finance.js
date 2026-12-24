@@ -23,6 +23,7 @@ L.pages.finans = async (view) => {
         <tr class="total"><td>Brüt kâr <span class="muted small">(marj ${L.pct(s.gross_margin)})</span></td><td>${L.moneySigned(s.gross_profit_kurus)}</td></tr>
         <tr><td>Diğer gelirler</td><td>${L.money(s.other_income_kurus)}</td></tr>
         <tr><td>Faaliyet giderleri</td><td>${L.money(-s.expense_pl_kurus)}</td></tr>
+        ${s.overhead_in_cost_kurus ? `<tr><td>Ürün maliyetinde zaten sayılan sabit gider <span class="muted small">(kira, internet… ikinci kez düşülmez)</span></td><td>${L.moneySigned(s.overhead_in_cost_kurus)}</td></tr>` : ''}
         <tr><td>Gerçekleşen fire maliyeti</td><td>${L.money(-s.waste_actual_kurus)}</td></tr>
         <tr><td>İade / iptal zararı <span class="muted small">(${s.lost_count} sipariş · kargo ${L.money(s.lost_shipping_kurus)} + harcanan filament ${L.money(s.lost_material_kurus)})</span></td><td>${L.money(-s.lost_total_kurus)}</td></tr>
         <tr class="total"><td>Vergi öncesi işletme kârı <span class="muted small">(marj ${L.pct(s.operating_margin)})</span></td><td>${L.moneySigned(s.operating_profit_kurus)}</td></tr>

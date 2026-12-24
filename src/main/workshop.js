@@ -14,21 +14,25 @@ function createWorkshop(db, { parseJson, today, addDays }) {
   const EVENT = 'COALESCE(plate_id, id)';
 
   function productHistory({ product_id }) {
-    const rows = db.all(`SELECT j.id, j.status, j.printer_id, j.filament_id, j.kind, j.qty, j.title, j.finished_at, j.actual_grams, j.actual_minutes, j.recipe_snapshot, j.result, j.defect_reason, j.result_note, j.result_photo,
+    const rows = db.all(`SELECT j.id, j.status, j.printer_id, j.filament_id, j.kind, j.qty, j.title, j.finished_at, j.actual_grams, j.actual_minutes, j.recipe_snapshot, j.result, j.defect_reason, j.result_note, j.result_photo, j.plates,
         pr.name AS printer_name, f.name AS filament_name, o.order_no
       FROM print_jobs j JOIN printers pr ON pr.id=j.printer_id LEFT JOIN filaments f ON f.id=j.filament_id
         LEFT JOIN order_items oi ON oi.id=j.order_item_id LEFT JOIN orders o ON o.id=oi.order_id
       WHERE j.product_id=? AND j.status IN ('bitti','fire') ORDER BY j.finished_at DESC, j.id DESC`, [product_id])
-      .map(({ recipe_snapshot, ...r }) => {
+      .map(({ recipe_snapshot, plates, ...r }) => {
         const snap = parseJson(recipe_snapshot || 'null', null);
-        return { ...r, recipe_summary: snap ? recipe.summary(snap) || 'Ayar girilmemiş' : null, result_label: RESULTS[r.result] || null, reason_label: reasonLabel(r.defect_reason) };
+        const plan = parseJson(plates || 'null', null);
+        // Çok tablalı işte her tabla ayrı bir baskıdır; fire oranı baskı sayısına göre doğru çıksın (0.21.0)
+        const prints = plan ? plan.list.flatMap((x) => x.log.map((l) => l.r)) : [r.result];
+        return { ...r, prints, plate_count: plan ? plan.list.length : 0, recipe_summary: snap ? recipe.summary(snap) || 'Ayar girilmemiş' : null, result_label: RESULTS[r.result] || null, reason_label: reasonLabel(r.defect_reason) };
       });
     // Oranlar yalnız sonucu kayıtlı baskılardan (0.18.0 öncesi işlerde sonuç yok; katılırsa fire olduğundan düşük görünür)
     const rec = rows.filter((r) => r.result);
-    const n = (k) => rec.filter((r) => r.result === k).length;
+    const prints = rec.flatMap((r) => r.prints.filter(Boolean));
+    const n = (k) => prints.filter((x) => x === k).length;
     const g = (list) => list.reduce((a, r) => a + (r.actual_grams || 0), 0);
-    return { rows, stats: { total: rows.length, recorded: rec.length, ok: n('sorunsuz'), defective: n('kusurlu'), fire: n('fire'),
-      ok_pct: pct(n('sorunsuz'), rec.length), fire_pct: pct(n('fire'), rec.length), fire_grams_pct: pct(g(rec.filter((r) => r.result === 'fire')), g(rec)) } };
+    return { rows, stats: { total: rows.reduce((a, r) => a + r.prints.length, 0), recorded: prints.length, ok: n('sorunsuz'), defective: n('kusurlu'), fire: n('fire'),
+      ok_pct: pct(n('sorunsuz'), prints.length), fire_pct: pct(n('fire'), prints.length), fire_grams_pct: pct(g(rec.filter((r) => r.result === 'fire')), g(rec)) } };
   }
 
   function filamentStats({ filament_id }) {

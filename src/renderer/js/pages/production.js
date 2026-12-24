@@ -32,6 +32,26 @@ L.bindResultPhoto = (root) => {
   q('pick').onclick = async () => { const n = await L.sys('sys.chooseImage', { title: 'Baskı fotoğrafı seç' }); if (n) set(n); };
   q('clear').onclick = () => set(null);
 };
+// Basılan işin tahmini bitiş saati (bugünse yalnız saat)
+L.jobEta = (start, minutes) => {
+  const d = new Date(new Date(start.replace(' ', 'T')).getTime() + minutes * 60000);
+  const two = (x) => String(x).padStart(2, '0');
+  const hm = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const day = d.toDateString() === new Date().toDateString() ? hm : `${two(d.getDate())}.${two(d.getMonth() + 1)} ${hm}`;
+  return d.getTime() < Date.now() ? `${day} (süre doldu)` : day;
+};
+// Çok tablalı ürünün işi: her tablanın süresi, renk renk gramı ve basılıp basılmadığı. startJob: sıradaki işte tabla seçip başlatma
+L.planCurrent = (j) => (j.plan && j.plan.list.find((p) => p.index === j.plan.current)) || null;
+L.planHtml = (plan, { startJob = null, open = false } = {}) => `<details class="job-plates" ${open ? 'open' : ''}><summary><b>${plan.done}/${plan.total} tabla basıldı</b><progress value="${plan.done}" max="${plan.total}" aria-hidden="true"></progress></summary>
+  <ul>${plan.list.map((p) => {
+    const done = p.done >= p.need;
+    const cur = p.index === plan.current;
+    const k = p.done && p.grams > 0 ? p.actual_grams / p.grams : 1; // basılan tablada renkler de gerçek grama göre
+    return `<li class="${done ? 'done' : ''} ${cur ? 'cur' : ''}">${p.image ? `<img src="${L.imgUrl(p.image)}" alt="">` : ''}<div><b>${L.esc(p.label)}</b>${p.need > 1 ? ` <span class="muted">${p.done}/${p.need} kez</span>` : ''}
+      <span class="muted">${p.done ? `${L.num(p.actual_grams, 1)} g · ${L.minutes(p.actual_minutes)} (gerçek)` : `${L.num(p.grams, 1)} g · ${p.minutes ? L.minutes(p.minutes) : 'süre yok'}`}</span>
+      <span class="job-plate-colors">${p.colors.map((c) => `<span><span class="swatch" style="background:${L.esc(c.color_hex || '#ddd')}"></span> ${L.esc(c.name)} ${L.num(c.grams * k, 1)} g</span>`).join('')}</span></div>
+      ${done ? `<span class="job-plate-ok" role="img" aria-label="Basıldı" title="Basıldı">${L.icon('check')}</span>` : cur ? '<b class="job-plate-run">Basılıyor</b>' : startJob ? `<button class="btn sm ghost" data-act="start" data-job="${startJob}" data-part="${p.index}" title="Bu tablayı başlat">Başlat</button>` : ''}</li>`;
+  }).join('')}</ul></details>`;
 const mm = (v) => (v === null || v === undefined || v === '' ? '—' : L.num(v, 0));
 const bedText = (p) => (p.bed_x_mm && p.bed_y_mm && p.bed_z_mm ? `${mm(p.bed_x_mm)} × ${mm(p.bed_y_mm)} × ${mm(p.bed_z_mm)} mm` : 'Baskı alanı girilmemiş');
 const JOB_COLOR = { siparis: 'var(--accent)', stok: 'var(--teal)', deneme: 'var(--purple)' };
@@ -41,21 +61,21 @@ L.pages.uretim = async (view) => {
   const data = await L.call('production.board');
   const filaments = await L.call('filaments.list');
   view.innerHTML = `
-  <div class="page-head"><div><h1>Üretim hattı</h1><div class="sub">Bekleyen ürünleri yazıcılara siz atayın: soldan sürükleyip bir yazıcıya bırakın ya da "Ata" düğmesini kullanın.</div></div>
+  <div class="page-head"><div><h1>Üretim hattı</h1><div class="sub">${L.phone ? 'Bekleyen ürünü "Ata" düğmesiyle yazıcıya verin.' : 'Bekleyen ürünleri yazıcılara siz atayın: soldan sürükleyip bir yazıcıya bırakın ya da "Ata" düğmesini kullanın.'}</div></div>
     <div class="actions"><button class="btn primary" id="plateBtn" hidden>${L.icon('layersplus')} Tabla yap</button><button class="btn" id="manualJob">${L.icon('plus')} Elle iş ekle</button><a class="btn ghost" href="#/yazicilar">${L.icon('printer3d')} Yazıcılarım</a></div></div>
   <div class="line-layout">
     <div class="kcol line-pending" id="pendingCol"><div class="kcol-head"><b>Atanmayı bekleyenler</b><b class="muted">${data.pending.reduce((a, p) => a + p.remaining, 0)} adet</b></div>
       <div class="kcol-body">${data.pending.length ? data.pending.map((it) => `<div class="kcard" draggable="true" data-item="${it.item_id}" style="--c:${it.priority === 'acil' ? 'var(--red)' : 'var(--accent)'}">
         <div class="top"><span>${L.esc(it.order_no)}</span><span>${it.due_date ? L.date(it.due_date) : ''}</span></div>
         <div class="who with-img">${L.prodImg(it.product_image, 'lg')}<span>${L.esc(it.name)}${it.variant_name ? ` <span class="muted small">· ${L.esc(it.variant_name)}</span>` : ''}${it.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span></div>
-        <div class="items">${L.esc(it.ship_name || '')} · ${L.esc(L.statusLabel(it.order_status))}<br>${L.num(it.weight_g, 1)} g · ${L.minutes(it.print_minutes)} / adet${it.filament_name ? ' · ' + L.esc(it.filament_name) : ''}</div>
+        <div class="items">${L.esc(it.ship_name || '')} · ${L.esc(L.statusLabel(it.order_status))}<br>${L.num(it.weight_g, 1)} g · ${L.minutes(it.print_minutes)} / adet${it.plate_count ? ` · ${it.plate_count} tabla` : ''}${it.filament_name ? ' · ' + L.esc(it.filament_name) : ''}</div>
         <div class="bottom"><b>Kalan ${it.remaining} / ${it.qty} adet</b><button class="btn sm" data-assign="${it.item_id}">Ata</button></div></div>`).join('')
         : '<div class="muted small" style="text-align:center;padding:18px">Atanmayı bekleyen ürün yok.</div>'}</div></div>
     <div class="kanban line-printers">${data.printers.length ? data.printers.map((p) => `<div class="kcol" data-printer="${p.id}">
       <div class="kcol-head printer-head" data-open="${p.id}" title="Yazıcı ayrıntıları"><div style="min-width:0"><b class="ellipsis" style="display:block">${L.esc(p.name)}</b>
         <div class="muted small ellipsis">${L.esc([p.brand, p.model].filter(Boolean).join(' ') || 'Model girilmemiş')}${p.nozzle_mm ? ' · ' + L.num(p.nozzle_mm, 2) + ' mm' : ''}</div>
         <div class="muted small ellipsis">${p.filament_name ? L.esc(p.filament_name) : 'Filament takılı değil'} · ${L.minutes(p.queued_minutes)}</div></div>${L.printerPill(p.status)}</div>
-      <div class="kcol-body">${p.jobs.length ? jobsHtml(p.jobs) : '<div class="muted small" style="text-align:center;padding:14px">Sıra boş. Buraya iş bırakın.</div>'}</div></div>`).join('')
+      <div class="kcol-body">${p.jobs.length ? jobsHtml(p.jobs) : `<div class="muted small" style="text-align:center;padding:14px">Sıra boş.${L.phone ? '' : ' Buraya iş bırakın.'}</div>`}</div></div>`).join('')
       : `<div class="card" style="grid-column:1/-1">${L.emptyState('Henüz yazıcı eklenmedi', 'Önce Yazıcılarım ekranından yazıcılarınızı ekleyin; katalogdan model seçince teknik bilgiler dolar.', '<a class="btn primary" href="#/yazicilar">Yazıcı ekle</a>', 'printer3d')}</div>`}</div>
   </div>`;
 
@@ -73,20 +93,35 @@ L.pages.uretim = async (view) => {
       const fit = await L.call('production.fit', { dims: it, bed: p });
       if (fit.status !== 'sigar') fitMsg = `<div class="note-box" style="margin-bottom:12px">${L.icon('alert')} ${L.esc(fit.message)}${fit.status === 'sigmaz' ? ' Yine de atayabilirsiniz.' : ''}</div>`;
     }
-    L.form({
+    // Ürünün birden çok tablası varsa hangilerinin üretileceği burada seçilir
+    const pl = it.plate_count || it.product_id ? await L.call('production.assignPlates', { item_id: it.item_id }) : null;
+    const pick = pl ? `<div class="section-title" style="margin-top:0">Hangileri üretilsin?</div>
+      ${L.pickList(pl.list.map((x) => ({ id: x.index, no: x.index, image: x.image, title: x.label, sub: `${L.num(x.grams, 1)} g · ${x.minutes ? L.minutes(x.minutes) : 'süre yok'} · ${x.colors.map((c) => L.esc(c.name)).join(', ')}`, checked: pl.chosen ? pl.chosen.includes(x.index) : !pl.separate })), { locked: pl.locked })}
+      <p class="muted small" id="asSum" aria-live="polite" style="margin:8px 0 14px"></p>` : '';
+    const mf = L.form({
       title: `Yazıcıya ata — ${it.name}`, submit: 'Ata',
-      intro: `${fitMsg}<p class="muted small" style="margin-top:0">${L.esc(it.order_no)} · ${L.esc(it.ship_name || '')} — kalan ${it.remaining} adet. Adedi bölmek için bir kısmını atayın, kalanı başka yazıcıya verin.</p>`,
+      intro: `${fitMsg}${pick}<p class="muted small" style="margin-top:0">${L.esc(it.order_no)} · ${L.esc(it.ship_name || '')} — kalan ${it.remaining} adet. Adedi bölmek için bir kısmını atayın, kalanı başka yazıcıya verin.</p>`,
       fields: [
         { name: 'printer_id', label: 'Yazıcı', type: 'select', options: printers.map((p) => [p.id, `${p.name} (${L.PRINTER_LABEL[p.status]})`]), value: printerId || printers[0].id, col: 'c8' },
         { name: 'qty', label: 'Adet', type: 'number', value: it.remaining, col: 'c4' },
       ],
-      onSubmit: async (v) => {
+      onSubmit: async (v, root) => {
         if (!Number.isInteger(v.qty) || v.qty <= 0) { L.toast('Adet geçersiz.', 'error'); return false; }
-        const j = await L.call('jobs.assign', { item_id: it.item_id, printer_id: Number(v.printer_id), qty: v.qty });
+        const plates = pl && !pl.locked ? L.pickRead(root).map((x) => x.id) : null;
+        if (plates && !plates.length) { L.toast('Üretilecek en az bir ürün işaretleyin.', 'error'); return false; }
+        const j = await L.call('jobs.assign', { item_id: it.item_id, printer_id: Number(v.printer_id), qty: v.qty, plates });
         L.toast(`${j.title} × ${j.qty} → ${j.printer_name}`, 'success');
         if (j.warnings.length) L.toast(j.warnings[0], 'warn', 6000);
         reload();
       },
+    });
+    if (pl) L.pickBind(mf.root, () => {
+      const on = new Set(L.pickRead(mf.root).map((x) => x.id));
+      const list = pl.list.filter((x) => on.has(x.index));
+      const g = list.reduce((a, x) => a + x.grams, 0); const min = list.reduce((a, x) => a + x.minutes, 0);
+      L.$('#asSum', mf.root).textContent = pl.locked ? 'Bu satırın bir kısmı üretildi veya hatta olduğu için seçim değiştirilemez.'
+        : !list.length ? 'Üretilecekleri işaretleyin.'
+          : `Seçilen: ${list.length} tabla · ${L.num(g, 1)} g · ${L.minutes(min)}.${list.length < pl.list.length ? ' İşaretsizler bu siparişte üretilmez; satırın gramı ve maliyeti seçime göre yenilenir, satış fiyatı değişmez.' : ' Tabla sırasını üretim hattında seçersiniz.'}`;
     });
   };
   L.$$('[data-assign]', view).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); assign(byItem(Number(b.dataset.assign))); }; });
@@ -157,12 +192,17 @@ L.pages.uretim = async (view) => {
       }
       const j = byJob(Number(b.dataset.job));
       if (act === 'unplate') { await L.call('jobs.unplate', { id: j.id }); reload(); return; }
-      if (act === 'start') { await L.call('jobs.start', { id: j.id }); L.toast(`Başladı: ${j.title}`, 'success'); reload(); }
+      if (act === 'start') {
+        const r = await L.call('jobs.start', { id: j.id, ...(b.dataset.part ? { plate: Number(b.dataset.part) } : {}) });
+        const part = L.planCurrent(r);
+        L.toast(`Başladı: ${j.title}${part ? ` — ${part.label}` : ''}`, 'success');
+        reload();
+      }
       if (act === 'up' || act === 'down') { await L.call('jobs.step', { id: j.id, dir: act }); reload(); }
       if (act === 'finish') L.jobFinish(j, reload);
       if (act === 'waste') L.jobWaste(j, reload);
       if (act === 'remove') {
-        if (!(await L.confirm(`"${j.title}" (${j.qty} adet) ${j.printer_name} sırasından kaldırılsın mı?`, { detail: j.kind === 'siparis' ? 'Adetler "Atanmayı bekleyenler" listesine geri döner.' : 'Elle eklenen iş silinir.' }))) return;
+        if (!(await L.confirm(`"${j.title}" (${j.qty} adet) ${j.printer_name} sırasından kaldırılsın mı?`, { detail: `${j.kind === 'siparis' ? 'Adetler "Atanmayı bekleyenler" listesine geri döner.' : 'Elle eklenen iş silinir.'}${j.plan && j.plan.done ? ` Basılmış ${j.plan.done} tablanın ilerlemesi kaybolur; harcanan filament stoğa geri dönmez.` : ''}` }))) return;
         await L.call('jobs.remove', { id: j.id }); reload();
       }
       if (act === 'split' || act === 'move') {
@@ -202,7 +242,7 @@ function jobsHtml(jobs) {
     const g = group.reduce((a, x) => a + x.est_grams, 0);
     const m = group.reduce((a, x) => a + x.est_minutes, 0);
     out.push(`<div class="plate-box ${run ? 'running' : ''}" data-job="${j.id}" data-status="${j.status}" draggable="${run ? 'false' : 'true'}">
-      <div class="plate-head">${L.icon('layersplus')}<b>Tabla</b><span class="muted small">${group.length} iş · ${L.grams(g)} · ${L.minutes(m)}</span>${run ? '<b style="color:var(--blue);margin-left:auto">BASIYOR</b>' : ''}</div>
+      <div class="plate-head">${L.icon('layersplus')}<b>Tabla</b><span class="muted small">${group.length} iş · ${L.grams(g)} · ${L.minutes(m)}${run && group[0].started_at && m ? ` · bitiş ${L.jobEta(group[0].started_at, m)}` : ''}</span>${run ? '<b style="color:var(--blue);margin-left:auto">BASIYOR</b>' : ''}</div>
       ${group.map((x) => jobCard(x, true)).join('')}
       <div class="job-actions">${run
     ? `<button class="btn sm primary" data-act="finish" data-plate="${j.plate_id}">${L.icon('check')} Tablayı bitir</button><button class="btn sm" data-act="waste" data-plate="${j.plate_id}">Fire</button>`
@@ -220,48 +260,63 @@ L.jobRecipeHtml = (r, open = false) => (r ? `<details class="job-recipe" ${open 
 
 function jobCard(j, inPlate = false) {
   const run = j.status === 'basiyor';
+  const part = L.planCurrent(j);
+  const multi = !!j.plan;
   return `<div class="kcard jcard ${run ? 'running' : ''} ${inPlate ? 'in-plate' : ''}" data-job="${j.id}" data-status="${j.status}" draggable="${run || inPlate ? 'false' : 'true'}" style="--c:${run ? 'var(--blue)' : JOB_COLOR[j.kind]}">
-    <div class="top"><span>${!run && !inPlate ? `<input type="checkbox" data-sel="${j.id}" title="Tabla için seç" style="width:auto;margin:0 6px 0 0;vertical-align:-2px">` : ''}${j.order_no ? `<a href="#" data-order="${j.order_id}">${L.esc(j.order_no)}</a>` : L.esc(j.kind_label)}</span><span>${run && !inPlate ? '<b style="color:var(--blue)">BASIYOR</b>' : j.due_date ? L.date(j.due_date) : ''}</span></div>
+    <div class="top"><span>${!run && !inPlate && !multi ? `<input type="checkbox" data-sel="${j.id}" title="Tabla için seç" style="width:auto;margin:0 6px 0 0;vertical-align:-2px">` : ''}${j.order_no ? `<a href="#" data-order="${j.order_id}">${L.esc(j.order_no)}</a>` : L.esc(j.kind_label)}</span><span>${run && !inPlate ? '<b style="color:var(--blue)">BASIYOR</b>' : j.due_date ? L.date(j.due_date) : ''}</span></div>
     <div class="who with-img">${L.prodImg(j.product_image, inPlate ? '' : 'lg')}<span>${L.esc(j.title)} <span class="muted">× ${j.qty}</span>${j.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span></div>
-    <div class="items">${j.ship_name ? L.esc(j.ship_name) + ' · ' : ''}${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${j.filament_name ? ' · ' + L.esc(j.filament_name) : ''}${run && j.started_at ? `<br>Başladı: ${L.dateTime(j.started_at)}` : ''}${j.fire_grams ? `<br><span class="neg">Fire: ${L.grams(j.fire_grams)}</span>` : ''}</div>
+    <div class="items">${j.ship_name ? L.esc(j.ship_name) + ' · ' : ''}${multi && j.plan.done ? 'Kalan: ' : ''}${L.grams(j.left_grams)} · ${L.minutes(j.left_minutes)}${j.filament_name ? ' · ' + L.esc(j.filament_name) : ''}${part ? `<br><b>Basılan: ${L.esc(part.label)}</b>` : ''}${run && j.started_at ? `<br>Başladı: ${L.dateTime(j.started_at)}${!inPlate && (part ? part.minutes : j.est_minutes) ? ` · Tahmini bitiş: <b>${L.jobEta(j.started_at, part ? part.minutes : j.est_minutes)}</b>` : ''}` : ''}${j.fire_grams ? `<br><span class="neg">Fire: ${L.grams(j.fire_grams)}</span>` : ''}</div>
     ${j.warnings.map((w) => `<div class="job-warn">${L.icon('alert')} ${L.esc(w)}</div>`).join('')}
+    ${multi ? L.planHtml(j.plan, { startJob: run ? null : j.id, open: run }) : ''}
     ${L.jobRecipeHtml(j.recipe)}
     <div class="job-actions">${inPlate ? (run ? '' : `<button class="btn sm ghost" data-act="unplate" data-job="${j.id}">Tabladan çıkar</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`) : run
-    ? `<button class="btn sm primary" data-act="finish" data-job="${j.id}">${L.icon('check')} Bitir</button><button class="btn sm" data-act="waste" data-job="${j.id}">Fire</button>`
-    : `<button class="btn sm primary" data-act="start" data-job="${j.id}">Başlat</button><button class="btn sm ghost icon" data-act="up" data-job="${j.id}" title="Yukarı">↑</button><button class="btn sm ghost icon" data-act="down" data-job="${j.id}" title="Aşağı">↓</button>${j.qty > 1 ? `<button class="btn sm ghost" data-act="split" data-job="${j.id}" title="Adedi böl">Böl</button>` : ''}<button class="btn sm ghost" data-act="move" data-job="${j.id}" title="Başka yazıcıya taşı">Taşı</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`}</div></div>`;
+    ? `<button class="btn sm primary" data-act="finish" data-job="${j.id}">${L.icon('check')} ${part ? 'Tablayı bitir' : 'Bitir'}</button><button class="btn sm" data-act="waste" data-job="${j.id}">Fire</button>`
+    : `<button class="btn sm primary" data-act="start" data-job="${j.id}">${multi ? `Tabla ${j.plan.next} başlat` : 'Başlat'}</button><button class="btn sm ghost icon" data-act="up" data-job="${j.id}" title="Yukarı">↑</button><button class="btn sm ghost icon" data-act="down" data-job="${j.id}" title="Aşağı">↓</button>${j.qty > 1 && !(multi && j.plan.done) ? `<button class="btn sm ghost" data-act="split" data-job="${j.id}" title="Adedi böl">Böl</button>` : ''}<button class="btn sm ghost" data-act="move" data-job="${j.id}" title="Başka yazıcıya taşı">Taşı</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`}</div></div>`;
 }
 
 L.jobFinish = async (j, done) => {
   const defect = await L.defectFields('Kusurun nedeni');
   const elapsed = j.started_at ? Math.max(1, Math.round((Date.now() - new Date(j.started_at.replace(' ', 'T')).getTime()) / 60000)) : null;
+  // Çok tablalı üründe yalnız basılan tabla biter; istenirse kalanların hepsi tek kayıtla
+  const part = L.planCurrent(j);
+  const left = part ? j.plan.total - j.plan.done : 0;
+  const est = part ? { grams: part.grams, minutes: part.minutes } : { grams: j.est_grams, minutes: j.est_minutes };
   const m = L.form({
-    title: `Bitir — ${j.title} × ${j.qty}`, submit: 'Bitti olarak kaydet',
-    intro: `<p class="muted small" style="margin-top:0">Dilimleyicinin veya yazıcının gösterdiği gerçek değerleri girin. ${j.plate ? 'Tablanın toplam gramını ve süresini girin; işlere tahmini paylarına göre bölünür. Seçtiğiniz sonuç tabladaki bütün işlere yazılır. ' : ''}${j.kind === 'siparis' ? 'Siparişte bu adetler "Üretildi" olarak kaydedilir ve filament' : j.kind === 'stok' ? 'Basılan ürünler rafa (hazır ürün stoğuna) girer ve filament' : 'Filament'} stoktan bir kez düşer. Tahmin: ${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>`,
+    title: part ? `Tablayı bitir — ${j.title} · ${part.label}` : `Bitir — ${j.title} × ${j.qty}`, submit: 'Bitti olarak kaydet',
+    intro: part ? `<p class="muted small" style="margin-top:0">${L.esc(part.label)} için yazıcının gösterdiği gerçek değerleri girin; filament bu tablanın kendi renklerinden (${part.colors.map((c) => `${L.esc(c.name)} ${L.num(c.grams, 1)} g`).join(', ')}) bir kez düşer. ${left > 1 ? `Sonra iş sıranın başına döner, geriye ${left - 1} tabla kalır.` : `Bu son tabla: iş biter${j.kind === 'siparis' ? ', siparişte ürün "Üretildi" olur' : j.kind === 'stok' ? ' ve ürün rafa girer' : ''}.`} Tahmin: ${L.num(est.grams, 1)} g · ${L.minutes(est.minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>` : `<p class="muted small" style="margin-top:0">Dilimleyicinin veya yazıcının gösterdiği gerçek değerleri girin. ${j.plate ? 'Tablanın toplam gramını ve süresini girin; işlere tahmini paylarına göre bölünür. Seçtiğiniz sonuç tabladaki bütün işlere yazılır. ' : ''}${j.kind === 'siparis' ? 'Siparişte bu adetler "Üretildi" olarak kaydedilir ve filament' : j.kind === 'stok' ? 'Basılan ürünler rafa (hazır ürün stoğuna) girer ve filament' : 'Filament'} stoktan bir kez düşer. Tahmin: ${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>`,
     fields: [
-      { name: 'grams', label: 'Gerçek filament (toplam)', type: 'number', suffix: 'g', placeholder: L.num(j.est_grams, 1), col: 'c6' },
-      { name: 'minutes', label: 'Gerçek baskı süresi (toplam)', type: 'number', suffix: 'dk', placeholder: String(j.est_minutes), col: 'c6' },
+      { name: 'grams', label: part ? 'Gerçek filament' : 'Gerçek filament (toplam)', type: 'number', suffix: 'g', placeholder: L.num(est.grams, 1), col: 'c6' },
+      { name: 'minutes', label: part ? 'Gerçek baskı süresi' : 'Gerçek baskı süresi (toplam)', type: 'number', suffix: 'dk', placeholder: String(est.minutes), col: 'c6' },
+      ...(left > 1 ? [{ name: 'all', label: `Kalan ${left} tablanın hepsi basıldı; toplamlarını tek kayıtla gireceğim`, type: 'check', value: false }] : []),
       L.RESULT_FIELD,
       ...defect,
-      { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!j.filament_id },
+      { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!j.filament_id || !!(part && part.colors.some((c) => c.filament_id)) },
     ],
     onSubmit: async (v) => {
       if (!(v.grams > 0)) { L.toast('Gerçek filament miktarını girin.', 'error'); return false; }
       if (!(v.minutes > 0)) { L.toast('Gerçek baskı süresini girin.', 'error'); return false; }
       if (!v.result) { L.toast('Baskı sonucunu seçin.', 'error'); return false; }
       if (v.result === 'kusurlu' && !v.reason) { L.toast('Kusurun nedenini seçin.', 'error'); return false; }
-      await L.call('jobs.finish', { id: j.id, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, result: v.result, reason: v.reason, note: v.note, photo: v.photo });
-      L.toast(`Bitti: ${j.title} × ${j.qty}`, 'success');
+      const r = await L.call('jobs.finish', { id: j.id, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, result: v.result, reason: v.reason, note: v.note, photo: v.photo, ...(part ? { all: !!v.all } : {}) });
+      const next = r.plan && r.status !== 'bitti' && r.plan.list.find((p) => p.index === r.plan.next);
+      L.toast(next ? `${part.label} bitti. Sırada: ${next.label} (${r.plan.done}/${r.plan.total})` : `Bitti: ${j.title} × ${j.qty}`, 'success');
       done();
     },
   });
   L.bindResultPhoto(m.root);
   L.bindResultReason(m.root);
+  const all = L.$('[name=all]', m.root);
+  if (all) all.addEventListener('change', () => {
+    L.$('[name=grams]', m.root).placeholder = L.num(all.checked ? j.left_grams : est.grams, 1);
+    L.$('[name=minutes]', m.root).placeholder = String(all.checked ? j.left_minutes : est.minutes);
+  });
 };
 L.jobWaste = async (j, done) => {
   const defect = await L.defectFields('Neden');
+  const part = L.planCurrent(j);
   const m = L.form({
-  title: `Fire / başarısız baskı — ${j.title}`, submit: 'Fireyi kaydet',
-  intro: `<p class="muted small" style="margin-top:0">Harcanan filament fire olarak stoktan düşer${j.kind === 'siparis' ? ' ve siparişin gerçek maliyetine yazılır' : ''}. İş yeniden basılmak üzere sıranın başına döner; yazıcı "Boşta" olur.</p>`,
+  title: `Fire / başarısız baskı — ${j.title}${part ? ` · ${part.label}` : ''}`, submit: 'Fireyi kaydet',
+  intro: `<p class="muted small" style="margin-top:0">Harcanan filament fire olarak stoktan düşer${j.kind === 'siparis' ? ' ve siparişin gerçek maliyetine yazılır' : ''}. ${part ? 'Yalnız bu tabla yeniden basılır; biten tablalar durur. ' : ''}İş yeniden basılmak üzere sıranın başına döner; yazıcı "Boşta" olur.</p>`,
   fields: [
     { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', required: true },
     ...defect,
@@ -282,7 +337,7 @@ L.manualJob = async (printers, filaments, done) => {
   const products = await L.call('products.list', {});
   const m = L.form({
     title: 'Elle iş ekle (siparişe bağlı olmayan)', submit: 'Sıraya ekle',
-    intro: '<p class="muted small" style="margin-top:0">Stok için baskı veya deneme baskısı. Ürün seçerseniz gram, süre ve filament üründen gelir; boş bırakılan alanlar ürün değerleriyle doldurulur. "Stok için baskı" bitince ürün rafa (hazır ürün stoğuna) girer.</p>',
+    intro: '<p class="muted small" style="margin-top:0">Stok için baskı veya deneme baskısı. Ürün seçerseniz gram, süre ve filament üründen gelir. "Stok için baskı" bitince ürün rafa (hazır ürün stoğuna) girer.</p>',
     fields: [
       { name: 'kind', label: 'İş türü', type: 'select', options: [['stok', 'Stok için baskı'], ['deneme', 'Deneme baskısı']], col: 'c6' },
       { name: 'printer_id', label: 'Yazıcı', type: 'select', options: printers.map((p) => [p.id, p.name]), col: 'c6' },
@@ -297,9 +352,14 @@ L.manualJob = async (printers, filaments, done) => {
     ],
     onSubmit: async (v) => {
       if (!Number.isInteger(v.qty) || v.qty <= 0) { L.toast('Adet geçersiz.', 'error'); return false; }
-      const j = await L.call('jobs.manual', { ...v, printer_id: Number(v.printer_id), product_id: v.product_id ? Number(v.product_id) : null, variant_id: v.product_id && v.variant_id ? Number(v.variant_id) : null, filament_id: v.filament_id ? Number(v.filament_id) : null });
-      L.toast(`Sıraya eklendi: ${j.title} → ${j.printer_name}`, 'success');
-      if (j.warnings.length) L.toast(j.warnings[0], 'warn', 6000);
+      const picks = kind ? L.pickRead(m.root) : null;
+      if (picks && !picks.length) { L.toast('Üretilecek en az bir ürün işaretleyin.', 'error'); return false; }
+      const r = await L.call('jobs.manual', { ...v, printer_id: Number(v.printer_id), product_id: v.product_id ? Number(v.product_id) : null, variant_id: !kind && v.product_id && v.variant_id ? Number(v.variant_id) : null, filament_id: v.filament_id ? Number(v.filament_id) : null,
+        ...(kind === 'urun' ? { lines: picks.map((x) => ({ variant_id: x.id, qty: x.qty })), title: '', grams_per: null, minutes_per: null } : kind === 'tabla' ? { plates: picks.map((x) => x.id) } : {}) });
+      const jobs = Array.isArray(r) ? r : [r];
+      L.toast(`Sıraya eklendi: ${jobs.map((j) => j.title).join(', ')} → ${jobs[0].printer_name}`, 'success');
+      const warn = jobs.find((j) => j.warnings.length);
+      if (warn) L.toast(warn.warnings[0], 'warn', 6000);
       done();
     },
   });
@@ -307,11 +367,31 @@ L.manualJob = async (printers, filaments, done) => {
   const pSel = L.$('[name=product_id]', m.root);
   const vSel = L.$('[name=variant_id]', m.root);
   const vField = vSel.closest('.field');
+  let kind = null; // 'urun': dosyadaki ürünlerden seçilir · 'tabla': tek ürünün tablalarından seçilir
+  const pickBox = document.createElement('div');
+  pickBox.className = 'c12';
+  vField.after(pickBox);
+  const fieldOf = (n) => L.$(`[name=${n}]`, m.root).closest('.field');
   const fillVariants = () => {
     const pr = products.find((x) => x.id === Number(pSel.value));
     const vs = pr ? pr.variants || [] : [];
     vSel.innerHTML = `<option value="">— Ana ürün —</option>${vs.map((v) => `<option value="${v.id}">${L.esc(v.name)}</option>`).join('')}`;
-    vField.hidden = !vs.length;
+    fillPlates(pr);
+  };
+  const fillPlates = async (pr) => {
+    const items = L.plateRows(pr);
+    kind = items.length ? 'urun' : null;
+    pickBox.innerHTML = items.length ? `<div class="section-title" style="margin-top:0">Hangileri üretilsin?</div>${L.pickList(items, { qty: true })}` : '';
+    vField.hidden = !pr || !(pr.variants || []).length || !!kind;
+    // Her ürünün adedi, gramı ve süresi kendi satırından gelir
+    ['title', 'qty', 'grams_per', 'minutes_per'].forEach((n) => { fieldOf(n).hidden = kind === 'urun'; });
+    if (kind) { L.pickBind(pickBox); return; }
+    if (!pr || pr.plate_count < 2) return;
+    const pl = await L.call('production.productPlates', { product_id: pr.id, variant_id: Number(vSel.value) || null });
+    if (!pl || Number(pSel.value) !== pr.id || !pickBox.isConnected) return;
+    kind = 'tabla';
+    pickBox.innerHTML = `<div class="section-title" style="margin-top:0">Hangi tablalar basılsın?</div>${L.pickList(pl.list.map((x) => ({ id: x.index, no: x.index, image: x.image, title: x.label, sub: `${L.num(x.grams, 1)} g · ${x.minutes ? L.minutes(x.minutes) : 'süre yok'}`, checked: true })))}<p class="muted small" data-part style="margin:6px 0 0" hidden>Ürünün yalnız bir kısmı basılıyor: iş "Deneme baskısı" olarak eklenir, bitince rafa hazır ürün girmez.</p>`;
+    L.pickBind(pickBox, () => { const n = L.pickRead(pickBox).length; L.$('[data-part]', pickBox).hidden = n === 0 || n === pl.list.length; });
   };
   pSel.addEventListener('change', fillVariants);
   fillVariants();
@@ -327,20 +407,21 @@ L.openPrinter = async (id, onChange) => {
   const reload = async () => { p = await L.call('printers.get', id); draw(); };
   const draw = () => {
     root.querySelector('.modal-head h2').innerHTML = `${L.esc(p.name)} <span style="font-size:14px">${L.printerPill(p.status)}</span>`;
-    const jobRow = (j) => `<tr><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : `<span class="muted">${L.esc(j.kind_label)}</span> · `}${L.esc(j.title)}</td><td class="n">${j.qty}</td><td class="n">${L.grams(j.est_grams)}</td><td class="n">${L.minutes(j.est_minutes)}</td><td>${j.warnings.length ? `<span class="neg small">${L.icon('alert')} ${L.esc(j.warnings[0])}</span>` : ''}</td></tr>`;
+    const jobRow = (j) => `<tr><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : `<span class="muted">${L.esc(j.kind_label)}</span> · `}${L.esc(j.title)}</td><td class="n">${j.qty}</td><td class="n">${L.grams(j.left_grams)}</td><td class="n">${L.minutes(j.left_minutes)}</td><td>${j.plan ? `<span class="small">${j.plan.done}/${j.plan.total} tabla basıldı</span> ` : ''}${j.warnings.length ? `<span class="neg small">${L.icon('alert')} ${L.esc(j.warnings[0])}</span>` : ''}</td></tr>`;
     L.$('#pd', root).innerHTML = `
     <div class="row wrap" style="margin-bottom:12px"><span class="muted small">Durum:</span>${Object.entries(L.PRINTER_LABEL).map(([k, l]) => `<button class="btn sm ${p.status === k ? 'primary' : ''}" data-st="${k}">${l}</button>`).join('')}<span class="spacer"></span><button class="btn sm ghost danger" id="delPrinter">${L.icon('trash')} Kalıcı sil</button><button class="btn sm" id="editPrinter">${L.icon('edit')} Düzenle</button></div>
     <div class="grid g-2-1">
       <div>
         <div class="card" style="padding:14px"><h3>Şu an basılan</h3>${p.current ? `<dl class="kv"><dt>İş</dt><dd><b>${L.esc(p.current.title)}</b> × ${p.current.qty}${p.current.order_no ? ` · ${L.esc(p.current.order_no)}` : ` · ${L.esc(p.current.kind_label)}`}</dd>
-          <dt>Başladı</dt><dd>${L.dateTime(p.current.started_at)}</dd><dt>Tahmin</dt><dd>${L.grams(p.current.est_grams)} · ${L.minutes(p.current.est_minutes)}</dd></dl>
+          <dt>Başladı</dt><dd>${L.dateTime(p.current.started_at)}</dd><dt>Tahmin</dt><dd>${(() => { const c = L.planCurrent(p.current) || { grams: p.current.est_grams, minutes: p.current.est_minutes }; return `${L.grams(c.grams)} · ${L.minutes(c.minutes)}${c.minutes ? ` · bitiş ${L.jobEta(p.current.started_at, c.minutes)}` : ''}`; })()}</dd></dl>
+          ${p.current.plan ? L.planHtml(p.current.plan, { open: true }) : ''}
           ${L.jobRecipeHtml(p.current.recipe, true)}
           <div class="row mt-s"><button class="btn sm primary" id="curFinish">${L.icon('check')} Bitir</button><button class="btn sm" id="curWaste">Fire</button></div>` : '<div class="muted small">Şu an basılan iş yok.</div>'}</div>
-        <div class="card mt" style="padding:14px"><h3>Sıradaki işler <small>${p.queue.length} iş · ${L.minutes(p.queue.reduce((a, j) => a + j.est_minutes, 0))}</small></h3>
+        <div class="card mt" style="padding:14px"><h3>Sıradaki işler <small>${p.queue.length} iş · ${L.minutes(p.queue.reduce((a, j) => a + j.left_minutes, 0))}</small></h3>
           ${p.queue.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>İş</th><th class="n">Adet</th><th class="n">Tahmini g</th><th class="n">Süre</th><th></th></tr></thead><tbody>${p.queue.map(jobRow).join('')}</tbody></table></div>` : '<div class="muted small">Sıra boş.</div>'}</div>
         <div class="card mt" style="padding:14px"><h3>Geçmiş <small>son ${p.history.length} iş</small></h3>
           ${p.history.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Bitiş</th><th>İş</th><th class="n">Adet</th><th class="n">Gerçek g</th><th class="n">Gerçek süre</th><th class="n">Tahmin</th><th>Sonuç</th></tr></thead><tbody>
-          ${p.history.map((j) => `<tr style="${j.status === 'iptal' ? 'opacity:.55' : ''}"><td>${L.dateTime(j.finished_at)}</td><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : ''}${L.esc(j.title)}${j.status === 'iptal' ? ' <span class="muted small">(sıradan kaldırıldı)</span>' : ''}</td><td class="n">${j.qty}</td><td class="n">${j.actual_grams !== null ? L.grams(j.actual_grams) : '—'}</td><td class="n">${j.actual_minutes !== null ? L.minutes(j.actual_minutes) : '—'}</td><td class="n muted">${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}</td><td>${j.status === 'iptal' ? '' : L.resultPill(j.result)}${j.reason_label ? `<div class="small muted">${L.esc(j.reason_label)}</div>` : ''}</td></tr>`).join('')}
+          ${p.history.map((j) => `<tr style="${j.status === 'iptal' ? 'opacity:.55' : ''}"><td>${L.dateTime(j.finished_at)}</td><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : ''}${L.esc(j.title)}${j.status === 'iptal' ? ' <span class="muted small">(sıradan kaldırıldı)</span>' : ''}${j.plan ? L.planHtml(j.plan) : ''}</td><td class="n">${j.qty}</td><td class="n">${j.actual_grams !== null ? L.grams(j.actual_grams) : '—'}</td><td class="n">${j.actual_minutes !== null ? L.minutes(j.actual_minutes) : '—'}</td><td class="n muted">${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}</td><td>${j.status === 'iptal' ? '' : L.resultPill(j.result)}${j.reason_label ? `<div class="small muted">${L.esc(j.reason_label)}</div>` : ''}</td></tr>`).join('')}
           </tbody></table></div>` : '<div class="muted small">Henüz biten iş yok.</div>'}</div>
         ${p.fires.length ? `<div class="card mt" style="padding:14px"><h3>Fireler <small>${L.grams(p.fires.reduce((a, f) => a - f.grams, 0))} · ${L.money(p.fires.reduce((a, f) => a + f.cost_kurus, 0))}</small></h3><div class="table-wrap"><table class="t"><thead><tr><th>Tarih</th><th>Açıklama</th><th class="n">Gram</th><th class="n">Değer</th></tr></thead><tbody>
           ${p.fires.map((f) => `<tr><td>${L.dateTime(f.created_at)}</td><td class="small">${L.esc(f.note || '')}</td><td class="n">${L.grams(-f.grams)}</td><td class="n">${L.money(f.cost_kurus)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
@@ -453,7 +534,7 @@ L.pages['yazici-katalogu'] = async (view) => {
   const st = L.state.catSearch || (L.state.catSearch = { q: '' });
   view.innerHTML = `
   <div class="page-head"><div><h1>Yazıcı kataloğu</h1><div class="sub">Model teknik bilgileri. Boş alanlar bilinmeyen değerlerdir. Güç W: baskı sırasındaki ortalama çekiş; ölçüm mü, üretici değeri mi, tahmin mi olduğu Not sütununda yazar.</div></div>
-    <div class="actions"><button class="btn" id="catImport">${L.icon('download')} CSV'den içe aktar</button><button class="btn primary" id="catAdd">${L.icon('plus')} Model ekle</button></div></div>
+    <div class="actions"><button class="btn" id="catImport">${L.icon('file')} CSV'den içe aktar</button><button class="btn" id="catExport">${L.icon('download')} CSV indir</button><button class="btn primary" id="catAdd">${L.icon('plus')} Model ekle</button></div></div>
   <div class="card" style="padding:14px 16px;margin-bottom:14px"><input type="search" id="catQ" placeholder="Marka, model veya not ile ara…" value="${L.esc(st.q)}" style="max-width:380px"></div>
   <div id="catT"></div>`;
   const load = async () => {
@@ -511,6 +592,7 @@ L.pages['yazici-katalogu'] = async (view) => {
   };
   L.$('#catQ', view).oninput = L.debounce((e) => { st.q = e.target.value; load(); }, 200);
   L.$('#catAdd', view).onclick = () => catalogForm(null);
+  L.$('#catExport', view).onclick = async () => { if (await L.sys('sys.catalogExport')) L.toast('Katalog kaydedildi.', 'success'); };
   L.$('#catImport', view).onclick = async () => {
     const r = await L.sys('sys.catalogImport');
     if (!r) return;

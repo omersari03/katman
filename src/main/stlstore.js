@@ -4,10 +4,13 @@
 // Programdaki dosya yalnızca okunur, asla taşınmaz veya silinmez.
 const fs = require('fs');
 const path = require('path');
+const { pipeline } = require('stream/promises');
 const crypto = require('crypto');
 const { UserError } = require('./services');
 
-const FILE_RE = /^[a-f0-9]{64}\.(stl|3mf|step|stp)$/;
+const FILE_RE = /^[a-f0-9]{64}\.(stl|3mf|step|stp|gcode|gco|g)$/;
+const MAX_SLICED = 1024 * 1024 * 1024;
+const SLICED_EXTS = ['.3mf', '.gcode', '.gco', '.g'];
 
 /** Kullanıcıya önerilecek güvenli dosya adı (orijinal ad korunur, yalnızca Windows'ta geçersiz karakterler değişir). */
 function safeName(name, ext = '.stl') {
@@ -25,7 +28,7 @@ const hashOf = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).dig
  * @returns {{path: string, source: 'modeller'|'arsiv'}}
  */
 function locateStl(file, { modelsDir, archiveDirs = [] }) {
-  if (!FILE_RE.test(String(file || ''))) throw new UserError('Geçersiz STL dosyası kaydı.');
+  if (!FILE_RE.test(String(file || ''))) throw new UserError('Geçersiz dosya kaydı.');
   const want = file.slice(0, 64);
   const candidates = [{ dir: modelsDir, source: 'modeller' }, ...archiveDirs.filter(Boolean).map((dir) => ({ dir, source: 'arsiv' }))];
   let corrupt = false;
@@ -40,8 +43,8 @@ function locateStl(file, { modelsDir, archiveDirs = [] }) {
     if (hashOf(p) !== want) { corrupt = true; continue; }
     return { path: p, source: c.source };
   }
-  if (corrupt) throw new UserError('Bu ürünün STL dosyası bulundu ama içeriği bozulmuş veya değiştirilmiş (kayıtlı parmak iziyle eşleşmiyor). Dosya verilmedi; STL dosyasını ürüne yeniden yükleyin.');
-  throw new UserError('Bu ürünün STL dosyası ne program klasöründe ("modeller") ne de yedek arşivinde ("modeller-arsivi") bulundu. STL dosyasını ürüne yeniden yükleyin.');
+  if (corrupt) throw new UserError('Bu ürünün dosyası bulundu ama içeriği bozulmuş veya değiştirilmiş (kayıtlı parmak iziyle eşleşmiyor). Dosya verilmedi; dosyayı ürüne yeniden yükleyin.');
+  throw new UserError('Bu ürünün dosyası ne program klasöründe ("modeller") ne de yedek arşivinde ("modeller-arsivi") bulundu. Dosyayı ürüne yeniden yükleyin.');
 }
 
 /** Bulunan dosyayı hedefe kopyalar. Kaynak dosya olduğu gibi kalır. */
@@ -53,4 +56,34 @@ function exportStl(file, dest, dirs) {
   return { source: found.source, dest };
 }
 
-module.exports = { safeName, locateStl, exportStl };
+/**
+ * Dilimlenmiş dosyayı (G-code / .gcode.3mf) içerik özetiyle "modeller" klasörüne kopyalar; aynı dosya bir kez saklanır.
+ * Büyük dosyada pencere donmasın diye parça parça okunur.
+ */
+async function storeSliced(src, modelsDir) {
+  const name = path.basename(String(src || ''));
+  const ext = path.extname(name).toLowerCase();
+  if (!SLICED_EXTS.includes(ext)) throw new UserError(`${name}: yalnızca .gcode, .gco, .g veya .gcode.3mf dosyası saklanabilir.`);
+  if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw new UserError(`${name}: dosya bulunamadı, programda saklanamadı. Yerini değiştirdiyseniz yeniden seçin.`);
+  if (fs.statSync(src).size > MAX_SLICED) throw new UserError('Dosya çok büyük (1 GB üstü).');
+  fs.mkdirSync(modelsDir, { recursive: true });
+  const tmp = path.join(modelsDir, `${crypto.randomUUID()}.tmp`);
+  try {
+    const hash = crypto.createHash('sha256');
+    await pipeline(fs.createReadStream(src), async function* (chunks) { for await (const c of chunks) { hash.update(c); yield c; } }, fs.createWriteStream(tmp));
+    const file = hash.digest('hex') + ext;
+    const dst = path.join(modelsDir, file);
+    if (!fs.existsSync(dst) || fs.statSync(dst).size !== fs.statSync(tmp).size) fs.renameSync(tmp, dst);
+    return { name, file };
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
+/** Yüklenen görselin (ürün görseli, baskı fotoğrafı, logo) yolu; yalnız görseller klasöründen. */
+function imagePath(file, imagesDir) {
+  if (!/^[\w-]+\.(png|jpe?g|webp)$/i.test(String(file || ''))) throw new UserError('Geçersiz görsel kaydı.');
+  const p = path.join(imagesDir, file);
+  if (!fs.existsSync(p)) throw new UserError('Görsel program klasöründe ("gorseller") bulunamadı.');
+  return p;
+}
+
+module.exports = { safeName, locateStl, exportStl, storeSliced, imagePath, MAX_SLICED };

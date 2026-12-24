@@ -35,7 +35,7 @@ L.pages.siparisler = async (view, params) => {
       columns: [
         { key: 'order_no', label: 'Sipariş', render: (o) => `<b class="nowrap">${L.esc(o.order_no)}</b>${o.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}${o.archived ? ' <span class="muted small">(arşiv)</span>' : ''}` },
         { key: 'order_date', label: 'Tarih', render: (o) => L.date(o.order_date) },
-        { key: 'ship_name', label: 'Alıcı', render: (o) => `${L.esc(o.ship_name)}${o.instagram ? `<div class="muted small">@${L.esc(o.instagram)}</div>` : ''}` },
+        { key: 'ship_name', label: 'Alıcı', render: (o) => `<div class="prod-cell">${L.esc(o.ship_name)}${o.instagram ? `<div class="muted small">@${L.esc(o.instagram)}</div>` : ''}</div>` },
         { key: 'item_summary', label: 'Ürünler', render: (o) => `<div class="order-prods">${L.prodThumbs(o.item_images)}<span class="small">${L.esc((o.item_summary || '').slice(0, 80))}${(o.item_summary || '').length > 80 ? '…' : ''}</span></div>` },
         { key: 'status', label: 'Durum', render: (o) => L.statusPill(o.status), sort: (o) => L.state.statuses.findIndex((s) => s.key === o.status) },
         { key: 'payment_status', label: 'Ödeme', render: (o) => L.payPill(o.payment_status) },
@@ -60,7 +60,7 @@ async function drawKanban(body) {
   const rows = (await L.call('orders.list', {})).filter((o) => o.status !== 'iptal' && o.status !== 'iade');
   const recentDone = L.addDays(L.today(), -14);
   const cols = [...KANBAN_KEYS, 'beklemede'];
-  body.innerHTML = `<p class="muted small" style="margin-top:-6px">Kartları sürükleyip bırakarak sipariş durumunu değiştirin. Teslim edilenler sütununda son 14 gün gösterilir.</p>
+  body.innerHTML = `<p class="muted small" style="margin-top:-6px">${L.phone ? 'Durumunu değiştirmek için karta dokunun.' : 'Kartları sürükleyip bırakarak sipariş durumunu değiştirin.'} Teslim edilenler sütununda son 14 gün gösterilir.</p>
   <div class="kanban">${cols.map((k) => {
     const list = rows.filter((o) => o.status === k && (k !== 'teslim' || (o.delivered_at || o.order_date).slice(0, 10) >= recentDone));
     return `<div class="kcol" data-col="${k}"><div class="kcol-head">${L.statusPill(k)}<b class="muted">${list.length}</b></div><div class="kcol-body">
@@ -141,7 +141,7 @@ L.openOrder = async (id, onChange) => {
       <div>
         <div class="card" style="padding:14px"><h3>Ürünler <small>Üretim: ${o.items.reduce((a, i) => a + i.produced_qty, 0)} / ${o.items.reduce((a, i) => a + i.qty, 0)} adet</small>${o.editable_items ? ` <button class="btn ghost sm" id="editItems" title="Üretime başlanmadığı için ürün, adet ve fiyat değiştirilebilir">${L.icon('edit')} Ürünleri düzenle</button>` : ''}</h3>
           <div class="table-wrap"><table class="t"><thead><tr><th>Ürün</th><th class="n">Adet</th><th class="n">Birim</th><th class="n">Tutar</th><th class="n">Birim maliyet</th><th>Üretim</th><th></th></tr></thead><tbody>
-          ${o.items.map((i) => `<tr><td><div class="order-prods">${L.prodImg(i.product_image, 'lg')}<div><b>${L.esc(i.name)}</b>${i.variant_name ? ` <span class="muted">· ${L.esc(i.variant_name)}</span>` : ''}${i.note ? `<div class="small muted">${L.esc(i.note)}</div>` : ''}</div></div></td>
+          ${o.items.map((i) => `<tr><td><div class="order-prods">${L.prodImg(i.product_image, 'lg')}<div class="prod-cell"><b>${L.esc(i.name)}</b>${i.variant_name ? ` <span class="muted">· ${L.esc(i.variant_name)}</span>` : ''}${i.note ? `<div class="small muted">${L.esc(i.note)}</div>` : ''}</div></div></td>
             <td class="n">${i.qty}</td><td class="n">${L.money(i.unit_price_kurus)}</td><td class="n">${L.money(i.line_total_kurus)}${i.discount_kurus ? `<div class="small muted">-${L.money(i.discount_kurus)} ind.</div>` : ''}</td>
             <td class="n">${L.money(i.unit_cost_kurus)}</td>
             <td><div class="meter" title="${i.produced_qty}/${i.qty}"><i style="width:${(i.produced_qty / i.qty) * 100}%;background:${i.produced_qty >= i.qty ? 'var(--green)' : 'var(--orange)'}"></i></div><span class="small muted">${i.produced_qty}/${i.qty}</span>${i.from_stock_qty ? `<div class="small" style="color:var(--teal)">Raftan: ${i.from_stock_qty}</div>` : ''}${i.line_qty ? `<div class="small" style="color:var(--blue)" title="Üretim hattında yazıcı sırasında">Hatta: ${i.line_qty}</div>` : ''}</td>
@@ -160,7 +160,7 @@ L.openOrder = async (id, onChange) => {
               <div class="sum-row"><span>Toplam zarar</span><b class="neg">${L.money(-p.profit_kurus)}</b></div>` : `
               <div class="sum-row"><span>Tahmini ürün maliyeti</span><span>${L.money(p.estimated_cost_kurus)}</span></div>
               <div class="sum-row"><span>Kargoya ödenen</span><span>${L.money(p.shipping_cost_kurus)}${o.shipping_account_name ? ` <span class="muted small">(${L.esc(o.shipping_account_name)})</span>` : ''}</span></div>
-              ${p.commission_kurus ? `<div class="sum-row"><span>Satış komisyonu <span class="muted small">(%${L.num(o.commission_rate, 1)})</span></span><span>${L.money(p.commission_kurus)}</span></div>` : ''}
+              ${p.commission_kurus ? `<div class="sum-row"><span>${L.esc(L.feeLabel(o.channel))} <span class="muted small">(${L.feeText(o)})</span></span><span>${L.money(p.commission_kurus)}</span></div>` : ''}
               <div class="sum-row"><span>Tahmini kâr</span><b class="${p.profit_kurus >= 0 ? 'pos' : 'neg'}">${L.money(p.profit_kurus)} (${L.pct(p.margin)})</b></div>`}
               ${p.actual_material_kurus ? `<div class="sum-row"><span>Gerçekleşen filament (fire dahil)</span><span>${L.money(p.actual_material_kurus)}</span></div>` : ''}
               ${p.waste_kurus ? `<div class="sum-row"><span>Bunun fire kısmı</span><span class="neg">${L.money(p.waste_kurus)}</span></div>` : ''}</div>
@@ -295,12 +295,14 @@ L.openOrder = async (id, onChange) => {
     const m = L.form({
       title: `Fire / başarısız baskı — ${i.name}`, submit: 'Fireyi kaydet',
       intro: `<p class="muted small" style="margin-top:0">Harcanan filament stoktan düşer ve bu siparişin gerçek maliyetine eklenir. Yeniden basılan ürün için ayrıca "Üretildi" kaydı girin. ${historyNote(pf)}</p>`,
-      fields: [...(pf ? [pf] : []), { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', required: true }, ...defect],
+      fields: [...(pf ? [pf] : []),
+        ...(i.plates ? [{ name: 'plate', label: 'Hangi tabla fire oldu?', type: 'select', options: [['', 'Belirtilmedi (bütün ürün)'], ...i.plates.map((p) => [p.index, `${p.label} — ${L.num(p.grams, 1)} g`])], help: 'Seçerseniz filament yalnız o tablanın renklerinden düşer.' }] : []),
+        { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', required: true }, ...defect],
       onSubmit: async (v) => {
         if (pf && !v.printer_id) { L.toast('Hangi yazıcıda basıldığını seçin.', 'error'); return false; }
         if (!(v.grams > 0)) { L.toast('Fire gramını girin.', 'error'); return false; }
         if (!v.reason) { L.toast('Fire nedenini seçin.', 'error'); return false; }
-        await reload(await L.call('orders.waste', { item_id: i.id, grams: v.grams, reason: v.reason, note: v.note, ...(pf ? { printer_id: Number(v.printer_id), photo: v.photo } : {}) }));
+        await reload(await L.call('orders.waste', { item_id: i.id, grams: v.grams, reason: v.reason, note: v.note, plate: v.plate ? Number(v.plate) : null, ...(pf ? { printer_id: Number(v.printer_id), photo: v.photo } : {}) }));
         L.toast('Fire kaydedildi.', 'success');
       },
     });

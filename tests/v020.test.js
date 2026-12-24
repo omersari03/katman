@@ -142,7 +142,7 @@ test('menüde aynı sayfaya giden iki satır yok; pano ve katalog üst sayfalar�
   const start = src.indexOf('const NAV = ') + 'const NAV = '.length;
   const nav = vm.runInNewContext('(' + src.slice(start, src.indexOf('\n];', start) + 2) + ')');
   const pages = nav.flatMap(([, items]) => items.map(([k]) => k));
-  assert.deepEqual([...pages], ['panel', 'yeni-siparis', 'siparisler', 'uretim', 'yazicilar', 'urunler', 'stok', 'musteriler', 'finans', 'raporlar', 'ayarlar']);
+  assert.deepEqual([...pages], ['panel', 'yeni-siparis', 'siparisler', 'uretim', 'yazicilar', 'urunler', 'pazaryeri', 'stok', 'musteriler', 'finans', 'raporlar', 'ayarlar']);
   assert.ok(pages.every((p) => !p.includes('/')));
   assert.match(src, /'yazici-katalogu': 'yazicilar'/);
   // Pano Siparişler'den, katalog Yazıcılarım'dan açılabilir

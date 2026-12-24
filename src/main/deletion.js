@@ -13,6 +13,12 @@ function createDeletion(db, ctx) {
   const must = (row, msg) => row || fail(msg);
 
   // ------------------------------------------------------------ filament
+  // Ek renk / destek malzemesi olarak kullanım JSON alanlarında durur (0.21.0): silinirse o iş bir daha bitirilemezdi
+  const inJson = (table, cols, id) => {
+    const hit = cols.map((c) => `${c} LIKE ? OR ${c} LIKE ?`).join(' OR ');
+    return n(`SELECT COUNT(*) FROM ${table} WHERE (${table === 'products' ? '' : 'filament_id IS NOT ? AND '}(${hit}))`,
+      [...(table === 'products' ? [] : [id]), ...cols.flatMap(() => [`%"filament_id":${Number(id)},%`, `%"filament_id":${Number(id)}}%`])]);
+  };
   function filamentCheck({ id }) {
     const f = must(db.get('SELECT * FROM filaments WHERE id=?', [id]), 'Filament bulunamadı.');
     const r = [];
@@ -20,11 +26,14 @@ function createDeletion(db, ctx) {
     if (used) r.push(`${used} üretim/fire/tüketim hareketinde kullanılmış.`);
     const prod = n('SELECT COUNT(*) FROM products WHERE filament_id=?', [id]) + n('SELECT COUNT(DISTINCT product_id) FROM product_variants WHERE filament_id=?', [id]);
     if (prod) r.push(`${prod} üründe (veya ürün seçeneğinde) seçili.`);
-    const items = n('SELECT COUNT(*) FROM order_items WHERE filament_id=?', [id]);
+    const extra = inJson('products', ['materials', 'stl_parts'], id)
+      + db.all('SELECT materials FROM product_variants WHERE materials IS NOT NULL').filter((v) => JSON.parse(v.materials).some((x) => Number(x) === Number(id))).length;
+    if (extra) r.push(`${extra} üründe (veya ürün seçeneğinde) ek renk / destek malzemesi olarak seçili.`);
+    const items = n('SELECT COUNT(*) FROM order_items WHERE filament_id=?', [id]) + inJson('order_items', ['materials'], id);
     if (items) r.push(`${items} sipariş satırında kullanılmış.`);
     const printers = n('SELECT COUNT(*) FROM printers WHERE filament_id=?', [id]);
     if (printers) r.push(`${printers} yazıcıda takılı filament olarak seçili.`);
-    const jobs = n('SELECT COUNT(*) FROM print_jobs WHERE filament_id=?', [id]);
+    const jobs = n('SELECT COUNT(*) FROM print_jobs WHERE filament_id=?', [id]) + inJson('print_jobs', ['materials', 'plates'], id);
     if (jobs) r.push(`${jobs} üretim işinde kullanılmış.`);
     return result('filament', f, f.name, r, r.length ? (f.active ? 'Pasife alırsanız listelerden gizlenir, geçmiş kayıtlar korunur.' : 'Filament zaten pasif; listelerde görünmez.') : null);
   }

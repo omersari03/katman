@@ -37,6 +37,8 @@ deneme/
 *.key
 *.p12
 *.pfx
+*.jks
+*.keystore
 credentials*.json
 
 # Günlükler ve sistem dosyaları / logs and OS files

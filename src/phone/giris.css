@@ -1,0 +1,24 @@
+/* Bağlantı sayfası: programın renkleri */
+:root { --bg: #F6F5FB; --surface: #fff; --line: #E4E0F0; --text: #2B2340; --muted: #6A6280; --accent: #7B2FE0; --on: #fff; --soft: #EFE6FD; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg: #211C33; --surface: #2C2642; --line: #453D62; --text: #F1EDFB; --muted: #B8AFD0; --accent: #B58BFF; --on: #1F1536; --soft: #43356B; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+main { max-width: 460px; margin: 0 auto; padding: calc(36px + env(safe-area-inset-top)) 22px calc(36px + env(safe-area-inset-bottom)); }
+main > img { display: block; border-radius: 50%; }
+h1 { font-size: 27px; line-height: 1.2; margin: 18px 0 8px; }
+p { margin: 0 0 14px; }
+.muted { color: var(--muted); font-size: 14.5px; }
+ol { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+ol li { position: relative; padding: 0 0 22px 44px; counter-increment: s; }
+ol li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; }
+ol li b { display: block; }
+.btn { display: block; width: 100%; padding: 14px 18px; margin-top: 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--on); }
+.btn:disabled { opacity: .5; }
+.btn:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.note { padding: 12px 14px; border-radius: 12px; background: var(--soft); margin-bottom: 16px; }
+.note[hidden] { display: none; }
+.share { display: inline-block; vertical-align: -4px; width: 20px; height: 20px; stroke: currentColor; }
+textarea { width: 100%; min-height: 84px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-size: 16px; }
+details { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 14px; }
+summary { cursor: pointer; color: var(--muted); }

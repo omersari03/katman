@@ -65,4 +65,10 @@ function parseCatalogCsv(text) {
   return { rows, errors };
 }
 
-module.exports = { parseCatalogCsv, FIELDS, NUMERIC };
+// parseCatalogCsv'nin okuduğu biçimde yazar (dışa aktarılan dosya yeniden içe aktarılabilir)
+function toCatalogCsv(rows) {
+  const q = (v) => { const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v ?? ''); return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return '\ufeff' + [Object.keys(COLUMNS).join(';'), ...rows.map((r) => Object.values(COLUMNS).map((f) => q(r[f])).join(';'))].join('\r\n');
+}
+
+module.exports = { parseCatalogCsv, toCatalogCsv, FIELDS, NUMERIC };

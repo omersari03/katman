@@ -64,8 +64,8 @@ test('STL indir: içeriği bozulmuş kopya verilmez; sağlam arşiv kopyası var
 
 test('STL indir: dosya kaydı dışarıdan yol içeremez; ad güvenli hale getirilir; kaynağın üzerine yazılmaz', () => {
   const { dirs, content, file } = setup();
-  assert.throws(() => locateStl('../../lume.db', dirs), /Geçersiz STL/);
-  assert.throws(() => locateStl('a'.repeat(64) + '.exe', dirs), /Geçersiz STL/);
+  assert.throws(() => locateStl('../../lume.db', dirs), /Geçersiz dosya/);
+  assert.throws(() => locateStl('a'.repeat(64) + '.exe', dirs), /Geçersiz dosya/);
   assert.equal(safeName('..\\..\\kasa:dosya?.stl'), 'kasa-dosya-.stl');
   assert.equal(safeName('vazo'), 'vazo.stl');
   assert.equal(safeName(''), 'model.stl');

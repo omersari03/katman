@@ -1,15 +1,21 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeTheme, safeStorage, nativeImage, powerMonitor, powerSaveBlocker } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const crypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
 const { Database } = require('./db');
 const { createServices, UserError, nowTs, today } = require('./services');
 const { buildXlsx, buildCsv, buildReportHtml } = require('./exporter');
 const { createModelService } = require('./modelservice');
 const stlStore = require('./stlstore');
+const { createPhone } = require('./phone');
+const { buildUi, doorFiles } = require('./phoneui');
+const { createBridge, HOST } = require('./bridge');
+const { install: installRelay, TOKEN_URL } = require('./cloudflare');
+const { createMirror, findDrive, inDrive } = require('./drive');
 
 const DB_FILE = 'lume.db';
 const IMAGES = 'gorseller';
@@ -31,6 +37,22 @@ let api = null;
 let dataDir = null;
 let lastMtime = 0;
 let heartbeat = null;
+let phone = null;
+let bridge = null; // ev dışından bağlantı
+let mirror = null; // ürün dosyalarının Drive yedeği
+let tray = null;
+let awake = null;
+let quitting = false;
+const phoneActor = new AsyncLocalStorage(); // işlemi yapan telefon (bilgisayardan yapılıyorsa boş)
+// Her kayıttan sonra: telefonlara haber gider; kaydı telefon yaptıysa bilgisayardaki ekran da yenilenir
+let tellWindow = null;
+function dataChanged() {
+  const by = phoneActor.getStore() || null;
+  if (phone) phone.changed(by);
+  if (mirror) mirror.changed();
+  if (!by || tellWindow) return;
+  tellWindow = setTimeout(() => { tellWindow = null; if (win && !win.isDestroyed()) win.webContents.send('data-changed'); }, 300);
+}
 
 // ---------------------------------------------------------------- yapılandırma
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -83,9 +105,10 @@ async function openData(dir) {
   }
   api = createServices(db);
   const origSave = db.save.bind(db);
-  db.save = () => { origSave(); try { lastMtime = fs.statSync(dbPath()).mtimeMs; } catch (_) { /* */ } };
+  db.save = () => { origSave(); try { lastMtime = fs.statSync(dbPath()).mtimeMs; } catch (_) { /* */ } dataChanged(); };
   lastMtime = fs.existsSync(dbPath()) ? fs.statSync(dbPath()).mtimeMs : 0;
   if (!fs.existsSync(dbPath())) db.save();
+  dataChanged();
 }
 
 // Bulut klasöründen (OneDrive vb.) başka bir bilgisayarın yaptığı değişikliği algıla
@@ -178,6 +201,25 @@ async function autoBackup() {
   }
 }
 
+// ---------------------------------------------------------------- arka planda çalışma (0.27.0)
+// Açıkken: program Windows ile gizli başlar, pencere kapatılınca saatin yanında çalışmayı sürdürür, bilgisayar uykuya geçmez.
+const HIDDEN = '--arka-planda';
+function showWindow() { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function applyBackground() {
+  const on = !!readConfig().background;
+  // Deneme penceresi gerçek programın açılış ayarına dokunmaz
+  if (app.isPackaged && !process.env.LUME_DATA_DIR) app.setLoginItemSettings({ openAtLogin: on, args: [HIDDEN] });
+  if (on && !tray) {
+    const icon = nativeImage.createFromPath(path.join(__dirname, '../../assets/icon.png')).resize({ width: 32, height: 32, quality: 'best' });
+    tray = new Tray(icon);
+    tray.setToolTip(app.getName());
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Programı aç', click: showWindow }, { type: 'separator' }, { label: 'Tamamen kapat', click: () => app.quit() }]));
+    tray.on('click', showWindow);
+  } else if (!on && tray) { tray.destroy(); tray = null; }
+  if (on && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!on && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
+}
+
 // ---------------------------------------------------------------- pencere
 function createWindow() {
   win = new BrowserWindow({
@@ -194,12 +236,28 @@ function createWindow() {
       win.webContents.executeJavaScript(`{const b=document.createElement('div'); b.textContent='DENEME MODU — örnek veriler, gerçek kayıtlarınız değil'; b.style.cssText='position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:99999;background:#b3261e;color:#fff;padding:6px 14px;border-radius:999px;font:600 12px system-ui;pointer-events:none;opacity:.92'; document.body.appendChild(b);}`).catch(() => {});
     });
   }
-  win.once('ready-to-show', () => { win.maximize(); win.show(); if (process.env.LUME_SHOTS) require('./devshots')(win, process.env.LUME_SHOTS); });
+  const hidden = process.argv.includes(HIDDEN) && !!readConfig().background;
+  win.once('ready-to-show', () => { if (hidden) return; win.maximize(); win.show(); if (process.env.LUME_SHOTS) require('./devshots')(win, process.env.LUME_SHOTS); });
+  if (hidden) win.once('show', () => win.maximize());
+  win.on('query-session-end', () => { quitting = true; });
+  win.on('close', (e) => {
+    if (quitting || !tray) return;
+    e.preventDefault();
+    win.hide();
+    const c = readConfig();
+    if (!c.trayTold) { writeConfig({ ...c, trayTold: true }); tray.displayBalloon({ iconType: 'info', title: 'Program arka planda çalışıyor', content: 'Telefonunuz bağlı kalsın diye kapanmadı. Açmak veya tamamen kapatmak için saatin yanındaki simgeyi kullanın.' }); }
+  });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('focus', async () => {
     try { if (await reloadIfChangedOnDisk()) win.webContents.send('data-reloaded'); } catch (e) { log(e); }
   });
+}
+
+// Telefondan gelen belge: görsel adresleri bu bilgisayardaki dosyalara çevrilir; belge yalnız metin ve görsel gösterebilir
+function phoneDoc(html) {
+  const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src file: data:; style-src \'unsafe-inline\'">';
+  return `<!DOCTYPE html>${csp}${html.replace(/^\s*<!DOCTYPE[^>]*>/i, '')}`.replace(/src="(?:logo\.png|(?:data:,g|\/g)\/([\w-]+\.(?:png|jpe?g|webp)))"/gi, (_m, f) => `src="${pathToFileURL(f ? path.join(imagesDir(), f) : DEFAULT_LOGO).href}"`);
 }
 
 async function renderHidden(html, fn) {
@@ -215,21 +273,40 @@ async function renderHidden(html, fn) {
 }
 
 // ---------------------------------------------------------------- IPC
+// Dosya seçme / kaydetme pencereleri. Telefondan gelen işlemde bunların yerini phone.js'teki karşılıkları alır.
+const desk = {
+  phone: false,
+  path: (p) => String(p || ''),
+  open: async (o) => { const r = await dialog.showOpenDialog(win, o); return r.canceled || !r.filePaths.length ? null : r.filePaths; },
+  save: async (o) => { const r = await dialog.showSaveDialog(win, o); return r.canceled || !r.filePath ? null : r.filePath; },
+  done: (p) => shell.showItemInFolder(p),
+};
+const channels = new Map();
+async function guarded(channel, fn, args, io) {
+  try {
+    return { ok: true, data: await fn(args || {}, io) };
+  } catch (err) {
+    if (err instanceof UserError) return { ok: false, error: err.message };
+    log(channel, err);
+    return { ok: false, error: 'Beklenmeyen bir hata oluştu. İşlem kaydedilmedi. Ayrıntı hata kaydına yazıldı.' };
+  }
+}
 function handle(channel, fn) {
-  ipcMain.handle(channel, async (_e, args) => {
-    try {
-      return { ok: true, data: await fn(args || {}) };
-    } catch (err) {
-      if (err instanceof UserError) return { ok: false, error: err.message };
-      log(channel, err);
-      return { ok: false, error: 'Beklenmeyen bir hata oluştu. İşlem kaydedilmedi. Ayrıntı hata kaydına yazıldı.' };
-    }
-  });
+  channels.set(channel, fn);
+  ipcMain.handle(channel, (_e, args) => guarded(channel, fn, args, desk));
+}
+// Telefonun kullanabildiği bilgisayar işlemleri. Klasör değiştirme, geri yükleme, kurulum ve telefon ekleme burada yoktur.
+const PHONE_SYS = new Set(['sys.info', 'sys.fileImport', 'sys.slice', 'sys.calcTake', 'sys.slicerStatus', 'sys.slicedStore', 'sys.imageExport', 'sys.catalogExport', 'sys.catalogImport', 'sys.chooseImage', 'sys.saveImageData',
+  'sys.stlAnalyze', 'sys.stlThumb', 'sys.stlCancel', 'sys.stlAdvise', 'sys.stlRisk', 'sys.stlExport', 'sys.modelColors', 'sys.export', 'sys.print', 'sys.backupNow', 'sys.backups']);
+function phoneCall(kind, name, args, io, actor) {
+  const fn = kind === 'api' ? channels.get('api') : PHONE_SYS.has(name) ? channels.get(name) : null;
+  if (!fn) return Promise.resolve({ ok: false, error: 'Bu işlem yalnız bilgisayardan yapılır.' });
+  return phoneActor.run(actor, () => guarded(name, fn, kind === 'api' ? { method: name, args } : args, io));
 }
 
 function registerIpc() {
   handle('api', async ({ method, args }) => {
-    const fn = api[method];
+    const fn = Object.prototype.hasOwnProperty.call(api, method) ? api[method] : null;
     if (typeof fn !== 'function') throw new UserError('Bilinmeyen işlem: ' + method);
     // Kalıcı silme: önce engel kontrolü, sonra silme öncesi yedek; yedek doğrulanamazsa silinmez.
     if (/\.delete$/.test(method)) {
@@ -242,7 +319,7 @@ function registerIpc() {
     return fn(args || {});
   });
 
-  handle('sys.info', () => ({
+  handle('sys.info', (_a, io) => (io.phone ? { version: app.getVersion(), host: os.hostname() } : {
     version: app.getVersion(),
     dataDir, dbFile: dbPath(),
     imagesUrl: pathToFileURL(imagesDir()).href + '/',
@@ -253,21 +330,68 @@ function registerIpc() {
   }));
 
   // Okuma ve hesaplar ayrı iş parçacığında yapılır (modelservice.js); büyük modellerde pencere donmaz.
-  const models = createModelService({ modelsDir, thumbsDir: () => path.join(app.getPath('userData'), 'onizleme'), log });
+  const models = createModelService({ modelsDir, thumbsDir: () => path.join(app.getPath('userData'), 'onizleme'), slicesDir: () => path.join(app.getPath('userData'), 'dilimleme'), log });
+  app.once('will-quit', () => models.stopAll());
   const jobOf = (o) => (o && o.job ? String(o.job) : null);
-  // ---- dilimlenmiş dosya (G-code / .gcode.3mf): dilimleyicinin süre ve gram sonuçları (isteğe bağlı)
-  handle('sys.slicedImport', async (opts) => {
-    let file = opts && opts.path;
-    if (!file) {
-      const r = await dialog.showOpenDialog(win, { title: 'Dilimlenmiş dosya seç (G-code veya .gcode.3mf)', properties: ['openFile'], filters: [{ name: 'Dilimlenmiş dosya (G-code, .gcode.3mf)', extensions: ['gcode', 'gco', 'g', '3mf'] }, { name: 'Tüm dosyalar', extensions: ['*'] }] });
-      if (r.canceled || !r.filePaths[0]) return null;
-      file = r.filePaths[0];
+  // Tek dosya düğmesi (0.23.0): modeller ve dilimlenmiş dosyalar aynı yerden seçilir, türü içeriğinden anlaşılır
+  handle('sys.filePick', (_a, io) => io.open({ title: 'Ürün dosyalarını seçin (birden çok seçebilirsiniz)', properties: ['openFile', 'multiSelections'], filters: [{ name: '3B model ve dilimlenmiş dosyalar', extensions: ['3mf', 'stl', 'step', 'stp', 'gcode', 'gco', 'g'] }] }));
+  // { model, sliced }: model = 3B model (saklanır ve ölçülür), sliced = dosyada hazır duran dilimleyici sonucu. İkisi birden olabilir.
+  handle('sys.fileImport', async (opts, io) => {
+    const src = io.path(opts.path);
+    const base = path.basename(src);
+    const gcode = /\.(gcode|gco|g)$/i.test(src);
+    if (!gcode && !/\.(3mf|stl|step|stp)$/i.test(src)) throw new UserError(`${base}: yalnızca .3mf, .stl, .step, .stp ve .gcode dosyası eklenebilir.`);
+    if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw new UserError(`${base}: dosya bulunamadı.`);
+    if (fs.statSync(src).size > stlStore.MAX_SLICED) throw new UserError(`${base}: dosya çok büyük (1 GB üstü).`);
+    let sliced = null; let model = null;
+    if (gcode || /\.3mf$/i.test(src)) {
+      try { sliced = await models.sliced(src, base); } catch (e) { if (gcode || e.code !== 'UNSLICED') throw e; }
+      if (sliced && !sliced.plates.length) { if (gcode) throw new UserError(`${base}: dosyada dilimlenmiş tabla bulunamadı.`); sliced = null; }
     }
-    const size = fs.statSync(file).size;
-    if (size > 1024 * 1024 * 1024) throw new UserError('Dosya çok büyük (1 GB üstü).');
-    const res = await models.sliced(file, path.basename(file));
-    if (!res.plates.length) throw new UserError('Dosyada dilimlenmiş plaka bulunamadı.');
-    return res;
+    if (!gcode) {
+      try { model = await models.importFile(src, api['stl.params'](opts), jobOf(opts), { small: !!opts.small }); } catch (e) { if (!sliced || e.cancelled || e.code !== 'NO_MODEL') throw e; }
+    }
+    if (sliced) sliced.files = [model ? { name: base, file: model.file } : { name: base, path: opts.path }];
+    return { name: base, model, sliced };
+  });
+  // Gram ve süreyi dilimleyiciye hesaplatır. Yapılamazsa { ok: false, reason }; çağıran tahmini gösterir.
+  handle('sys.slice', async (o) => {
+    const s = models.slicer();
+    if (!s.available) return { ok: false, reason: `Bu bilgisayarda ${s.name} bulunamadı`, missing: true };
+    if (api['settings.get']().slice_engine === 'off') return { ok: false, reason: 'Dilimleyiciyle hesaplama Ayarlar\'dan kapatılmış', missing: true };
+    try {
+      if (o.project) return { ok: true, ...(await models.sliceProject(o.file, { name: String(o.name || o.file), plates: (Array.isArray(o.plates) ? o.plates : []).map(Number).filter((n) => n > 0), job: jobOf(o) })) };
+      const list = api['printers.list']({ includeInactive: true });
+      const printer = list.find((p) => p.id === Number(o.printer_id)) || list.find((p) => p.active);
+      if (!printer) return { ok: false, reason: 'Yazıcı seçilmemiş' };
+      return { ok: true, ...(await models.sliceModel(o.file, { params: api['stl.params'](o), printer, support: !!o.support, name: String(o.name || 'model'), job: jobOf(o) })) };
+    } catch (e) {
+      if (e.cancelled) throw new UserError(e.message);
+      log('dilimleyici sonucu alınamadı', o.file, e.message);
+      return { ok: false, reason: e.message };
+    }
+  });
+  handle('sys.slicerStatus', () => models.slicer());
+  // Dilimlenmiş dosyanın özgün hâlini ürünle saklar (yol verilmezse seçtirir); sys.stlExport ile geri indirilir
+  handle('sys.slicedStore', async (opts, io) => {
+    const file = opts.path ? io.path(opts.path) : (await io.open({ title: 'Ürünle saklanacak dilimlenmiş dosyayı seç', properties: ['openFile'], filters: [{ name: 'Dilimlenmiş dosya (G-code, .gcode.3mf)', extensions: ['gcode', 'gco', 'g', '3mf'] }] }) || [])[0];
+    return file ? stlStore.storeSliced(file, modelsDir()) : null;
+  });
+  // Yüklenmiş görseli kullanıcının seçtiği yere kopyalar
+  handle('sys.imageExport', async ({ file, name }, io) => {
+    const src = stlStore.imagePath(file, imagesDir());
+    const ext = path.extname(src).toLowerCase();
+    const to = await io.save({ title: 'Görseli kaydet', defaultPath: path.join(app.getPath('downloads'), stlStore.safeName(String(name || 'görsel').replace(/[\\/]/g, '-'), ext)), filters: [{ name: 'Görsel', extensions: [ext.slice(1)] }] });
+    if (!to) return null;
+    if (path.resolve(to) !== path.resolve(src)) fs.copyFileSync(src, to);
+    return to;
+  });
+  // Yazıcı kataloğunu içe aktarılabilir CSV olarak kaydeder
+  handle('sys.catalogExport', async (_a, io) => {
+    const to = await io.save({ title: 'Yazıcı kataloğunu kaydet', defaultPath: path.join(app.getPath('downloads'), 'yazici-katalogu.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    if (!to) return null;
+    fs.writeFileSync(to, require('./catalog').toCatalogCsv(api['printerCatalog.list']({})), 'utf8');
+    return to;
   });
   // ---- güncelleme: İndirilenler / Masaüstü / seçilen klasörde daha yeni kurulum dosyası var mı?
   const verGt = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
@@ -304,10 +428,9 @@ function registerIpc() {
     return r.filePaths[0];
   });
   handle('sys.resetUpdateDir', () => { const c = readConfig(); delete c.updateDir; writeConfig(c); return null; });
-  handle('sys.chooseImage', async (o) => {
-    const r = await dialog.showOpenDialog(win, { title: (o && o.title) || 'Ürün görseli seç', properties: ['openFile'], filters: [{ name: 'Görseller', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const src = r.filePaths[0];
+  handle('sys.chooseImage', async (o, io) => {
+    const src = (await io.open({ title: o.title || 'Ürün görseli seç', properties: ['openFile'], filters: [{ name: 'Görseller', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] }) || [])[0];
+    if (!src) return null;
     const ext = path.extname(src).toLowerCase();
     if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) throw new UserError('Yalnızca JPG, PNG veya WEBP görsel yüklenebilir.');
     if (fs.statSync(src).size > 15 * 1024 * 1024) throw new UserError('Görsel 15 MB\'tan büyük olamaz.');
@@ -317,13 +440,6 @@ function registerIpc() {
   });
 
   // ------------------------------------------------ STL
-  // Model dosyası seçtirir (montaj parçaları için birden çok seçilebilir). Vazgeçilirse null.
-  handle('sys.stlPick', async () => {
-    const r = await dialog.showOpenDialog(win, { title: 'STL, 3MF veya STEP dosyası seç (birden çok seçebilirsiniz)', properties: ['openFile', 'multiSelections'], filters: [{ name: '3B model (STL, 3MF, STEP)', extensions: ['stl', '3mf', 'step', 'stp'] }] });
-    return r.canceled || !r.filePaths.length ? null : r.filePaths;
-  });
-  // Tek dosyayı okur, kopyalar ve analiz eder
-  handle('sys.stlImport', (opts) => models.importFile(opts.path, api['stl.params'](opts), jobOf(opts)));
   handle('sys.stlAnalyze', (opts) => models.analyze(opts.file, api['stl.params'](opts), jobOf(opts)));
   handle('sys.stlThumb', (opts) => models.thumb(opts.file, opts.rotate || 'none'));
   // Arayüzün başlattığı bir model işini durdurur (pencere kapandı, başka yön seçildi, vazgeçildi)
@@ -346,22 +462,21 @@ function registerIpc() {
   // Renklendirme: modelin tamamı (döndürülmüş), gövde etiketleri ve 3MF'teki filament/boyama bilgisi
   handle('sys.modelColors', (opts) => models.colors(opts.file, opts.rotate || 'none', jobOf(opts)));
   // Kayıtlı STL'yi kullanıcının seçtiği yere orijinal adıyla kopyalar (programdaki dosya silinmez)
-  handle('sys.stlExport', async ({ file, name }) => {
+  handle('sys.stlExport', async ({ file, name }, io) => {
     const dirs = { modelsDir: modelsDir(), archiveDirs: [path.join(backupsDir(), MODEL_ARCHIVE), path.join(dataDir, BACKUPS, MODEL_ARCHIVE)] };
     stlStore.locateStl(file, dirs); // dosya yoksa pencere açılmadan söylenir
     const ext = path.extname(String(file)).slice(1).toLowerCase() || 'stl';
-    const label = { stl: 'STL', '3mf': '3MF', step: 'STEP', stp: 'STEP' }[ext] || 'Model';
-    const r = await dialog.showSaveDialog(win, { title: `${label} dosyasını kaydet`, defaultPath: path.join(app.getPath('downloads'), stlStore.safeName(name, '.' + ext)), filters: [{ name: `${label} modeli`, extensions: [ext] }] });
-    if (r.canceled || !r.filePath) return null;
-    const res = stlStore.exportStl(file, r.filePath, dirs);
-    log('STL indirildi', file, '→', r.filePath, '(' + res.source + ')');
+    const label = { stl: 'STL', '3mf': '3MF', step: 'STEP', stp: 'STEP', gcode: 'G-code', gco: 'G-code', g: 'G-code' }[ext] || 'Model';
+    const to = await io.save({ title: `${label} dosyasını kaydet`, defaultPath: path.join(app.getPath('downloads'), stlStore.safeName(name, '.' + ext)), filters: [{ name: `${label} modeli`, extensions: [ext] }] });
+    if (!to) return null;
+    const res = stlStore.exportStl(file, to, dirs);
+    log('Dosya indirildi', file, '→', io.phone ? 'telefon' : to, '(' + res.source + ')');
     return res;
   });
   // Yazıcı kataloğu CSV'si seç ve içe aktar (yalnızca katalogda olmayan modeller eklenir)
-  handle('sys.catalogImport', async () => {
-    const r = await dialog.showOpenDialog(win, { title: 'Yazıcı kataloğu CSV dosyası seç', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const src = r.filePaths[0];
+  handle('sys.catalogImport', async (_a, io) => {
+    const src = (await io.open({ title: 'Yazıcı kataloğu CSV dosyası seç', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] }) || [])[0];
+    if (!src) return null;
     if (fs.statSync(src).size > 5 * 1024 * 1024) throw new UserError('CSV dosyası 5 MB\'tan büyük olamaz.');
     return api['printerCatalog.import']({ text: fs.readFileSync(src, 'utf8') });
   });
@@ -375,17 +490,17 @@ function registerIpc() {
     return name;
   });
 
-  handle('sys.export', async ({ type, from, to, format }) => {
+  handle('sys.export', async ({ type, from, to, format }, io) => {
     const table = api['reports.table']({ type, from, to });
     const s = api['settings.get']();
     const base = `${table.title} ${from} ${to}`.replace(/[\\/:*?"<>|]/g, '-');
     const ext = { xlsx: 'xlsx', csv: 'csv', pdf: 'pdf' }[format];
     if (!ext) throw new UserError('Geçersiz dosya biçimi.');
-    const r = await dialog.showSaveDialog(win, { title: 'Raporu kaydet', defaultPath: path.join(app.getPath('documents'), `${base}.${ext}`), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
-    if (r.canceled || !r.filePath) return null;
+    const file = await io.save({ title: 'Raporu kaydet', defaultPath: path.join(app.getPath('documents'), `${base}.${ext}`), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    if (!file) return null;
     const meta = { business: s.business_name, from, to, created: nowTs(), logoPath: businessLogoPath(s) };
-    if (format === 'xlsx') await buildXlsx(table, meta, r.filePath);
-    else if (format === 'csv') fs.writeFileSync(r.filePath, buildCsv(table, meta), 'utf8');
+    if (format === 'xlsx') await buildXlsx(table, meta, file);
+    else if (format === 'csv') fs.writeFileSync(file, buildCsv(table, meta), 'utf8');
     else {
       const html = buildReportHtml(table, meta);
       const pdf = await renderHidden(html, (w) => w.webContents.printToPDF({
@@ -394,21 +509,23 @@ function registerIpc() {
         footerTemplate: `<div style="font-size:8px;width:100%;text-align:center;color:#5E1FB8">${meta.business} — Sayfa <span class="pageNumber"></span> / <span class="totalPages"></span></div>`,
         margins: { top: 0.4, bottom: 0.6, left: 0.4, right: 0.4 },
       }));
-      fs.writeFileSync(r.filePath, pdf);
+      fs.writeFileSync(file, pdf);
     }
-    shell.showItemInFolder(r.filePath);
-    return r.filePath;
+    io.done(file);
+    return file;
   });
 
-  handle('sys.print', async ({ html, pdf, filename }) => {
+  handle('sys.print', async ({ html, pdf, filename }, io) => {
     if (typeof html !== 'string' || html.length > 5_000_000) throw new UserError('Yazdırılacak belge geçersiz.');
-    if (pdf) {
-      const r = await dialog.showSaveDialog(win, { title: 'PDF kaydet', defaultPath: path.join(app.getPath('documents'), (filename || 'belge').replace(/[\\/:*?"<>|]/g, '-') + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-      if (r.canceled || !r.filePath) return null;
+    if (io.phone) html = phoneDoc(html);
+    // Telefonda "Yazdır" da PDF verir; oradan paylaşılır veya yazdırılır
+    if (pdf || io.phone) {
+      const to = await io.save({ title: 'PDF kaydet', defaultPath: path.join(app.getPath('documents'), String(filename || 'belge').replace(/[\\/:*?"<>|]/g, '-') + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+      if (!to) return null;
       const buf = await renderHidden(html, (w) => w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 } }));
-      fs.writeFileSync(r.filePath, buf);
-      shell.showItemInFolder(r.filePath);
-      return r.filePath;
+      fs.writeFileSync(to, buf);
+      io.done(to);
+      return to;
     }
     return renderHidden(html, (w) => new Promise((resolve) => w.webContents.print({ printBackground: true }, (ok, reason) => resolve(ok || reason === 'cancelled'))));
   });
@@ -471,13 +588,115 @@ function registerIpc() {
     return dataDir;
   });
 
+  // Telefonda kaydedilen ürünün bitmemiş dilimleme işleri bilgisayardaki sıraya geçer (calc.js)
+  handle('sys.calcTake', ({ product_id, name, tasks }) => {
+    if (!Number.isInteger(product_id) || !Array.isArray(tasks) || !tasks.length || tasks.length > 200 || !tasks.every((t) => t && typeof t.file === 'string')) throw new UserError('Hesap işi geçersiz.');
+    if (!win || win.isDestroyed()) return false;
+    win.webContents.send('calc-take', { product_id, name: String(name || ''), tasks });
+    return true;
+  });
+
+  // ---- ürün dosyalarının Drive yedeği (Ayarlar → Veri ve yedekleme)
+  const driveStatus = () => ({ ...mirror.status(), found: findDrive(os.homedir()) });
+  handle('sys.driveStatus', driveStatus);
+  handle('sys.driveChoose', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Ürün dosyalarının yedekleneceği klasörü seçin', defaultPath: readConfig().driveDir || findDrive(os.homedir()) || undefined, properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const dir = inDrive(path.resolve(r.filePaths[0])); const own = path.resolve(dataDir);
+    if (dir === own || dir.startsWith(own + path.sep)) throw new UserError('Bu klasör programın kendi veri klasörünün içinde. Google Drive\'dan başka bir klasör seçin.');
+    // Yazılamayan yer (ör. Drive'ın üst dizini) kopyalama başlamadan söylenir
+    try { fs.rmdirSync(fs.mkdtempSync(path.join(dir, '~katman-'))); } catch (e) { log('Drive klasörüne yazılamadı', dir, e); throw new UserError('Bu klasöre dosya yazılamıyor. Google Drive\'da "Drive\'ım" klasörünü veya onun içindeki bir klasörü seçin.'); }
+    writeConfig({ ...readConfig(), driveDir: dir });
+    mirror.now();
+    return dir;
+  });
+  handle('sys.driveNow', async () => { await mirror.now(); return driveStatus(); });
+  handle('sys.driveOff', () => { const c = readConfig(); delete c.driveDir; writeConfig(c); mirror.now(); return true; });
+
+  // ---- telefon bağlantısı (Ayarlar → Telefon)
+  handle('sys.phoneStatus', async () => ({ ...(await phone.status()), background: !!readConfig().background, tokenUrl: TOKEN_URL }));
+  handle('sys.background', ({ on }) => { writeConfig({ ...readConfig(), background: !!on }); applyBackground(); return !!on; });
+  handle('sys.relayInstall', async ({ token }) => {
+    const name = (readConfig().relay || {}).name || `atolye-${crypto.randomBytes(5).toString('hex')}`;
+    const key = crypto.randomBytes(32).toString('base64url');
+    const host = await installRelay({ token: String(token || '').trim(), name, key, random: crypto.randomBytes(4).toString('hex'), code: fs.readFileSync(path.join(__dirname, '../kopru/worker.mjs'), 'utf8') });
+    if (!HOST.test(host)) throw new UserError('Cloudflare beklenmeyen bir adres verdi: ' + host);
+    writeConfig({ ...readConfig(), relay: { name, host, key: lockText(key) }, background: true });
+    applyBackground();
+    await phone.enable();
+    bridge.restart();
+    phone.changed(null); // bağlı telefonlar yeni adresi öğrensin
+    return host;
+  });
+  handle('sys.relayOff', () => { const c = readConfig(); writeConfig({ ...c, relay: c.relay ? { name: c.relay.name } : undefined }); bridge.restart(); return true; });
+  handle('sys.phoneAdd', async () => {
+    const r = await phone.add();
+    bridge.start();
+    const qr = require('qrcode-generator')(0, 'M');
+    qr.addData(r.url);
+    qr.make();
+    return { ...r, qr: qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true }) };
+  });
+  handle('sys.phoneRemove', ({ id }) => { phone.remove(String(id || '')); return true; });
+  handle('sys.phoneOff', async () => { await phone.off(); bridge.stop(); });
   handle('sys.openFolder', ({ which }) => {
-    const p = which === 'backups' ? backupsDir() : which === 'log' ? app.getPath('userData') : dataDir;
-    fs.mkdirSync(p, { recursive: true });
+    const drive = inDrive(readConfig().driveDir);
+    if (which === 'drive' && !(drive && fs.existsSync(drive))) throw new UserError('Klasöre ulaşılamıyor. Google Drive programı açık mı?');
+    const p = which === 'backups' ? backupsDir() : which === 'log' ? app.getPath('userData') : which === 'drive' ? drive : dataDir;
+    if (which !== 'drive') fs.mkdirSync(p, { recursive: true });
     shell.openPath(p);
     return true;
   });
   handle('sys.openExternal', ({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
+}
+
+// ---------------------------------------------------------------- telefon
+// iPhone ana ekranı saydam köşeleri siyah gösterir: telefon simgesi beyaz zemine oturtulur
+function whiteIcon(file) {
+  const img = nativeImage.createFromPath(file);
+  const b = img.toBitmap(); // BGRA, saydamlıkla çarpılmış
+  for (let i = 0; i < b.length; i += 4) { const w = 255 - b[i + 3]; for (let k = 0; k < 3; k++) b[i + k] = Math.min(255, b[i + k] + w); b[i + 3] = 255; }
+  return nativeImage.createFromBitmap(b, img.getSize()).toPNG();
+}
+// Telefon anahtarları ve aracı sunucunun parolası bu Windows kullanıcısına bağlı şifrelenir; dosya başka bilgisayara kopyalanırsa işe yaramaz
+const sealed = () => { try { return safeStorage.isEncryptionAvailable(); } catch (_) { return false; } };
+const lockText = (s) => (sealed() ? 'win:' + safeStorage.encryptString(s).toString('base64') : 'acik:' + s);
+const openText = (s) => (s.startsWith('win:') ? safeStorage.decryptString(Buffer.from(s.slice(4), 'base64')) : s.replace(/^acik:/, ''));
+const phonesChanged = () => { if (win && !win.isDestroyed()) win.webContents.send('phone-changed'); };
+function startMirror() {
+  mirror = createMirror({
+    dir: () => inDrive(readConfig().driveDir || null), log,
+    stateFile: () => path.join(dataDir, 'drive-yedegi.json'),
+    products: () => db.all('SELECT p.id, p.code, p.name, c.name AS category, p.stl_file, p.stl_name, p.stl_parts, p.sliced, p.image FROM products p LEFT JOIN categories c ON c.id = p.category_id'),
+    models: () => [modelsDir(), path.join(backupsDir(), MODEL_ARCHIVE), path.join(dataDir, BACKUPS, MODEL_ARCHIVE)],
+    images: imagesDir,
+    onStatus: () => { if (win && !win.isDestroyed()) win.webContents.send('drive-changed', mirror ? mirror.status() : null); },
+  });
+  mirror.now();
+  app.once('will-quit', () => { mirror.stop(); });
+}
+function startPhone() {
+  let ui = null;
+  let secret = null; // çözülmüş parola; her denemede yeniden çözülmez
+  const relayConfig = () => {
+    const r = readConfig().relay;
+    if (!r || !r.host || !HOST.test(r.host)) return null;
+    if (!secret || secret.locked !== r.key) { try { secret = { locked: r.key, key: openText(r.key) }; } catch (e) { log('aracı sunucunun parolası okunamadı', e); return null; } }
+    return { host: r.host, key: secret.key };
+  };
+  bridge = createBridge({ config: relayConfig, port: () => phone.port, log, onState: phonesChanged });
+  phone = createPhone({
+    dir: () => app.getPath('userData'), imagesDir, log, version: app.getVersion(), call: phoneCall,
+    ui: () => ui || (ui = buildUi({ icon: whiteIcon(path.join(__dirname, '../../assets/icon.png')), logo: DEFAULT_LOGO })),
+    door: doorFiles,
+    database: () => db.exportBytes(),
+    apk: () => [path.join(process.resourcesPath || '', 'telefon', 'Katman.apk'), path.join(__dirname, '../../dist/telefon/Katman.apk')].find((p) => fs.existsSync(p)) || null,
+    encrypt: lockText, decrypt: openText, onDevices: phonesChanged,
+    relay: () => (bridge.host ? { host: bridge.host, on: bridge.on } : null),
+  });
+  phone.resume().then(() => { if (phone.port) bridge.start(); }).catch((e) => { log('Telefon bağlantısı açılamadı', e); });
+  powerMonitor.on('resume', () => bridge.restart());
+  app.once('will-quit', () => { bridge.stop(); phone.stop(); });
 }
 
 // ---------------------------------------------------------------- başlatma
@@ -492,7 +711,8 @@ else {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', showWindow);
+  app.on('before-quit', () => { quitting = true; });
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     const cfg = readConfig();
@@ -512,8 +732,12 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (!checkLock()) return;
     registerIpc();
+    startPhone();
+    startMirror();
+    applyBackground();
     createWindow();
     autoBackup();
+    setInterval(autoBackup, 60 * 60 * 1000); // günlerce açık kalan program da her gün bir kez yedek alır
   });
   app.on('window-all-closed', () => { releaseLock(); app.quit(); });
 }

@@ -1,6 +1,6 @@
 'use strict';
 // Yeni sipariş: solda ürün kataloğu, sağda sepet. Sepet sayfadan çıkınca kaybolmaz.
-const newCart = () => ({ client_ref: L.uuid(), items: [], customer: {}, customer_id: null, extras: { order_discount_kurus: 0, shipping_kurus: Number(L.state.settings.default_shipping_kurus) || 0, extra_kurus: 0, extra_label: '' }, due_date: '', priority: 'normal', note: '', status: 'alindi', pay: { amount_kurus: 0, method: 'Havale/EFT', account_id: null } });
+const newCart = () => ({ client_ref: L.uuid(), items: [], customer: {}, customer_id: null, extras: { order_discount_kurus: 0, shipping_kurus: Number(L.state.settings.default_shipping_kurus) || 0, extra_kurus: 0, extra_label: '' }, due_date: '', channel: '', priority: 'normal', note: '', status: 'alindi', pay: { amount_kurus: 0, method: 'Havale/EFT', account_id: null } });
 
 L.pages['yeni-siparis'] = async (view) => {
   if (!L.state.cart) L.state.cart = newCart();
@@ -9,7 +9,7 @@ L.pages['yeni-siparis'] = async (view) => {
 
 // Üretime başlamamış siparişin ürünlerini düzenleme: aynı sepet ekranı, yalnızca ürün ve tutar alanlarıyla.
 L.cartFromOrder = (o) => ({
-  edit_order_id: o.id, order_no: o.order_no, paid_kurus: o.paid_kurus, commission_rate: o.commission_rate,
+  edit_order_id: o.id, order_no: o.order_no, channel: o.channel, paid_kurus: o.paid_kurus, commission_rate: o.commission_rate,
   items: o.items.map((i) => ({ key: L.uuid(), id: i.id, product_id: i.product_id, variant_id: i.variant_id, name: i.name, variant_name: i.variant_name, qty: i.qty, unit_price_kurus: i.unit_price_kurus, unit_cost_kurus: i.unit_cost_kurus, discount_kurus: i.discount_kurus, note: i.note || '', weight_g: i.weight_g, print_minutes: i.print_minutes })),
   extras: { order_discount_kurus: o.order_discount_kurus, shipping_kurus: o.shipping_kurus, extra_kurus: o.extra_kurus, extra_label: o.extra_label || '' },
   customer: {}, pay: {},
@@ -61,6 +61,7 @@ async function cartPage(view, cart, edit) {
           <label class="field c6"><span>Ek ücret açıklaması</span><input type="text" id="extraLabel" placeholder="Hediye paketi, tasarım…"></label>
           <label class="field c6" ${edit ? 'hidden' : ''}><span>Teslim tarihi</span><input type="date" id="dueDate"></label>
           <label class="field c6" ${edit ? 'hidden' : ''}><span>Başlangıç durumu</span><select id="startStatus">${L.state.statuses.filter((x) => !['iptal', 'iade', 'teslim', 'kargoda'].includes(x.key)).map((x) => `<option value="${x.key}">${L.esc(x.label)}</option>`).join('')}</select></label>
+          <label class="field c6" ${edit ? 'hidden' : ''}><span>Satış kanalı</span><select id="channel">${L.channels().map((c) => `<option>${L.esc(c)}</option>`).join('')}</select><small id="channelHelp"></small></label>
           <label class="field c6" ${edit ? 'hidden' : ''}><span>Öncelik</span><select id="priority"><option value="normal">Normal</option><option value="acil">Acil</option></select></label>
           <label class="field c12" ${edit ? 'hidden' : ''}><span>Sipariş notu</span><input type="text" id="orderNote" placeholder="Müşteri isteği, kişiselleştirme…"></label>
         </div>
@@ -89,22 +90,45 @@ async function cartPage(view, cart, edit) {
     grid.innerHTML = list.length ? list.map((p) => `<div class="prod-card" data-p="${p.id}">
       <div class="img">${p.image ? `<img src="${L.imgUrl(p.image)}" alt="">` : L.initial(p.name)}</div>
       <div class="body"><div class="name">${L.esc(p.name)}</div><div class="muted small">${L.esc(p.code)}${p.category_name ? ' · ' + L.esc(p.category_name) : ''}</div>
-      <div class="muted small">${L.num(p.weight_g + p.support_g + p.waste_g, 1)} g · ${L.minutes(p.print_minutes)}${p.variants.length ? ` · ${p.variants.length} seçenek` : ''}</div>
-      <div class="price">${L.money(p.price_kurus)}</div>${p.stock_qty > 0 ? `<div class="small" style="color:var(--teal)">Rafta ${p.stock_qty} adet hazır</div>` : ''}</div></div>`).join('')
+      <div class="muted small">${p.separate ? `Dosyada ${L.plateItems(p).length} ayrı ürün` : `${L.num(p.weight_g + p.support_g + p.waste_g, 1)} g · ${L.minutes(p.print_minutes)}${p.variants.length ? ` · ${p.variants.length} seçenek` : ''}`}</div>
+      <div class="price">${p.separate && L.plateItems(p).length ? L.minMax(L.plateItems(p).map((v) => v.price_kurus ?? p.price_kurus), L.money) : L.money(p.price_kurus)}</div>${p.stock_qty > 0 ? `<div class="small" style="color:var(--teal)">Rafta ${p.stock_qty} adet hazır</div>` : ''}</div></div>`).join('')
       : `<div class="card" style="grid-column:1/-1">${products.length ? L.emptyState('Ürün bulunamadı', 'Aramayı veya kategori filtresini değiştirin.') : L.emptyState('Henüz ürün yok', 'Önce ürün kataloğunuza ürün ekleyin ya da "Katalog dışı ürün" ile devam edin.', '<a class="btn primary" href="#/urunler/yeni">Ürün ekle</a>', 'box')}</div>`;
     L.$$('.prod-card', grid).forEach((c) => { c.onclick = () => addProduct(products.find((p) => p.id === Number(c.dataset.p))); });
   };
   L.$('#pSearch', view).oninput = (e) => { q = e.target.value; drawGrid(); };
 
-  const addLine = (line) => {
+  const addLine = (line, quiet = false) => {
     const same = cart.items.find((i) => i.product_id && i.product_id === line.product_id && i.variant_id === line.variant_id && i.unit_price_kurus === line.unit_price_kurus && !i.note);
     if (same) same.qty += line.qty; else cart.items.push(line);
     drawCart();
-    L.toast(`${line.name}${line.variant_name ? ' (' + line.variant_name + ')' : ''} sepete eklendi.`, 'success', 1600);
+    if (!quiet) L.toast(`${line.name}${line.variant_name ? ' (' + line.variant_name + ')' : ''} sepete eklendi.`, 'success', 1600);
   };
   const addProduct = (p) => {
     const base = { key: L.uuid(), product_id: p.id, name: p.name, qty: 1, discount_kurus: 0, note: '', unit_cost_kurus: p.unit_cost_kurus, weight_g: p.weight_g + p.support_g + p.waste_g, print_minutes: p.print_minutes };
     if (!p.variants.length) { addLine({ ...base, variant_id: null, variant_name: null, unit_price_kurus: p.price_kurus }); return; }
+    // Dosyadaki her ürün ayrı: istenenler adetleriyle birlikte tek seferde eklenir
+    if (p.separate) {
+      const items = p.variants;
+      L.modal({
+        title: p.name,
+        body: `<p class="muted small" style="margin-top:0">Hangileri sipariş ediliyor? Her biri siparişte ayrı satır olur ve ayrı üretilir.</p>
+          ${L.pickList(items.map((v) => ({ ...(L.plateRows({ separate: true, variants: [v] })[0] || { id: v.id, title: v.name, sub: 'Dosyanın tamamı' }), right: L.money(v.price_kurus ?? p.price_kurus) })), { qty: true })}
+          <label class="field mt"><span>Not (kişiselleştirme vb.)</span><input type="text" id="vnote" placeholder="Örn. isim: Elif"></label>`,
+        onOpen: (root) => L.pickBind(root),
+        actions: [{ label: 'Vazgeç' }, { label: 'Sepete ekle', cls: 'primary', onClick: (root) => {
+          let picks;
+          try { picks = L.pickRead(root); } catch (e) { L.toast(e.message, 'error'); return false; }
+          if (!picks.length) { L.toast('En az bir ürün seçin.', 'error'); return false; }
+          for (const x of picks) {
+            const v = items.find((y) => y.id === x.id);
+            addLine({ ...base, key: L.uuid(), variant_id: v.id, variant_name: v.name, unit_price_kurus: v.price_kurus ?? p.price_kurus, qty: x.qty, note: L.$('#vnote', root).value.trim(), ...(v.plate ? { weight_g: v.weight_g, print_minutes: v.print_minutes, unit_cost_kurus: v.unit_cost_kurus } : {}) }, picks.length > 1);
+          }
+          if (picks.length > 1) L.toast(`${picks.length} ürün sepete eklendi.`, 'success', 1600);
+          return true;
+        } }],
+      });
+      return;
+    }
     let chosen = p.variants[0];
     L.modal({
       title: p.name,
@@ -203,6 +227,17 @@ async function cartPage(view, cart, edit) {
   bind('#extraLabel', cart.extras, 'extra_label');
   bind('#dueDate', cart, 'due_date', 'onchange');
   bind('#priority', cart, 'priority', 'onchange');
+  const ch = L.$('#channel', view);
+  if (!cart.channel) cart.channel = L.channels()[0];
+  ch.value = cart.channel;
+  const chHelp = () => {
+    L.$('#channelHelp', view).textContent = {
+      Trendyol: 'Kârdan Trendyol kesintisi düşer: komisyon, hizmet bedeli ve stopaj. Oranlar Pazar yeri fiyatı sayfasındadır. Kargoyu siparişte "Kargoya ödenen" olarak girin.',
+      Dolap: 'Kârdan Dolap kesintisi düşer: satıcı komisyonu ve stopaj. Oranlar Pazar yeri fiyatı sayfasındadır. Kazancınızdan kesilen kargo payını siparişte "Kargoya ödenen" olarak girin.',
+    }[cart.channel] || '';
+  };
+  ch.onchange = () => { cart.channel = ch.value; chHelp(); refreshTotals(); };
+  chHelp();
   bind('#orderNote', cart, 'note');
   bind('#startStatus', cart, 'status', 'onchange');
   bind('#payMethod', cart.pay, 'method', 'onchange');
@@ -219,7 +254,7 @@ async function cartPage(view, cart, edit) {
   const refreshTotals = L.debounce(async () => {
     if (!cart.items.length) { totalsEl.innerHTML = ''; return; }
     try {
-      const t = await L.call('orders.cartTotals', { items: itemsPayload(), ...cart.extras, commission_rate: edit ? cart.commission_rate : undefined, edit_order_id: edit ? cart.edit_order_id : undefined }, { quiet: true });
+      const t = await L.call('orders.cartTotals', { items: itemsPayload(), ...cart.extras, channel: cart.channel, commission_rate: edit ? cart.commission_rate : undefined, edit_order_id: edit ? cart.edit_order_id : undefined }, { quiet: true });
       const paidNow = edit ? cart.paid_kurus : (cart.pay.amount_kurus || 0);
       const rest = t.total_kurus - paidNow;
       const shortHtml = t.shortages && t.shortages.length ? `<div class="note-box stock-short" style="margin-bottom:10px">${L.icon('alert')} <b>Filament stoğu yetmeyebilir</b> <span class="muted small">(diğer açık siparişlerin ayırdığı miktar düşüldü)</span>${t.shortages.map((x) => `<div class="small"><span class="swatch" style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${L.esc(x.color_hex || '#ddd')}"></span> ${L.esc(x.name)}: gerekli ${L.grams(x.need_g)}, kullanılabilir ${L.grams(x.available_g)} → <b class="neg">${L.grams(x.missing_g)} eksik</b></div>`).join('')}<div class="small muted">Raftan verilecek ürünler varsa bu uyarıyı dikkate almayın. Sipariş yine de oluşturulabilir.</div></div>` : '';
@@ -234,7 +269,7 @@ async function cartPage(view, cart, edit) {
         ${edit && rest < 0 ? `<div class="note-box mt-s">Tahsil edilen tutar yeni toplamdan ${L.money(-rest)} fazla. Kaydettikten sonra gerekirse "Para iadesi" ile müşteriye iade kaydı girin.</div>` : ''}
         <div class="profit-box"><div class="row"><b>İşletmeye özel</b><span class="spacer"></span><span class="muted">müşteriye gösterilmez</span></div>
           <div class="sum-row"><span>Tahmini maliyet</span><span>${L.money(t.cost_kurus)}</span></div>
-          ${t.commission_kurus ? `<div class="sum-row"><span>Satış komisyonu (%${L.num(t.commission_rate, 1)})</span><span>${L.money(t.commission_kurus)}</span></div>` : ''}
+          ${t.commission_kurus ? `<div class="sum-row"><span>${L.esc(L.feeLabel(cart.channel))} (${L.feeText(t)})</span><span>${L.money(t.commission_kurus)}</span></div>` : ''}
           <div class="sum-row"><span>Tahmini kâr</span><b class="${t.profit_kurus >= 0 ? 'pos' : 'neg'}">${L.money(t.profit_kurus)} (${L.pct(t.margin)})</b></div>
           <div class="sum-row"><span>Filament / baskı süresi</span><span>${L.grams(t.weight_g)} · ${L.minutes(t.print_minutes)}</span></div></div>`;
     } catch (e) { totalsEl.innerHTML = `<div class="note-box">${L.esc(e.message)}</div>`; }
@@ -275,7 +310,7 @@ async function cartPage(view, cart, edit) {
         ship: { name: [c.first_name, c.last_name].filter((x) => String(x || '').trim()).join(' '), phone: c.phone, city: c.city, district: c.district, address: c.address },
         items: itemsPayload(),
         ...cart.extras,
-        due_date: cart.due_date || null, priority: cart.priority, note: cart.note, status: cart.status,
+        due_date: cart.due_date || null, channel: cart.channel, priority: cart.priority, note: cart.note, status: cart.status,
         initial_payment: cart.pay.amount_kurus > 0 ? { amount_kurus: cart.pay.amount_kurus, method: cart.pay.method, account_id: cart.pay.account_id } : null,
       });
       L.toast(`Sipariş oluşturuldu: ${res.order_no || ''}`, 'success');

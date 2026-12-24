@@ -164,7 +164,7 @@ hr.sep { border: 0; border-top: 1px dashed var(--line-strong); margin: 12px 0; }
 .field > span { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .field > span b { color: var(--red); font-weight: 600; }
 .field small { color: var(--muted); font-size: 11.5px; }
-input[type=text], input[type=number], input[type=date], input[type=tel], input[type=email], input[type=search], select, textarea {
+input[type=text], input[type=number], input[type=date], input[type=tel], input[type=email], input[type=search], input[type=password], select, textarea {
   width: 100%; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); outline: none; min-width: 0; }
 textarea { resize: vertical; min-height: 70px; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -299,7 +299,21 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .status-steps button { border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); background: color-mix(in srgb, var(--c) 8%, var(--surface)); color: color-mix(in srgb, var(--c) 55%, var(--text)); padding: 6px 11px; border-radius: 999px; cursor: pointer; font-size: 12.5px; font-weight: 600; }
 .status-steps button.cur { background: var(--c); color: #fff; }
 .status-steps button:disabled { opacity: .35; cursor: not-allowed; }
+/* Uzun ve boşluksuz adlar (dosya adından gelen ürünler) kutudan taşmaz, alt satıra iner */
+.cost-table td:first-child, .bar-list .item > span, .kcard, .order-prods > span:last-child, .modal-head h2 { overflow-wrap: anywhere; }
+.order-prods > span:last-child, .prod-cell { min-width: 130px; }
+.prod-cell { overflow-wrap: anywhere; }
 .cost-table td { padding: 4px 0; }
+.cost-table td + td { padding-left: 14px; }
+.fixed-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 190px) auto; gap: 10px; align-items: center; margin-bottom: 8px; }
+.cost-set { align-items: start; }
+.cost-side { position: sticky; top: 0; }
+.cost-side > .card { max-height: calc(100vh - 110px); overflow-y: auto; }
+.cost-side .cost-table { font-size: 13px; }
+.cost-side .cost-table td { padding-top: 2px; padding-bottom: 2px; }
+.cost-set input[readonly] { background: var(--surface-2); color: var(--muted); }
+@media (max-width: 1250px) { .cost-side { position: static; } .cost-side > .card { max-height: none; } }
+.cost-table .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cost-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .cost-table tr.total td { border-top: 1px solid var(--line); font-weight: 700; padding-top: 8px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
@@ -335,7 +349,13 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .stl-drop { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1.5px dashed var(--accent-2); border-radius: 14px; background: linear-gradient(135deg, var(--accent-soft), var(--surface)); cursor: pointer; transition: border-color .12s, background .12s; }
 .stl-drop > svg { width: 34px; height: 34px; color: var(--accent); stroke: currentColor; flex: none; }
 .stl-drop > div { flex: 1; }
-#stlBox.drag .stl-drop, #stlBox.drag .stl-card { border-color: var(--accent); background: var(--accent-soft); }
+/* Tek dosya alanı: bütün kutu bırakma yeridir */
+.file-zone { display: flex; flex-direction: column; gap: 10px; margin-bottom: 6px; border-radius: 14px; }
+.file-zone > div:empty { display: none; }
+.file-zone.drag { outline: 2px dashed var(--accent); outline-offset: 4px; background: var(--accent-soft); }
+.file-acts { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.stl-drop > .file-acts { flex: none; }
+.file-bar { gap: 10px; }
 .stl-card { display: flex; gap: 14px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 .stl-card canvas, .stl-missing { width: 220px; height: 160px; border-radius: 10px; background: linear-gradient(180deg, var(--surface), var(--accent-soft)); flex: none; }
 .stl-missing { display: grid; place-items: center; text-align: center; padding: 10px; }
@@ -348,7 +368,6 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .stl-qty input { width: 64px; padding: 5px 8px; }
 .stl-total { padding: 10px 12px; border: 1px dashed var(--accent-2); border-radius: 14px; background: var(--accent-soft); align-items: center; }
 .stl-total .stl-chips { margin-top: 6px; }
-#stlBox.drag .stl-total { border-color: var(--accent); border-style: solid; }
 .stl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .stl-chips span { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 5px 9px; font-size: 12.5px; font-weight: 600; }
 .stl-chips em { display: block; font-style: normal; font-weight: 500; font-size: 11px; color: var(--muted); }
@@ -360,6 +379,9 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .stl-busy[hidden] { display: none; }
 .stl-busybar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 10px; border: 1px solid var(--accent-2); border-radius: 14px; background: var(--accent-soft); }
 .stl-busybar > div { flex: 1; min-width: 0; }
+.calc-host:empty { display: none; }
+.calc-bar.float { position: fixed; right: 20px; bottom: 20px; z-index: 60; width: min(440px, calc(100vw - 40px)); margin: 0; background: var(--surface); box-shadow: var(--shadow-lg, 0 12px 40px rgba(20, 10, 50, .28)); }
+.calc-wait { color: var(--accent-ink); font-weight: 600; }
 .stl-busybar b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stl-busybar .spin { width: 22px; height: 22px; border-color: var(--line-strong); border-top-color: var(--accent); }
 .stl-hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--surface) 80%, transparent); padding: 3px 8px; border-radius: 8px; }
@@ -382,6 +404,24 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .jcard.running { background: color-mix(in srgb, var(--blue) 7%, var(--surface)); cursor: default; }
 .jcard .top a { color: inherit; font-weight: 600; }
 .job-warn { margin-top: 6px; font-size: 11.5px; color: var(--red); display: flex; gap: 5px; align-items: flex-start; line-height: 1.3; }
+.job-plates { margin-top: 6px; font-size: 12px; }
+.job-plates summary { cursor: pointer; line-height: 1.5; }
+.job-plates progress { display: block; width: 100%; height: 5px; margin-top: 3px; appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: var(--line); }
+.job-plates progress::-webkit-progress-bar { background: var(--line); }
+.job-plates progress::-webkit-progress-value { background: var(--green); }
+.job-plates ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.job-plates li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.job-plates li.cur { border-color: var(--blue); }
+.job-plates li.done { background: transparent; }
+.job-plates li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.job-plates li > div > .muted { display: block; }
+.job-plates li img { width: 32px; height: 32px; object-fit: contain; border-radius: 6px; background: #1d1f24; flex: none; }
+.job-plates li .btn { flex: none; }
+.job-plate-colors { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
+.job-plate-colors .swatch { width: 10px; height: 10px; }
+.job-plate-ok { color: var(--green); flex: none; }
+.job-plate-ok svg { width: 16px; height: 16px; stroke: currentColor; }
+.job-plate-run { color: var(--blue); flex: none; }
 .job-recipe { margin-top: 6px; font-size: 12px; }
 .job-recipe summary { cursor: pointer; line-height: 1.5; }
 .job-recipe-sum { display: block; color: var(--muted); }
@@ -435,13 +475,51 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 /* dilimlenmiş dosyadan doldurma */
 .sliced-box{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;margin-bottom:10px;border:1px dashed var(--line-strong);border-radius:10px;background:var(--surface-2)}
 .sliced-box .muted{flex:1;min-width:220px}
-.sliced-sum{display:flex;gap:8px;flex-wrap:wrap}
-.sliced-sum span{display:flex;flex-direction:column;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);min-width:110px}
-.sliced-sum em{font-style:normal;font-size:11px;color:var(--muted)}
-.sliced-sum b{font-size:16px}
+/* Dosyadaki ürünler: her satır bir tabla, ayrı satılır ve üretilir */
+.plate-prod{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.plate-prod>img,.pick-row img{width:56px;height:56px;object-fit:contain;border-radius:10px;background:#1d1f24;flex:none}
+.pp-no{display:grid;place-items:center;width:56px;height:56px;flex:none;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:18px}
+.pp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.pp-main [hidden]{display:none}
+.pick-list{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto;padding:2px}
+.pick-row{display:flex;align-items:center;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.pick-row:has([data-pid]:checked){border-color:var(--accent);background:var(--accent-soft)}
+.pick-row:has([data-pid]:checked) .pp-no{background:var(--surface)}
+.pick-main{display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer}
+.pick-main>span:last-child{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.pick-row img,.pick-row .pp-no{width:46px;height:46px}
+.pick-qty{width:92px;flex:none}
+.sl-mode{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.sl-mode button{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 14px;border:1.5px solid var(--line-strong);border-radius:12px;background:var(--surface);color:inherit;font:inherit;cursor:pointer}
+.sl-mode button span{font-size:12.5px;color:var(--muted)}
+.sl-mode button.on{border-color:var(--accent);background:var(--accent-soft)}
+.sl-mode button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:640px){.sl-mode{grid-template-columns:1fr}}
+.sl-table .sl-q{width:58px;text-align:right}
+/* Tablalar: her satır bir tabla, her renk bir sütun */
+.sliced-detail{flex:1 1 100%;min-width:0}
+.plate-cell{gap:8px;align-items:center;flex-wrap:nowrap;min-width:0}
+.plate-cell img{width:40px;height:40px;object-fit:contain;border-radius:8px;background:#1d1f24;flex:none}
+.plate-table table.t td,.plate-table table.t th{padding:7px 10px;font-size:12.5px}
+table.sl-table th,table.sl-table td{padding:8px 8px}
+.sl-table th em{font-style:normal;font-weight:400}
+.sl-table tr.off td{opacity:.55}
+.sl-table tr.off td:first-child,.sl-table tr.off td:last-child{opacity:1}
+.sl-table input[type=text]{padding:7px 8px;min-height:0}
+table.sl-table tfoot td{position:sticky;bottom:0}
+.sl-name{display:flex;flex-direction:column;gap:3px;min-width:130px}
+.sl-name input{font-size:12.5px}
+.sl-time{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.sl-time input{width:46px;text-align:right}
+.sl-time em{font-style:normal;color:var(--muted);font-size:12px}
+.sl-table .sl-g{width:84px;text-align:right}
+.sl-slot{display:flex;flex-direction:column;flex:1.4;min-width:90px;overflow:hidden}
+.sl-slot b,.sl-slot .small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sliced-info{display:flex;flex-direction:column;flex:1;min-width:220px;overflow-wrap:anywhere}
+#slBody input.invalid{border-color:var(--red)}
 .sliced-fils{display:flex;flex-direction:column;gap:6px}
-.sliced-thumb{border:1px solid var(--line);border-radius:12px;background:#1d1f24;padding:8px;margin-bottom:10px;text-align:center}
-.sliced-thumb img{max-width:100%;max-height:260px;object-fit:contain}
+.sliced-thumb{border:1px solid var(--line);border-radius:12px;background:#1d1f24;padding:6px;margin-bottom:10px;flex:none}
+.sliced-thumb img{display:block;width:96px;height:96px;object-fit:contain}
 
 /* ürün görseli küçük resimleri */
 .pthumb{width:34px;height:34px;flex:0 0 34px;border-radius:8px;object-fit:cover;background:var(--surface-2);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;font-weight:600}
@@ -455,7 +533,7 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .pthumbs.lg .pthumb{width:42px;height:42px;flex-basis:42px}
 .pthumbs.lg .pthumb + .pthumb{margin-left:-12px}
 .order-prods{display:flex;align-items:center;gap:10px;min-width:0}
-.order-prods > span:last-child{min-width:0}
+.kcard .order-prods > span:last-child{min-width:0}
 .kcard .items.order-prods{margin-top:6px}
 .who.with-img{display:flex;align-items:center;gap:10px}
 .who.with-img > span{min-width:0}
@@ -471,3 +549,47 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .risk-warns li { border-left: 3px solid var(--c); background: color-mix(in srgb, var(--c) 8%, var(--surface)); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; }
 .risk-rot td { vertical-align: middle; }
 .risk-rot tr.is-current td { background: var(--surface-2); }
+.sliced-files{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sliced-files .btn{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+/* Telefon bağlantısı (0.26.0) */
+.phone-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+.phone-row:last-child { border-bottom: 0; }
+.phone-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.phone-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); flex: none; }
+.phone-dot.on { background: var(--green); }
+.phone-notes { margin: 0; padding-left: 18px; display: grid; gap: 9px; line-height: 1.5; }
+.phone-add { display: grid; grid-template-columns: 300px 1fr; gap: 26px; align-items: center; margin-bottom: 14px; }
+.phone-qr { background: #fff; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.phone-qr svg { display: block; width: 100%; height: auto; }
+.phone-steps { margin: 0; padding-left: 20px; display: grid; gap: 14px; line-height: 1.5; font-size: 15px; }
+.relay-steps { font-size: 13.5px; gap: 12px; }
+.relay-steps .muted { display: inline-block; margin-top: 4px; font-size: 12.5px; }
+.relay-code { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.relay-code input { flex: 1; min-width: 0; }
+/* Pazar yeri fiyatı: Trendyol / Dolap (0.24.0) */
+.mk-switch { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.mk-switch button { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; text-align: left; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); cursor: pointer; }
+.mk-switch button b { font-size: 16px; }
+.mk-switch button .small { grid-row: 2; color: var(--muted); }
+.mk-switch button:hover { border-color: var(--accent); }
+.mk-switch button.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.mk-switch button.on b, .mk-switch button.on .mk-sw-price { color: var(--accent-ink); }
+.mk-sw-price { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-family: var(--display); font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.mk-tip { background: var(--surface-2); border-radius: 12px; padding: 9px 12px; }
+.mk-rules { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 7px; line-height: 1.5; }
+.mk-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; }
+@media (max-width: 1400px) { .mk-grid { grid-template-columns: 1fr; } }
+.seg.wrap { flex-wrap: wrap; border-radius: 14px; }
+.mk-hero { padding: 4px 0 10px; border-bottom: 1px solid var(--line); }
+.mk-price { font-family: var(--display); font-weight: 800; font-size: 40px; letter-spacing: -.02em; line-height: 1.15; color: var(--accent-ink); font-variant-numeric: tabular-nums; }
+.mk-table { width: 100%; }
+.mk-table th { text-align: right; font-size: 12px; color: var(--muted); font-weight: 600; padding-bottom: 6px; }
+.mk-table td:nth-child(2) { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; padding-right: 14px; white-space: nowrap; }
+.mk-table td:last-child { white-space: nowrap; }
+.mk-facts { display: grid; gap: 4px; background: var(--surface-2); border-radius: 12px; padding: 10px 12px; }
+.mk-facts div { display: flex; justify-content: space-between; gap: 12px; }
+.mk-set summary, .mk-dims summary { cursor: pointer; }
+.mk-mini { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); }
+.mk-mini[hidden] { display: none; }
+.mk-mini-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.mk-mini b { margin-left: auto; font-variant-numeric: tabular-nums; }
