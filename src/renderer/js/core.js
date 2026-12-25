@@ -44,6 +44,9 @@ const ICON_PATHS = {
   insta: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".8"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.1-.3-.3-.5-.7-.5-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.1-4-7.6-9-7.6z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   layersplus: '<path d="m12 2 10 5-10 5L2 7z"/><path d="M2 12l10 5 10-5"/><path d="M19 17v6M16 20h6"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.5 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  chat: '<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.7A8.4 8.4 0 1 1 21 11.5z"/>',
+  pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
   calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h8"/>',
 };
 L.icon = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ''}</svg>`;
@@ -113,6 +116,20 @@ L.channels = () => [...new Set([...(L.state.settings.channels || []), 'Instagram
 // Siparişteki kesintinin açıklaması: "%3 + ₺2,50"
 L.feeText = (o) => [o.commission_rate ? `%${L.num(o.commission_rate, 1)}` : '', o.sale_fee_kurus ? L.money(o.sale_fee_kurus) : ''].filter(Boolean).join(' + ');
 L.feeLabel = (channel) => (L.MARKETS.includes(channel) ? `${channel} kesintisi` : 'Satış komisyonu');
+// Alıcıya ulaşma: Ara (yalnız telefonda), WhatsApp, Instagram, Haritada aç. Yalnız bilgisi olan düğme çıkar; ileti gönderilmeden önce görülür.
+L.waPhone = (p) => { const d = String(p || '').replace(/\D/g, '').replace(/^00/, ''); return /^0?5\d{9}$/.test(d) ? `90${d.slice(-10)}` : d.length >= 11 && !d.startsWith('0') ? d : ''; };
+L.contactHtml = ({ phone, instagram, address, text = '' }) => {
+  const wa = L.waPhone(phone); const ig = String(instagram || '').replace(/^@/, '').trim();
+  const b = (url, icon, label) => `<button type="button" class="btn sm" data-reach="${L.esc(url)}">${L.icon(icon)} ${label}</button>`;
+  const list = [
+    phone && L.phone && L.phone.dial ? b(`tel:${String(phone).replace(/[^\d+]/g, '')}`, 'phone', 'Ara') : '',
+    wa ? b(`https://wa.me/${wa}${text ? `?text=${encodeURIComponent(text)}` : ''}`, 'chat', 'WhatsApp') : '',
+    /^[\w.]{1,30}$/.test(ig) ? b(`https://www.instagram.com/${ig}/`, 'insta', 'Instagram') : '',
+    address ? b(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`, 'pin', 'Harita') : '',
+  ].join('');
+  return list ? `<div class="reach">${list}</div>` : '';
+};
+L.contactBind = (root) => L.$$('[data-reach]', root).forEach((b) => { b.onclick = () => (b.dataset.reach.startsWith('tel:') ? L.phone.dial(b.dataset.reach.slice(4)) : L.sys('sys.openExternal', { url: b.dataset.reach })); });
 // Programa yüklenmiş dosya veya görseli bilgisayara kaydeder
 L.downloadFile = async (file, name) => {
   const r = await L.sys('sys.stlExport', { file, name });
@@ -300,7 +317,9 @@ L.readForm = (root) => {
 
 // ---------------------------------------------------------------- tablo (sıralama + sayfalama + sütun gizleme)
 // columns: [{key,label,cls,render(row),sort(row)->value,hidden}]
-L.table = (container, { columns, rows, onRow, empty = 'Kayıt bulunamadı.', pageSize = 50, id, footer }) => {
+// card(row): telefonda tablo yerine çizilecek kısa kart; verilmezse her satır, sütun adlarıyla kart olur
+const TR_SORT = new Intl.Collator('tr', { numeric: true });
+L.table = (container, { columns, rows, onRow, empty = 'Kayıt bulunamadı.', pageSize = 50, id, footer, card }) => {
   const hiddenKey = id ? `lume.cols.${id}` : null;
   const hidden = new Set(hiddenKey ? JSON.parse(localStorage.getItem(hiddenKey) || '[]') : []);
   let sortKey = null;
@@ -312,13 +331,19 @@ L.table = (container, { columns, rows, onRow, empty = 'Kayıt bulunamadı.', pag
     if (sortKey) {
       const c = columns.find((x) => x.key === sortKey);
       const get = c.sort || ((r) => r[c.key]);
-      data.sort((a, b) => { const x = get(a); const y = get(b); return (x > y ? 1 : x < y ? -1 : 0) * dir; });
+      data.sort((a, b) => { const x = get(a); const y = get(b); return (typeof x === 'string' && typeof y === 'string' ? TR_SORT.compare(x, y) : x > y ? 1 : x < y ? -1 : 0) * dir; });
     }
     const pages = Math.max(1, Math.ceil(data.length / pageSize));
     page = Math.min(page, pages - 1);
     const slice = data.slice(page * pageSize, page * pageSize + pageSize);
-    container.innerHTML = `
-      ${id ? `<div class="row" style="justify-content:flex-end;margin:-6px 0 6px"><button class="btn ghost sm" data-cols>${L.icon('menu')} Sütunlar</button></div>` : ''}
+    const list = !!(L.phone && card);
+    const sorts = columns.filter((c) => c.label && !c.nosort);
+    const tools = !id ? '' : !L.phone ? `<div class="row" style="justify-content:flex-end;margin:-6px 0 6px"><button class="btn ghost sm" data-cols>${L.icon('menu')} Sütunlar</button></div>`
+      : rows.length > 1 ? `<div class="list-tools"><span class="muted small">${rows.length} kayıt</span><select data-sortby aria-label="Sırala"><option value="">Varsayılan sıra</option>${sorts.map((c) => `<option value="${c.key}" ${c.key === sortKey ? 'selected' : ''}>${L.esc(c.label)}</option>`).join('')}</select>${sortKey ? `<button type="button" class="btn icon sm" data-sortdir aria-label="${dir > 0 ? 'Küçükten büyüğe; değiştir' : 'Büyükten küçüğe; değiştir'}">${dir > 0 ? '▲' : '▼'}</button>` : ''}</div>` : '';
+    container.innerHTML = list && slice.length ? `${tools}
+      <div class="list">${slice.map((r, i) => `<div class="list-item ${onRow ? 'click' : ''}" ${onRow ? 'role="button" tabindex="0"' : ''} data-i="${page * pageSize + i}">${card(r)}</div>`).join('')}</div>
+      ${footer ? `<div class="list-foot">${columns.filter((c) => footer[c.key]).map((c) => `<span><span class="muted">${L.esc(c.label)}</span> <b>${footer[c.key]}</b></span>`).join('')}</div>` : ''}
+      ${pages > 1 ? `<div class="pager">Sayfa ${page + 1}/${pages} <button class="btn sm" data-p="-1" ${page ? '' : 'disabled'}>‹ Önceki</button><button class="btn sm" data-p="1" ${page < pages - 1 ? '' : 'disabled'}>Sonraki ›</button></div>` : ''}` : `${tools}
       <div class="table-wrap"><table class="t cards"><thead><tr>${cols.map((c) => `<th class="${c.cls || ''} ${c.nosort ? '' : 'sortable'}" data-k="${c.key}">${L.esc(c.label)}${sortKey === c.key ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
       <tbody>${slice.length ? slice.map((r, i) => `<tr class="${onRow ? 'click' : ''}" data-i="${page * pageSize + i}">${cols.map((c) => `<td class="${c.cls || ''}" data-l="${L.esc(c.label)}">${c.render ? c.render(r) : L.esc(r[c.key])}</td>`).join('')}</tr>`).join('')
         : `<tr><td colspan="${cols.length}"><div class="empty"><div class="ico">${L.icon('layers')}</div><h4>${L.esc(empty)}</h4></div></td></tr>`}</tbody>
@@ -327,7 +352,14 @@ L.table = (container, { columns, rows, onRow, empty = 'Kayıt bulunamadı.', pag
       ${pages > 1 ? `<div class="pager">${data.length} kayıt · Sayfa ${page + 1}/${pages} <button class="btn sm" data-p="-1" ${page ? '' : 'disabled'}>‹ Önceki</button><button class="btn sm" data-p="1" ${page < pages - 1 ? '' : 'disabled'}>Sonraki ›</button></div>` : `<div class="pager">${data.length} kayıt</div>`}`;
     container.querySelectorAll('th.sortable').forEach((th) => { th.onclick = () => { if (sortKey === th.dataset.k) dir = -dir; else { sortKey = th.dataset.k; dir = 1; } draw(); }; });
     container.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => { page += Number(b.dataset.p); draw(); }; });
-    if (onRow) container.querySelectorAll('tbody tr[data-i]').forEach((tr) => { tr.onclick = (e) => { if (e.target.closest('button, a, input, select')) return; onRow(data[Number(tr.dataset.i)]); }; });
+    if (onRow) container.querySelectorAll('tbody tr[data-i], .list-item[data-i]').forEach((tr) => {
+      tr.onclick = (e) => { if (e.target.closest('button, a, input, select')) return; onRow(data[Number(tr.dataset.i)]); };
+      if (list) tr.onkeydown = (e) => { if (e.key === 'Enter' && e.target === tr) onRow(data[Number(tr.dataset.i)]); };
+    });
+    const by = container.querySelector('[data-sortby]');
+    if (by) by.onchange = () => { sortKey = by.value || null; dir = 1; page = 0; draw(); };
+    const turnBtn = container.querySelector('[data-sortdir]');
+    if (turnBtn) turnBtn.onclick = () => { dir = -dir; draw(); };
     const colsBtn = container.querySelector('[data-cols]');
     if (colsBtn) colsBtn.onclick = () => L.form({
       title: 'Görünen sütunlar', submit: 'Uygula',
@@ -340,6 +372,8 @@ L.table = (container, { columns, rows, onRow, empty = 'Kayıt bulunamadı.', pag
 };
 
 L.emptyState = (title, text, actionHtml = '', icon = 'layers') => `<div class="empty"><div class="ico">${L.icon(icon)}</div><h4>${L.esc(title)}</h4><div>${L.esc(text)}</div>${actionHtml ? `<div class="mt">${actionHtml}</div>` : ''}</div>`;
+// Art arda sorulan aynı istekte (arama kutusu, süzgeç) yalnız son sorunun yanıtı çizilir; geç gelen eski yanıt atılır
+L.latest = (ask, draw) => { let n = 0; return async () => { const my = ++n; const r = await ask(); if (my === n) draw(r); }; };
 L.debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 L.$ = (sel, root = document) => root.querySelector(sel);
 L.$$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -350,11 +384,14 @@ L.render = async ({ quiet = false } = {}) => {
   const [name, ...rest] = (location.hash.replace(/^#\/?/, '') || 'panel').split('/');
   const page = L.pages[name] || L.pages.panel;
   L.$$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === name || (name === '' && a.dataset.page === 'panel')));
-  const view = document.getElementById('view');
-  if (!quiet) view.innerHTML = '<div class="loading">Yükleniyor…</div>';
+  // Her sayfa kendi kutusuna çizilir: yavaş bağlantıda geç gelen eski sayfa, sonradan açılanın üstüne yazamaz
+  const root = document.getElementById('view');
+  let view = root.firstElementChild;
+  if (!quiet || !view) { view = document.createElement('div'); view.innerHTML = '<div class="loading">Yükleniyor…</div>'; root.replaceChildren(view); }
   try {
     await page(view, rest);
   } catch (e) {
+    if (!view.isConnected) return;
     if (e instanceof Handled) view.innerHTML = L.emptyState('Sayfa yüklenemedi', e.message, '<button class="btn" data-retry>Tekrar dene</button>', 'alert');
     else { console.error(e); view.innerHTML = L.emptyState('Bir hata oluştu', e.message || String(e), '<button class="btn" data-retry>Tekrar dene</button>', 'alert'); }
   }

@@ -58,18 +58,21 @@ const JOB_COLOR = { siparis: 'var(--accent)', stok: 'var(--teal)', deneme: 'var(
 
 // ---------------------------------------------------------------- üretim hattı
 L.pages.uretim = async (view) => {
-  const data = await L.call('production.board');
-  const filaments = await L.call('filaments.list');
+  const [data, filaments] = await Promise.all([L.call('production.board'), L.call('filaments.list')]);
+  const shown = L.state.lineAll ? Infinity : 60; // yüzlerce bekleyen iş ekranı ağırlaştırmasın
+  const jobCount = data.printers.reduce((a, p) => a + p.jobs.length, 0);
+  const part = L.state.linePart || (jobCount ? 'printers' : 'pending'); // telefonda aynı anda tek bölüm görünür
   view.innerHTML = `
   <div class="page-head"><div><h1>Üretim hattı</h1><div class="sub">${L.phone ? 'Bekleyen ürünü "Ata" düğmesiyle yazıcıya verin.' : 'Bekleyen ürünleri yazıcılara siz atayın: soldan sürükleyip bir yazıcıya bırakın ya da "Ata" düğmesini kullanın.'}</div></div>
     <div class="actions"><button class="btn primary" id="plateBtn" hidden>${L.icon('layersplus')} Tabla yap</button><button class="btn" id="manualJob">${L.icon('plus')} Elle iş ekle</button><a class="btn ghost" href="#/yazicilar">${L.icon('printer3d')} Yazıcılarım</a></div></div>
-  <div class="line-layout">
+  ${L.phone ? `<div class="seg line-seg" role="group" aria-label="Üretim hattı bölümü">${[['pending', `Bekleyenler (${data.pending.length})`], ['printers', `Yazıcılar (${jobCount} iş)`]].map(([k, l]) => `<button type="button" data-line="${k}" class="${k === part ? 'on' : ''}" aria-pressed="${k === part}">${l}</button>`).join('')}</div>` : ''}
+  <div class="line-layout" ${L.phone ? `data-show="${part}"` : ''}>
     <div class="kcol line-pending" id="pendingCol"><div class="kcol-head"><b>Atanmayı bekleyenler</b><b class="muted">${data.pending.reduce((a, p) => a + p.remaining, 0)} adet</b></div>
-      <div class="kcol-body">${data.pending.length ? data.pending.map((it) => `<div class="kcard" draggable="true" data-item="${it.item_id}" style="--c:${it.priority === 'acil' ? 'var(--red)' : 'var(--accent)'}">
+      <div class="kcol-body">${data.pending.length ? data.pending.slice(0, shown).map((it) => `<div class="kcard" draggable="true" data-item="${it.item_id}" style="--c:${it.priority === 'acil' ? 'var(--red)' : 'var(--accent)'}">
         <div class="top"><span>${L.esc(it.order_no)}</span><span>${it.due_date ? L.date(it.due_date) : ''}</span></div>
         <div class="who with-img">${L.prodImg(it.product_image, 'lg')}<span>${L.esc(it.name)}${it.variant_name ? ` <span class="muted small">· ${L.esc(it.variant_name)}</span>` : ''}${it.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span></div>
         <div class="items">${L.esc(it.ship_name || '')} · ${L.esc(L.statusLabel(it.order_status))}<br>${L.num(it.weight_g, 1)} g · ${L.minutes(it.print_minutes)} / adet${it.plate_count ? ` · ${it.plate_count} tabla` : ''}${it.filament_name ? ' · ' + L.esc(it.filament_name) : ''}</div>
-        <div class="bottom"><b>Kalan ${it.remaining} / ${it.qty} adet</b><button class="btn sm" data-assign="${it.item_id}">Ata</button></div></div>`).join('')
+        <div class="bottom"><b>Kalan ${it.remaining} / ${it.qty} adet</b><button class="btn sm" data-assign="${it.item_id}">Ata</button></div></div>`).join('') + (data.pending.length > shown ? `<button type="button" class="btn" id="moreLine">Kalan ${data.pending.length - shown} işi göster</button>` : '')
         : '<div class="muted small" style="text-align:center;padding:18px">Atanmayı bekleyen ürün yok.</div>'}</div></div>
     <div class="kanban line-printers">${data.printers.length ? data.printers.map((p) => `<div class="kcol" data-printer="${p.id}">
       <div class="kcol-head printer-head" data-open="${p.id}" title="Yazıcı ayrıntıları"><div style="min-width:0"><b class="ellipsis" style="display:block">${L.esc(p.name)}</b>
@@ -124,6 +127,12 @@ L.pages.uretim = async (view) => {
           : `Seçilen: ${list.length} tabla · ${L.num(g, 1)} g · ${L.minutes(min)}.${list.length < pl.list.length ? ' İşaretsizler bu siparişte üretilmez; satırın gramı ve maliyeti seçime göre yenilenir, satış fiyatı değişmez.' : ' Tabla sırasını üretim hattında seçersiniz.'}`;
     });
   };
+  const more = L.$('#moreLine', view);
+  if (more) more.onclick = () => { L.state.lineAll = true; reload(); };
+  L.$$('[data-line]', view).forEach((b) => { b.onclick = () => {
+    L.state.linePart = L.$('.line-layout', view).dataset.show = b.dataset.line;
+    L.$$('[data-line]', view).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+  }; });
   L.$$('[data-assign]', view).forEach((b) => { b.onclick = (e) => { e.stopPropagation(); assign(byItem(Number(b.dataset.assign))); }; });
   L.$$('[data-open]', view).forEach((h) => { h.onclick = () => L.openPrinter(Number(h.dataset.open), reload); });
 

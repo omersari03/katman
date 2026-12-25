@@ -25,7 +25,7 @@ body { font-size: 15px; display: flex; flex-direction: column; padding-top: var(
 .grid[style*="grid-template-columns"], .welcome { grid-template-columns: minmax(0, 1fr) !important; }
 .g4:has(> .stat) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .row > .stat.clickable { flex: 1 1 calc(50% - 8px); min-width: 0 !important; }
-.stat .val { font-size: 21px; margin-top: 6px; overflow-wrap: anywhere; }
+.stat .val { font-size: clamp(15px, 5.2vw, 21px); margin-top: 6px; white-space: nowrap; } /* tutar ortasından bölünmez */
 .stat .lbl i { width: 26px; height: 26px; }
 .chart { height: 190px; }
 .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -78,10 +78,28 @@ input[type=date] { -webkit-appearance: none; appearance: none; }
 .modal-head { padding: 12px 14px; gap: 8px; }
 .modal-head h2 { font-size: 19px; }
 .modal-body { padding: 14px; flex: 1; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.modal-body > .reach { margin: 0 0 12px; }
+.modal-body > .reach .btn { flex: 1 1 auto; justify-content: center; }
 .modal-foot { padding: 10px 14px calc(10px + var(--safe-b)); flex-wrap: wrap; border-radius: 0; }
 .modal-foot .btn { flex: 1 1 auto; justify-content: center; }
 .toasts { top: calc(10px + var(--safe-t)); width: calc(100% - 28px); }
 .toast { max-width: 100%; font-size: 14.5px; }
+
+/* liste: bir bakışta okunan kısa kart (L.table card) */
+.list { display: grid; gap: 8px; }
+.list-item { display: flex; gap: 12px; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; box-shadow: var(--shadow); min-width: 0; }
+.list-item.click:active { background: var(--surface-2); }
+.list-item > .thumb, .list-item > .pthumb, .list-item > .pthumbs { flex: none; }
+.li-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.li-top { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; font-size: 15.5px; }
+.li-top > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.li-sub { color: var(--muted); font-size: 13px; display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.li-text { font-size: 13.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.li-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 3px; }
+.list-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.list-tools > span { flex: 1; }
+.list-tools select { width: auto; max-width: 60%; min-height: 40px; padding: 6px 32px 6px 12px; }
+.list-foot { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; padding: 11px 14px; border-radius: 14px; background: var(--surface-2); font-size: 14px; }
 
 /* tablolar: her kayıt bir kart, sütun adı solda */
 .table-wrap:has(> table.cards) { border: 0; background: none; overflow: visible; }
@@ -130,6 +148,9 @@ table.t:not(.cards) th, table.t:not(.cards) td { padding: 9px 9px; }
 .kcol { scroll-snap-align: start; max-height: none; }
 .line-printers { grid-auto-columns: 88%; }
 .line-pending { max-height: none; }
+.line-seg { display: flex; margin-bottom: 12px; }
+.line-seg button { flex: 1; }
+.line-layout[data-show=pending] > .line-printers, .line-layout[data-show=printers] > .line-pending { display: none; }
 .kcard { cursor: pointer; }
 .calc-bar.float { right: 10px; left: 10px; bottom: calc(var(--tabs) + var(--safe-b) + 10px); width: auto; padding: 8px 12px; }
 .calc-bar.float .muted { display: none; }
@@ -168,6 +189,7 @@ table.t:not(.cards) th, table.t:not(.cards) td { padding: 9px 9px; }
 img[src^="data:,g/"] { visibility: hidden; }
 .phone-off { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: color-mix(in srgb, var(--orange) 18%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--orange) 40%, transparent); font-size: 13px; line-height: 1.35; }
 .phone-off span { flex: 1; }
+.phone-off.held { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .phone-progress { position: fixed; left: 14px; right: 14px; bottom: calc(var(--tabs) + var(--safe-b) + 12px); z-index: 210; background: var(--text); color: var(--bg); border-radius: 14px; padding: 12px 14px; font-size: 14px; box-shadow: var(--shadow-lg); overflow-wrap: anywhere; }
 .phone-progress i { display: block; height: 5px; margin-top: 8px; border-radius: 9px; background: color-mix(in srgb, var(--bg) 30%, transparent); overflow: hidden; }
 .phone-progress u { display: block; height: 100%; width: 0; background: var(--bg); transition: width .15s; }

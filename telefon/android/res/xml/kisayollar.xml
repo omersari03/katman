@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Uygulama simgesine basılı tutunca çıkar. Adresler MainActivity.PAGE ile aynı olmalı. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="yeni" android:enabled="true" android:icon="@drawable/kisa_yeni" android:shortcutShortLabel="@string/kisa_yeni">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="tr.katman.telefon" android:targetClass="tr.katman.telefon.MainActivity" android:data="katman://git/yeni-siparis" />
+    </shortcut>
+    <shortcut android:shortcutId="siparis" android:enabled="true" android:icon="@drawable/kisa_siparis" android:shortcutShortLabel="@string/kisa_siparis">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="tr.katman.telefon" android:targetClass="tr.katman.telefon.MainActivity" android:data="katman://git/siparisler" />
+    </shortcut>
+    <shortcut android:shortcutId="uretim" android:enabled="true" android:icon="@drawable/kisa_uretim" android:shortcutShortLabel="@string/kisa_uretim">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="tr.katman.telefon" android:targetClass="tr.katman.telefon.MainActivity" android:data="katman://git/uretim" />
+    </shortcut>
+</shortcuts>

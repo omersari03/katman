@@ -48,7 +48,13 @@ window.KatmanEngine = async (bytes, wasmBytes) => {
   wasm = wasmBytes;
   const db = await load('./db').Database.openBytes(bytes);
   db.db.run('PRAGMA query_only = ON;');
-  return { api: load('./services').createServices(db), UserError: load('./services').UserError, close: () => db.close() };
+  const api = load('./services').createServices(db);
+  // İşlemi bütün kurallarıyla dener ve geri alır: bekletilecek sipariş hatalıysa hemen anlaşılır, kopya değişmez
+  const check = (name, args) => {
+    db.db.run('PRAGMA query_only = OFF; BEGIN IMMEDIATE;'); db.inTx = true;
+    try { return api[name](args); } finally { db.db.run('ROLLBACK; PRAGMA query_only = ON;'); db.inTx = false; }
+  };
+  return { api, check, UserError: load('./services').UserError, close: () => db.close() };
 };
 })();\n`;
 }

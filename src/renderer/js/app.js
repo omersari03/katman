@@ -53,8 +53,8 @@ function setupSearch() {
     const q = input.value.trim();
     if (q.length < 2) { close(); return; }
     const [orders, customers, products] = await Promise.all([
-      L.call('orders.list', { search: q, includeArchived: true }, { quiet: true }).catch(() => []),
-      L.call('customers.list', { search: q }, { quiet: true }).catch(() => []),
+      L.call('orders.list', { search: q, includeArchived: true, limit: 6 }, { quiet: true }).catch(() => []),
+      L.call('customers.list', { search: q, limit: 5 }, { quiet: true }).catch(() => []),
       L.call('products.list', { search: q, includeInactive: true }, { quiet: true }).catch(() => []),
     ]);
     const grp = (title, arr, fn) => (arr.length ? `<div class="grp">${title}</div>${arr.map(fn).join('')}` : '');
@@ -88,9 +88,9 @@ function setupSearch() {
 }
 
 L.boot = async (reloadOnly = false) => {
+  const first = Promise.all([L.call('settings.get', undefined, { quiet: true }), L.call('meta.statuses', undefined, { quiet: true })]);
   L.state.info = await L.sys('sys.info');
-  L.state.settings = await L.call('settings.get');
-  L.state.statuses = await L.call('meta.statuses');
+  [L.state.settings, L.state.statuses] = await first;
   L.applyTheme();
   L.applyBranding();
   if (!reloadOnly) {

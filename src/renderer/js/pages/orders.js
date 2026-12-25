@@ -26,11 +26,15 @@ L.pages.siparisler = async (view, params) => {
   </div></div><div id="oTable"></div>`;
   L.$('#fStatus', body).value = f.status;
   L.$('#fPay', body).value = f.payment;
-  const load = async () => {
-    const rows = await L.call('orders.list', f);
+  const load = L.latest(() => L.call('orders.list', f), (rows) => {
     const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
     L.table(L.$('#oTable', body), {
       id: 'orders', rows, onRow: (o) => L.openOrder(o.id), empty: 'Bu filtrelere uyan sipariş yok.',
+      card: (o) => `${L.prodThumbs(o.item_images, { max: 1, cls: 'lg' })}<div class="li-main">
+        <div class="li-top"><b>${L.esc(o.ship_name || '—')}</b><b class="nowrap">${L.money(o.total_kurus)}</b></div>
+        <div class="li-sub">${L.esc(o.order_no)} · ${L.date(o.order_date)}${o.balance_kurus && o.balance_kurus !== o.total_kurus ? `<span class="neg nowrap">Kalan ${L.money(o.balance_kurus)}</span>` : ''}</div>
+        <div class="li-text">${L.esc(o.item_summary || '')}</div>
+        <div class="li-tags">${o.priority === 'acil' ? '<span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}${L.statusPill(o.status)}${L.payPill(o.payment_status)}${o.due_date ? `<span class="small nowrap ${o.is_late ? 'neg' : 'muted'}">${o.is_late ? 'Gecikti' : 'Teslim'} ${L.date(o.due_date).slice(0, 5)}</span>` : ''}</div></div>`,
       footer: { order_no: `${rows.length} sipariş`, total_kurus: L.money(sum('total_kurus')), balance_kurus: L.money(sum('balance_kurus')) },
       columns: [
         { key: 'order_no', label: 'Sipariş', render: (o) => `<b class="nowrap">${L.esc(o.order_no)}</b>${o.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}${o.archived ? ' <span class="muted small">(arşiv)</span>' : ''}` },
@@ -44,7 +48,7 @@ L.pages.siparisler = async (view, params) => {
         { key: 'due_date', label: 'Teslim', render: (o) => (o.due_date ? `<span class="nowrap ${o.is_late ? 'neg' : ''}">${L.date(o.due_date)}${o.is_late ? ' ⚠' : ''}</span>` : '<span class="muted">—</span>') },
       ],
     });
-  };
+  });
   const upd = (k, v) => { f[k] = v; load(); };
   L.$('#fSearch', body).oninput = L.debounce((e) => upd('search', e.target.value), 250);
   L.$('#fStatus', body).onchange = (e) => upd('status', e.target.value);
@@ -57,12 +61,11 @@ L.pages.siparisler = async (view, params) => {
 };
 
 async function drawKanban(body) {
-  const rows = (await L.call('orders.list', {})).filter((o) => o.status !== 'iptal' && o.status !== 'iade');
-  const recentDone = L.addDays(L.today(), -14);
+  const rows = await L.call('orders.list', { status: 'pano' });
   const cols = [...KANBAN_KEYS, 'beklemede'];
   body.innerHTML = `<p class="muted small" style="margin-top:-6px">${L.phone ? 'Durumunu değiştirmek için karta dokunun.' : 'Kartları sürükleyip bırakarak sipariş durumunu değiştirin.'} Teslim edilenler sütununda son 14 gün gösterilir.</p>
   <div class="kanban">${cols.map((k) => {
-    const list = rows.filter((o) => o.status === k && (k !== 'teslim' || (o.delivered_at || o.order_date).slice(0, 10) >= recentDone));
+    const list = rows.filter((o) => o.status === k);
     return `<div class="kcol" data-col="${k}"><div class="kcol-head">${L.statusPill(k)}<b class="muted">${list.length}</b></div><div class="kcol-body">
       ${list.map((o) => `<div class="kcard" draggable="true" data-id="${o.id}" style="--c:${L.STATUS_COLOR[k]}">
         <div class="top"><span>${L.esc(o.order_no)}</span><span>${o.due_date ? `<span class="${o.is_late ? 'neg' : ''}">${L.date(o.due_date)}</span>` : ''}</span></div>
@@ -124,10 +127,18 @@ L.shipOrder = async (o, { note = '', onDone } = {}) => {
 };
 
 // ---------------------------------------------------------------- sipariş detayı
+// WhatsApp iletisi: siparişin durumuna göre hazır metin; gönderilmeden önce WhatsApp'ta düzenlenebilir
+L.orderMessage = (o) => {
+  const hi = `Merhaba${o.first_name ? ` ${o.first_name}` : ''}, ${o.order_no} numaralı siparişiniz `;
+  if (o.status === 'kargoda') return `${hi}kargoya verildi.${[o.cargo_company, o.tracking_no].some(Boolean) ? ` ${[o.cargo_company, o.tracking_no && `takip no: ${o.tracking_no}`].filter(Boolean).join(', ')}` : ''}`;
+  if (o.status === 'paketlendi') return `${hi}hazırlandı ve paketlendi.`;
+  if (['uretimde', 'uretildi', 'son_islem', 'kalite'].includes(o.status)) return `${hi}hazırlanıyor.`;
+  return `${hi}hakkında yazıyorum.`;
+};
+const contact = (o) => L.contactHtml({ phone: o.ship_phone, instagram: o.instagram, address: [o.ship_address, o.ship_district, o.ship_city].filter(Boolean).length > 1 ? [o.ship_address, o.ship_district, o.ship_city].filter(Boolean).join(', ') : '', text: L.orderMessage(o) });
 L.openOrder = async (id, onChange) => {
   const after = onChange || (() => { if (/^#\/?(siparisler|panel|$)/.test(location.hash) || !location.hash) L.render(); });
-  let o = await L.call('orders.get', id);
-  const accounts = await L.call('accounts.list');
+  let [o, accounts] = await Promise.all([L.call('orders.get', id), L.call('accounts.list')]); // eslint-disable-line prefer-const
   const m = L.modal({ title: o.order_no, size: 'xwide', body: '<div id="od"></div>', onClose: after });
   const root = m.root;
   const reload = async (fresh) => { o = fresh || (await L.call('orders.get', id)); draw(); };
@@ -137,6 +148,7 @@ L.openOrder = async (id, onChange) => {
     const p = o.profit;
     L.$('#od', root).innerHTML = `
     <div class="status-steps">${L.state.statuses.map((s) => `<button style="--c:${L.STATUS_COLOR[s.key]}" class="${s.key === o.status ? 'cur' : ''}" data-st="${s.key}" ${o.status === 'iptal' || o.status === 'iade' || (o.status === 'teslim' && s.key !== 'iade' && s.key !== 'teslim') ? 'disabled' : ''}>${L.esc(s.label)}</button>`).join('')}</div>
+    ${L.phone ? contact(o) : ''}
     <div class="grid g-2-1 mt">
       <div>
         <div class="card" style="padding:14px"><h3>Ürünler <small>Üretim: ${o.items.reduce((a, i) => a + i.produced_qty, 0)} / ${o.items.reduce((a, i) => a + i.qty, 0)} adet</small>${o.editable_items ? ` <button class="btn ghost sm" id="editItems" title="Üretime başlanmadığı için ürün, adet ve fiyat değiştirilebilir">${L.icon('edit')} Ürünleri düzenle</button>` : ''}</h3>
@@ -183,6 +195,7 @@ L.openOrder = async (id, onChange) => {
           <dt>Teslim tarihi</dt><dd>${o.due_date ? L.date(o.due_date) : '—'}</dd>
           <dt>Kargo</dt><dd>${L.esc(o.cargo_company || '—')} ${o.tracking_no ? `· <b>${L.esc(o.tracking_no)}</b>` : ''}</dd>
           ${o.shipped_at ? `<dt>Kargoya verildi</dt><dd>${L.dateTime(o.shipped_at)}</dd>` : ''}${o.delivered_at ? `<dt>Teslim edildi</dt><dd>${L.dateTime(o.delivered_at)}</dd>` : ''}</dl>
+          ${L.phone ? '' : contact(o)}
           ${o.note ? `<div class="note-box mt-s">${L.esc(o.note)}</div>` : ''}
         </div>
         <div class="card mt" style="padding:14px"><h3>Belgeler</h3><div class="row wrap">
@@ -196,6 +209,7 @@ L.openOrder = async (id, onChange) => {
   };
 
   const wire = () => {
+    L.contactBind(root);
     L.$$('[data-st]', root).forEach((b) => { b.onclick = () => changeStatus(b.dataset.st); });
     L.$$('[data-prod]', root).forEach((b) => { b.onclick = () => produce(o.items.find((i) => i.id === Number(b.dataset.prod))); });
     L.$$('[data-rack]', root).forEach((b) => { b.onclick = () => fromRack(o.items.find((i) => i.id === Number(b.dataset.rack))); });

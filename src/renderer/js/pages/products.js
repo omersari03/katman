@@ -2,7 +2,8 @@
 // Ürün kataloğu + maliyet hesaplama formu.
 L.pages.urunler = async (view, params) => {
   const f = L.state.productFilters || (L.state.productFilters = { search: '', category_id: '', includeInactive: false });
-  const categories = await L.call('categories.list');
+  const ask = () => L.call('products.list', { search: f.search, category_id: f.category_id ? Number(f.category_id) : null, includeInactive: f.includeInactive });
+  const [categories, first] = await Promise.all([L.call('categories.list'), ask()]);
   view.innerHTML = `
   <div class="page-head"><div><h1>Ürünler</h1><div class="sub">Katalog, fiyat ve otomatik maliyet hesabı</div></div>
     <div class="actions"><button class="btn" id="quote">${L.icon('file')} Teklif hazırla</button><button class="btn" id="cats">${L.icon('layers')} Kategoriler</button><button class="btn primary" id="newP">${L.icon('plus')} Yeni ürün</button></div></div>
@@ -14,10 +15,14 @@ L.pages.urunler = async (view, params) => {
   L.$('#pc', view).value = f.category_id;
   // Dosyadaki ürünleri ayrı satılan kayıtta tek değer yerine en küçük – en büyük
   const of = (p, get, one, fmt) => (p.separate && L.plateItems(p).length ? L.minMax(L.plateItems(p).map(get), fmt) : fmt(one));
-  const load = async () => {
-    const rows = await L.call('products.list', { search: f.search, category_id: f.category_id ? Number(f.category_id) : null, includeInactive: f.includeInactive });
+  const show = (rows) => {
     L.table(L.$('#pt', view), {
       id: 'products', rows, onRow: (p) => L.editProduct(p.id, load),
+      card: (p) => `${L.prodImg(p.image, 'lg')}<div class="li-main">
+        <div class="li-top"><b>${L.esc(p.name)}</b><b class="nowrap">${of(p, (v) => v.price_kurus ?? p.price_kurus, p.price_kurus, L.money)}</b></div>
+        <div class="li-sub">${L.esc([p.code, p.category_name].filter(Boolean).join(' · '))}</div>
+        <div class="li-sub">${of(p, (v) => v.weight_g, p.weight_g + p.support_g + p.waste_g, (x) => `${L.num(x, 1)} g`)} · ${of(p, (v) => v.print_minutes, p.print_minutes, L.minutes)}</div>
+        <div class="li-tags"><span class="pill nodot" style="--c:${p.analysis.margin < 0 ? 'var(--red)' : p.analysis.margin < 20 ? 'var(--orange)' : 'var(--green)'}">Kâr ${L.pct(p.analysis.margin)}</span>${p.active ? '' : '<span class="pill nodot" style="--c:var(--slate)">Pasif</span>'}${p.stock_qty ? `<span class="small muted">Rafta ${p.stock_qty}</span>` : ''}${p.sold_qty ? `<span class="small muted">${p.sold_qty} satıldı</span>` : ''}</div></div>`,
       empty: 'Henüz ürün yok. "Yeni ürün" ile ekleyin.',
       columns: [
         { key: 'name', label: 'Ürün', render: (p) => `<div class="row">${p.image ? `<img class="thumb" src="${L.imgUrl(p.image)}">` : `<span class="thumb">${L.initial(p.name)}</span>`}<div><b>${L.esc(p.name)}</b>${p.active ? '' : ' <span class="pill nodot" style="--c:var(--slate)">Pasif</span>'}<div class="muted small">${L.esc(p.code)}${p.sku ? ' · ' + L.esc(p.sku) : ''}${p.separate ? ` · dosyada ${L.plateItems(p).length} ürün` : p.variants.length ? ` · ${p.variants.length} varyasyon` : ''}</div></div></div>` },
@@ -32,13 +37,14 @@ L.pages.urunler = async (view, params) => {
       ],
     });
   };
+  const load = L.latest(ask, show);
   L.$('#pq', view).oninput = L.debounce((e) => { f.search = e.target.value; load(); });
   L.$('#pc', view).onchange = (e) => { f.category_id = e.target.value; load(); };
   L.$('#pi', view).onchange = (e) => { f.includeInactive = e.target.checked; load(); };
   L.$('#newP', view).onclick = () => L.editProduct(null, load);
   L.$('#cats', view).onclick = () => L.manageCategories(() => L.render());
   L.$('#quote', view).onclick = () => L.quoteDialog();
-  await load();
+  show(first);
   if (params[0] === 'yeni') { history.replaceState(null, '', '#/urunler'); L.editProduct(null, load); }
 };
 
@@ -184,10 +190,10 @@ L.filamentPicker = (filaments, selectedId) => {
 };
 
 L.editProduct = async (id, after) => {
-  const [categories, filaments, printers] = await Promise.all([L.call('categories.list'), L.call('filaments.list', { includeInactive: true }), L.call('printers.list', { includeInactive: true })]);
+  const [categories, filaments, printers, hist, saved] = await Promise.all([L.call('categories.list'), L.call('filaments.list', { includeInactive: true }), L.call('printers.list', { includeInactive: true }),
+    id ? L.call('products.printHistory', { product_id: id }) : null, id ? L.call('products.get', id) : null]);
   const s = L.state.settings;
-  const hist = id ? await L.call('products.printHistory', { product_id: id }) : null;
-  let p = id ? await L.call('products.get', id) : {
+  let p = saved || {
     name: '', price_kurus: 0, cost_mode: 'auto', weight_g: '', support_g: '', waste_g: '', print_minutes: 0, labor_minutes: Number(s.default_labor_minutes) || 0,
     extras_kurus: Number(s.default_extras_kurus) || 0, packaging_kurus: Number(s.default_packaging_kurus) || 0, power_w: null, fail_rate: null, active: 1, variants: [], category_id: null, filament_id: null,
   };

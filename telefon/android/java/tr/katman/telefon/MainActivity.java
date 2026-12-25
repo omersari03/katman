@@ -7,6 +7,7 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.ConnectivityManager;
@@ -16,6 +17,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.View;
 import android.view.WindowInsets;
@@ -33,6 +35,8 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -81,6 +85,9 @@ public class MainActivity extends Activity {
     // Ev dışından: kullanıcının kendi aracı sunucusu; yalnız https (link.js RELAY ile aynı kural)
     private static final String RELAY = "https://[a-z0-9-]{1,63}\\.[a-z0-9-]{1,63}\\.workers\\.dev";
     private static final Pattern POST_URL = Pattern.compile("(" + LAN + "|" + RELAY + ")/k/[a-f0-9]{16}");
+    private static final Pattern BASE = Pattern.compile(LAN + "|" + RELAY);
+    private static final Pattern PAGE = Pattern.compile("yeni-siparis|siparisler|uretim"); // simge kısayolları (res/xml/kisayollar.xml)
+    private static final int SHARED_MAX = 60;
     private static final Pattern IMAGE_URL = Pattern.compile(LAN + "/g/[a-f0-9]{24}/");
 
     private WebView web;
@@ -92,6 +99,9 @@ public class MainActivity extends Activity {
     private final ExecutorService net = Executors.newCachedThreadPool();
     private final Map<String, byte[]> answers = new ConcurrentHashMap<>();
     private final Map<String, Saved> saved = new ConcurrentHashMap<>();
+    private final List<Uri> incoming = Collections.synchronizedList(new ArrayList<>()); // "Paylaş" ile gelen, sayfanın henüz almadığı dosyalar
+    private final Map<String, Uri> shared = new ConcurrentHashMap<>();
+    private Network lan;
 
     private static final class Saved { Uri uri; String mime; OutputStream out; }
 
@@ -132,17 +142,51 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getData() != null) open(i); }
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String page = page(i);
+        if (take(i)) js("window.katmanShared && katmanShared()");
+        else if (page != null) js("window.katmanGo && katmanGo('" + page + "')");
+        else if (i.getData() != null) open(i);
+    }
+
+    private void js(String code) { web.evaluateJavascript(code, null); }
+
+    private static String page(Intent i) {
+        Uri u = i == null ? null : i.getData();
+        String p = u != null && "katman".equals(u.getScheme()) && "git".equals(u.getHost()) ? u.getLastPathSegment() : null;
+        return p != null && PAGE.matcher(p).matches() ? p : null;
+    }
+
+    /** Başka uygulamadan "Paylaş": yalnız o uygulamanın okuma izni verdiği içerik alınır, dosya yolu kabul edilmez. */
+    @SuppressWarnings("deprecation")
+    private boolean take(Intent i) {
+        String a = i == null ? null : i.getAction();
+        List<Uri> list = new ArrayList<>();
+        try {
+            if (Intent.ACTION_SEND.equals(a)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) list.add(u); }
+            else if (Intent.ACTION_SEND_MULTIPLE.equals(a)) { List<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) list.addAll(l); }
+            else return false;
+        } catch (RuntimeException e) { return false; }
+        incoming.clear(); shared.clear();
+        for (Uri u : list) if (u != null && "content".equals(u.getScheme()) && incoming.size() < SHARED_MAX) incoming.add(u);
+        if (prefs.getString("ui", "").isEmpty()) say("Dosya eklemek için önce telefonu bilgisayara bağlayın.");
+        return !incoming.isEmpty();
+    }
 
     /** QR kodun açtığı sayfadaki "Uygulamada aç" buraya gelir; bilgi sayfaya aktarılır ve orada denetlenir. */
     private void open(Intent i) {
         Uri u = i == null ? null : i.getData();
-        String hash = "";
+        String page = page(i);
+        take(i);
+        String hash = page == null ? "" : "#/" + page;
         if (u != null && "katman".equals(u.getScheme()) && "bagla".equals(u.getHost()) && !u.isOpaque()) {
             hash = "#d=" + enc(u.getQueryParameter("d")) + "&k=" + enc(u.getQueryParameter("k")) + "&a=" + enc(u.getQueryParameter("a")) + "&r=" + enc(u.getQueryParameter("r"));
         }
         setIntent(new Intent());
-        web.loadUrl(ORIGIN + "/?" + System.currentTimeMillis() + hash);
+        // Telefon bağlıysa ekranlar doğrudan açılır; bağlantı bilgisi yoksa phone.js bağlantı sayfasına döner
+        boolean ready = (hash.isEmpty() || page != null) && new File(getFilesDir(), "ui/" + prefs.getString("ui", "-") + "/index.html").isFile();
+        web.loadUrl(ORIGIN + (ready ? "/app/index.html?" : "/?") + System.currentTimeMillis() + hash);
     }
 
     private static String enc(String s) { return Uri.encode(s == null ? "" : s); }
@@ -233,8 +277,13 @@ public class MainActivity extends Activity {
                 }
                 if (p.equals("/dosya/kopya.gz")) return file(new File(getFilesDir(), "kopya.gz"));
                 if (p.startsWith("/g/")) return image(p.substring(3));
+                if (p.startsWith("/paylasilan/")) {
+                    Uri s = shared.remove(p.substring(12));
+                    InputStream in = s == null ? null : getContentResolver().openInputStream(s);
+                    return in == null ? none() : reply(200, "application/octet-stream", in);
+                }
                 return reply(200, mime(p.equals("/") ? ".html" : p), getAssets().open(p.equals("/") ? "giris.html" : p.substring(1)));
-            } catch (IOException e) {
+            } catch (IOException | SecurityException e) {
                 return none();
             }
         }
@@ -326,12 +375,17 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ ağ
     /** İnternetsiz Wi-Fi'da telefon mobil veriye geçebilir; ev ağındaki bilgisayara bu yüzden doğrudan Wi-Fi üzerinden gidilir. */
-    private Network wifi() {
+    private synchronized Network wifi() {
         ConnectivityManager m = getSystemService(ConnectivityManager.class);
         for (Network n : m.getAllNetworks()) {
             NetworkCapabilities c = m.getNetworkCapabilities(n);
-            if (c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return n;
+            if (c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) {
+                // Açık bağlantılar Network nesnesinde saklanır: aynı ağ için aynı nesne kullanılmazsa her istek baştan bağlanır
+                if (!n.equals(lan)) lan = n;
+                return lan;
+            }
         }
+        lan = null;
         return null;
     }
 
@@ -383,9 +437,43 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ sayfanın kullandığı işlevler
     private final class Bridge {
-        /** Sayfanın bu kabuktan bekleyebilecekleri: 2 = ev dışından bağlantı ve görsel saklama (0.27.0). */
+        /** Sayfanın bu kabuktan bekleyebilecekleri: 2 = ev dışından bağlantı ve görsel saklama (0.27.0); 3 = arama, paylaşılan dosya, kısayol, güncelleme (0.28.0). phone.js SHELL ile aynı olmalı. */
         @JavascriptInterface
-        public int level() { return 2; }
+        public int level() { return 3; }
+
+        /** Numara çeviricide açılır; aramayı kullanıcı başlatır. */
+        @JavascriptInterface
+        public void dial(String no) {
+            if (no == null || !no.matches("\\+?\\d{3,15}")) return;
+            runOnUiThread(() -> { try { startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", no, null))); } catch (ActivityNotFoundException e) { say("Telefonda arama uygulaması yok."); } });
+        }
+
+        /** Bilgisayardaki programla gelen yeni uygulama dosyasını tarayıcıda indirir. */
+        @JavascriptInterface
+        public void update(String base) {
+            if (base == null || !BASE.matcher(base).matches()) return;
+            runOnUiThread(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(base + "/katman.apk"))); } catch (ActivityNotFoundException e) { say("Dosyayı indirecek tarayıcı yok."); } });
+        }
+
+        /** Paylaşılan dosyalar: [{ id, name, type }]. İçerik /paylasilan/id adresinden bir kez okunur. */
+        @JavascriptInterface
+        public String shared() {
+            JSONArray a = new JSONArray();
+            synchronized (incoming) {
+                for (Uri u : incoming) {
+                    String name = null; String type = null;
+                    try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (c != null && c.moveToFirst()) name = c.getString(0);
+                        type = getContentResolver().getType(u);
+                    } catch (RuntimeException e) { /* adı bilinmiyor */ }
+                    String id = UUID.randomUUID().toString();
+                    try { a.put(new JSONObject().put("id", id).put("name", name == null ? "" : name).put("type", type == null ? "" : type)); } catch (JSONException e) { continue; }
+                    shared.put(id, u);
+                }
+                incoming.clear();
+            }
+            return a.toString();
+        }
 
         @JavascriptInterface
         public String device() {
@@ -409,8 +497,10 @@ public class MainActivity extends Activity {
                     try (OutputStream o = c.getOutputStream()) { o.write(b); }
                     int st = c.getResponseCode();
                     InputStream in = st < 400 ? c.getInputStream() : c.getErrorStream();
-                    done(id, st, in == null ? new byte[0] : all(in));
-                } catch (IOException | RuntimeException e) { done(id, 0, null); } finally { if (c != null) c.disconnect(); }
+                    byte[] r = new byte[0];
+                    if (in != null) try (InputStream x = in) { r = all(x); } // sonuna kadar okunan bağlantı açık kalır, sonraki istek onu kullanır
+                    done(id, st, r);
+                } catch (IOException | RuntimeException e) { if (c != null) c.disconnect(); done(id, 0, null); }
             });
         }
 

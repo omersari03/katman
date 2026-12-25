@@ -20,6 +20,7 @@ L.pages.raporlar = async (view) => {
   const t = L.today();
   const st = { type: L.state.repType || 'ozet', ...L.range() };
   const year = Number(t.slice(0, 4));
+  const [monthly, table] = await Promise.all([L.call('reports.monthly', { year }), L.call('reports.table', st)]);
   view.innerHTML = `
   <div class="page-head"><div><h1>Raporlar</h1><div class="sub">Rapor seçin, tarih aralığını belirleyin, Excel / PDF / CSV olarak indirin</div></div>
     <div class="actions"><button class="btn" data-exp="xlsx">${L.icon('download')} Excel</button><button class="btn" data-exp="pdf">${L.icon('file')} PDF</button><button class="btn ghost" data-exp="csv">CSV</button></div></div>
@@ -31,7 +32,6 @@ L.pages.raporlar = async (view) => {
       <div id="repOut"></div>
     </div>
   </div>`;
-  const monthly = await L.call('reports.monthly', { year });
   const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
   L.chart(L.$('#yearChart', view), { labels: MONTHS, labelEvery: 1, series: [
     { name: 'Ciro', color: 'var(--accent)', values: monthly.map((x) => x.revenue_kurus) },
@@ -40,7 +40,6 @@ L.pages.raporlar = async (view) => {
     { name: 'Brüt kâr', color: 'var(--green)', type: 'line', values: monthly.map((x) => x.revenue_kurus - x.cost_kurus) },
   ] });
 
-  const table = await L.call('reports.table', st);
   const cols = table.columns.map((c) => { const [label, type] = String(c).split('|'); return { label, type: type || 'text' }; });
   const fmt = (v, type) => (type === 'money' ? L.money(v) : type === 'int' ? L.num(v) : type === 'pct' ? L.pct(v) : type === 'date' ? L.date(v) : L.esc(v ?? ''));
   L.$('#repOut', view).innerHTML = `<div class="row" style="margin-bottom:8px"><h2 style="font-size:20px">${L.esc(table.title)}</h2><span class="spacer"></span><span class="muted small">${L.date(st.from)} – ${L.date(st.to)}</span></div><div id="repT"></div>`;

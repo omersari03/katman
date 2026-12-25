@@ -313,9 +313,10 @@ async function cartPage(view, cart, edit) {
         due_date: cart.due_date || null, channel: cart.channel, priority: cart.priority, note: cart.note, status: cart.status,
         initial_payment: cart.pay.amount_kurus > 0 ? { amount_kurus: cart.pay.amount_kurus, method: cart.pay.method, account_id: cart.pay.account_id } : null,
       });
-      L.toast(`Sipariş oluşturuldu: ${res.order_no || ''}`, 'success');
       L.state.cart = newCart();
       L.go('#/siparisler');
+      if (res.queued) { L.toast('Sipariş telefonda bekliyor. Bilgisayara bağlanınca kendiliğinden kaydedilecek.', 'info', 6000); return; }
+      L.toast(`Sipariş oluşturuldu: ${res.order_no || ''}`, 'success');
       setTimeout(() => L.openOrder(res.id), 150);
     } finally { btn.disabled = false; }
   };

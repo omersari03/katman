@@ -25,7 +25,7 @@ L.pages.pazaryeri = async (view) => {
   const [products, meta, list] = await Promise.all([L.call('products.list', {}), L.call('market.meta'), L.call('market.products')]);
   const KEYS = Object.keys(meta);
   const cfgs = {};
-  const loadCfgs = async () => { for (const k of KEYS) cfgs[k] = await L.call('market.config', { market: k }); };
+  const loadCfgs = () => Promise.all(KEYS.map(async (k) => { cfgs[k] = await L.call('market.config', { market: k }); }));
   await loadCfgs();
   const st = L.state.market || (L.state.market = { key: null, product_id: null, variant_id: null, goal: 'same', target: { margin: 20, profit: 0 }, price: {} });
   if (L.state.marketKey) { st.key = L.state.marketKey; L.state.marketKey = null; }

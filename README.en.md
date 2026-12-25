@@ -14,7 +14,7 @@ Order, production, stock and finance tracking desktop app for small 3D-printing 
 - **Finance**: multiple cash/bank accounts, income, expenses, transfers, commission, shipping paid from the selected account, profit and loss, cash flow, losses from returns/cancellations.
 - **Reports**: 10 report types with Excel, PDF and CSV export.
 - **Safety**: daily automatic backup with verification, backup before every database upgrade and before every permanent deletion, audit log, records in use are never deleted.
-- **Phone access (Android app / iPhone home-screen page):** the phone uses the same program after scanning a QR code; records and model files live on the PC only. The Android app shows a read-only copy when the PC is unreachable. Away from home it connects through a small relay installed into your own free Cloudflare account; everything passing through it is end-to-end encrypted.
+- **Phone access (Android app / iPhone home-screen page):** the phone uses the same program after scanning a QR code; records and model files live on the PC only. When the PC is unreachable the Android app shows its last copy and still takes new orders; they wait on the phone and are saved once when the connection returns. Model files and photos can be sent to the app from other apps with **Share**. Away from home it connects through a small relay installed into your own free Cloudflare account; everything passing through it is end-to-end encrypted.
 - **Product files in Google Drive:** STL / 3MF / STEP / sliced files and images are mirrored one way into `Category/Product/` in a folder you choose (for example the Google Drive for desktop folder). Nothing is ever deleted there.
 
 ## Install (end users)

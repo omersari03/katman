@@ -322,7 +322,7 @@ L.pages.ayarlar = async (view, params) => {
         { key: 'path', label: 'Konum', render: (b) => `<span class="small muted" style="word-break:break-all">${L.esc(b.path)}</span>` }] });
     L.$('#bkNow', sb).onclick = async (e) => { e.target.disabled = true; try { const r = await L.sys('sys.backupNow'); L.toast(r.ok ? `Yedek alındı ve doğrulandı: ${r.note}` : `Yedek doğrulanamadı: ${r.note}`, r.ok ? 'success' : 'error'); L.render(); } finally { e.target.disabled = false; } };
     if (L.phone) {
-      L.$('#phForget', sb).onclick = async () => { if (await L.confirm('Bağlantı bu telefondan kaldırılsın mı?', { ok: 'Kaldır', danger: true, detail: 'Telefondaki kopya silinir. Bilgisayardaki kayıtlarınıza dokunulmaz.' })) L.phone.forget(); };
+      L.$('#phForget', sb).onclick = async () => { if (await L.confirm('Bağlantı bu telefondan kaldırılsın mı?', { ok: 'Kaldır', danger: true, detail: `${L.phone.held() ? `DİKKAT: bilgisayara gönderilmemiş ${L.phone.held()} sipariş de silinir. ` : ''}Telefondaki kopya silinir. Bilgisayardaki kayıtlarınıza dokunulmaz.` })) L.phone.forget(); };
       return;
     }
     const drawDrive = (d) => {

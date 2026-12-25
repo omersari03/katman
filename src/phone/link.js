@@ -92,16 +92,40 @@
 
   const PART = 512 * 1024; // dosyalar bu boyda parçalarla gönderilir
 
+  // Kayıt değiştirmeyen işlemler. Yalnız bunların yanıtı telefonda saklanır veya telefondaki kopyadan verilir.
+  const READS = /^(?:meta\.statuses|dashboard|settings\.(?:get|preview)|categories\.list|accounts\.(?:list|movements)|transactions\.list|reports\.\w+|customers\.(?:list|get|findByPhone)|orders\.(?:list|get|cartTotals)|products\.(?:list|get|printHistory|recipeOutcome|recipeText|costPreview|skuSuggest|stock)|filaments\.(?:list|movements|printStats)|production\.(?:board|pending|productPlates|defects|workshop|fit)|printers\.(?:list|get|statuses)|printerCatalog\.list|market\.(?:meta|config|quote|products)|stl\.(?:params|riskParams)|\w+\.deleteCheck)$/;
+
+  /**
+   * Kayıtlar değişmediği sürece aynı soru bilgisayara ikinci kez sorulmaz.
+   * stamp(): kayıtların bilinen son sürümü; null ise saklanmaz. Her soran kendi kopyasını alır, birinin değişikliği ötekine geçmez.
+   */
+  function createCache(stamp, max = 60) {
+    const map = new Map();
+    return async (key, ask) => {
+      const at = stamp();
+      let hit = at === null ? null : map.get(key);
+      if (!hit || hit.at !== at) {
+        hit = { at, value: ask() };
+        if (at !== null) {
+          map.set(key, hit);
+          if (map.size > max) map.delete(map.keys().next().value);
+          const drop = () => { if (map.get(key) === hit) map.delete(key); };
+          hit.value.then((r) => { if (!r.ok || stamp() !== at) drop(); }, drop);
+        }
+      }
+      return structuredClone(await hit.value);
+    };
+  }
+
   /**
    * Telefon tarafı: isteği şifreler, yanıtı doğrular. post(adres, baytlar, { timeout }) → { status, bytes }
    * Yanıt gelmezse aynı işlem numarasıyla yeniden sorulur; bilgisayar o işlemi ikinci kez yapmaz.
    */
-  function createClient({ device, key, post }) {
+  function createClient({ device, key, post, boot = null }) { // boot: önceki oturum numarası; hâlâ geçerliyse ilk istek yinelenmez
     const secret = typeof key === 'string' ? fromUrl(key) : key;
-    let boot = null;
     const raw = async (base, msg, opts = {}) => {
       for (let i = 0; i < 3; i++) {
-        const body = seal({ ...msg, boot }, secret);
+        const body = seal({ ...msg, boot, z: SMALL ? 1 : 0 }, secret);
         const r = await post(`${base}/k/${device}`, body, opts);
         if (r.status === 404) throw Object.assign(new Error('Bilgisayar bu telefonu tanımıyor.'), { code: 'UNKNOWN' });
         const m = r.status === 200 ? open(r.bytes, secret) : null;
@@ -110,7 +134,7 @@
         if (m.removed) throw Object.assign(new Error('Bu telefonun bağlantısı bilgisayardan kaldırılmış.'), { code: 'REMOVED' });
         if (m.boot !== boot) boot = m.boot;
         if (m.again) continue; // program yeniden başlamış: yeni oturum numarasıyla bir kez daha
-        return m;
+        return m.z ? { ...m, ...unpack(await gunzip(m.z)) } : m;
       }
       throw new Error('Bilgisayarla oturum açılamadı.');
     };
@@ -129,6 +153,7 @@
   };
   // Aynı ağda telefon bağlantısı açık bilgisayarlar: ["192.168.1.20:4780", …]
   const nativeScan = async (native, port) => { const r = await ask((id) => native.scan(id, port)); return JSON.parse(text.decode(await body(r.id)) || '[]'); };
+  const SMALL = typeof DecompressionStream !== 'undefined'; // sıkıştırılmış yanıt açılabiliyor
   const gunzip = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const putFile = (native, path, bytes) => {
     let ok = true;
@@ -144,5 +169,5 @@
     return m.hash;
   }
 
-  return { pack, unpack, seal, open, toB64, fromB64, toUrl, fromUrl, readPairing, createClient, nativePost, nativeScan, installUi, putFile, gunzip, PART };
+  return { pack, unpack, seal, open, toB64, fromB64, toUrl, fromUrl, readPairing, createClient, nativePost, nativeScan, installUi, putFile, gunzip, createCache, READS, PART };
 });

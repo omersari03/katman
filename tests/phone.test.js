@@ -293,7 +293,7 @@ test('bağlantı kaldırılınca telefonda anahtar ve kopya kalmaz; kapanan sayf
     await box.lume.api('orders.list', {});
     assert.ok(mem.has('katman.telefon'));
     const hide = () => { state = 'hidden'; on.visibilitychange(); };
-    if (how === 'telefon') { hide(); await new Promise((r) => setTimeout(r, 20)); assert.ok(release, 'kopya alınıyor olmalı'); box.lume.phone.forget(); release(); } else { removed = true; box.lume.api('orders.list', {}); }
+    if (how === 'telefon') { hide(); await new Promise((r) => setTimeout(r, 20)); assert.ok(release, 'kopya alınıyor olmalı'); box.lume.phone.forget(); release(); } else { removed = true; box.lume.api('customers.save', {}); }
     await new Promise((r) => setTimeout(r, 20));
     hide();
     await new Promise((r) => setTimeout(r, 20));

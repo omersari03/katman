@@ -4,7 +4,7 @@ const TX_KIND = { gelir: ['Gelir', 'var(--green)'], gider: ['Gider', 'var(--red)
 
 L.pages.finans = async (view) => {
   const f = { ...L.range(), kind: L.state.finKind || '' };
-  const [accounts, s] = await Promise.all([L.call('accounts.list'), L.call('reports.summary', { from: f.from, to: f.to })]);
+  const [accounts, s, rows] = await Promise.all([L.call('accounts.list'), L.call('reports.summary', { from: f.from, to: f.to }), L.call('transactions.list', f)]);
   view.innerHTML = `
   <div class="page-head"><div><h1>Finans</h1><div class="sub">Kasa, banka, gelir-gider ve kâr</div></div>
     <div class="actions">
@@ -42,7 +42,6 @@ L.pages.finans = async (view) => {
   <div class="row" style="margin-bottom:10px"><div class="seg" id="kindSeg">${[['', 'Tümü'], ...Object.entries(TX_KIND).map(([k, v]) => [k, v[0]])].map(([k, l]) => `<button data-k="${k}" class="${f.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
   <div id="txT"></div>`;
 
-  const rows = await L.call('transactions.list', f);
   L.table(L.$('#txT', view), {
     id: 'tx', rows, empty: 'Bu aralıkta gelir/gider kaydı yok. Sipariş tahsilatları sipariş detayında görünür.',
     columns: [

@@ -9,10 +9,13 @@ const http = require('http');
 const dgram = require('dgram');
 const zlib = require('zlib');
 const crypto = require('crypto');
-const { seal, open, toUrl, fromUrl, toB64 } = require('../phone/link');
+const { promisify } = require('util');
+const { pack, seal, open, toUrl, fromUrl, toB64 } = require('../phone/link');
 const { UserError } = require('./services');
 
 const PORT = 4780;
+const gzip = promisify(zlib.gzip);
+const SHELL = 3;                           // bu programla gelen Android uygulamasının kabuk sürümü (MainActivity.level)
 const BODY_MAX = 16 * 1024 * 1024;
 const FILE_MAX = 1024 * 1024 * 1024;
 const TEMP_MAX = 3 * 1024 * 1024 * 1024;   // bir telefonun gönderdiği geçici dosyaların toplamı
@@ -167,7 +170,7 @@ function createPhone({ dir, call, ui, door, database, imagesDir, apk = () => nul
       const label = String(m.device || '').replace(/[<>\x00-\x1f]/g, '').slice(0, 60);
       if (label && label !== device.name) { device.name = label; save(); onDevices(); }
       if (!imageToken.has(device.id)) imageToken.set(device.id, crypto.randomBytes(12).toString('hex'));
-      return { rev, version, name, ui: ui().hash, images: imageToken.get(device.id), a: (await addresses()).map((x) => `${x}:${listening}`), r: (relay() || {}).host || null };
+      return { rev, version, name, ui: ui().hash, images: imageToken.get(device.id), shell: apk() ? SHELL : 0, a: (await addresses()).map((x) => `${x}:${listening}`), r: (relay() || {}).host || null };
     },
     async call(device, m) {
       if (!/^[\w-]{8,64}$/.test(String(m.q || '')) || !['api', 'sys'].includes(m.kind)) throw new UserError('İstek geçersiz.');
@@ -196,7 +199,7 @@ function createPhone({ dir, call, ui, door, database, imagesDir, apk = () => nul
       try { fs.readSync(f, data, 0, len, at); } finally { fs.closeSync(f); }
       return { data, size: o.size };
     },
-    async database() { return { gz: zlib.gzipSync(database(), { level: 4 }), rev }; },
+    async database() { const at = rev; return { gz: await gzip(database(), { level: 4 }), rev: at }; }, // sıkıştırılırken yapılan kayıt bu kopyada yok
     async ui() { return { gz: ui().gz, hash: ui().hash }; },
     // Görsel de şifreli gider: ne ağdaki başkası ne de aracı sunucu görebilir
     async image(device, m) {
@@ -231,10 +234,15 @@ function createPhone({ dir, call, ui, door, database, imagesDir, apk = () => nul
     const m = open(raw, key);
     if (!m || typeof m !== 'object') { send(res, 403); return; }
     const nonce = toB64(raw.subarray(0, 24));
-    const reply = (o) => { const b = Buffer.from(seal({ re: nonce, boot, ...o }, key)); send(res, 200, b, 'application/octet-stream'); };
-    if (device.removed) { reply({ removed: true }); return; }
+    // Listeler şifrelenmeden önce sıkıştırılır (şifreli veri yolda sıkışmaz); dosya ve görsel zaten sıkışıktır
+    const reply = async (o) => {
+      let x = o;
+      if (m.z && !o.data && !o.gz) { const p = pack(o); if (p.length > 1024) x = { z: await gzip(p, { level: 4 }) }; }
+      send(res, 200, Buffer.from(seal({ re: nonce, boot, ...x }, key)), 'application/octet-stream');
+    };
+    if (device.removed) { await reply({ removed: true }); return; }
     // Yakalanmış bir isteğin yeniden gönderilmesi işlemi yinelemesin: her istek numarası bir kez geçerlidir
-    if (m.boot !== boot) { reply({ again: true }); return; }
+    if (m.boot !== boot) { await reply({ again: true }); return; }
     if (nonces.has(nonce)) { send(res, 403); return; }
     nonces.add(nonce);
     if (nonces.size > NONCES_MAX) { nonces = new Set(); boot = crypto.randomBytes(8).toString('hex'); }
@@ -242,11 +250,20 @@ function createPhone({ dir, call, ui, door, database, imagesDir, apk = () => nul
     device.seen = Date.now();
     if (first) { save(); onDevices(); }
     const fn = Object.prototype.hasOwnProperty.call(handlers, m.t) ? handlers[m.t] : null;
-    try { if (!fn) throw new UserError('Bilinmeyen istek.'); reply(await fn(device, m)); } catch (e) {
+    let r;
+    try { if (!fn) throw new UserError('Bilinmeyen istek.'); r = await fn(device, m); } catch (e) {
       if (!(e instanceof UserError)) log('telefon isteği', m.t, e);
-      reply({ error: e instanceof UserError ? e.message : 'Bilgisayarda beklenmeyen bir hata oluştu.' });
+      r = { error: e instanceof UserError ? e.message : 'Bilgisayarda beklenmeyen bir hata oluştu.' };
     }
+    await reply(r);
   }
+  // iPhone ekranları her açılışta yeniden indirmesin: dosyaların adresinde sürüm vardır, telefon onları saklar
+  const pageOf = new Map();
+  const page = () => {
+    const { hash, files } = ui();
+    if (!pageOf.has(hash)) { pageOf.clear(); pageOf.set(hash, String(files.get('index.html')).replace(/(<(?:script|link|img)\b[^>]*?\b(?:src|href)=")(?=[\w-][\w./-]*")/g, `$1v${hash}/`)); }
+    return pageOf.get(hash);
+  };
   const pages = () => built || (built = { door: door() });
   async function route(req, res) {
     const url = new URL(req.url, 'http://x');
@@ -265,8 +282,9 @@ function createPhone({ dir, call, ui, door, database, imagesDir, apk = () => nul
       stream(res, a, MIME.apk, { 'Content-Disposition': 'attachment; filename="Katman.apk"' });
       return;
     }
-    const app = /^\/app\/(.+)$/.exec(p);
-    if (app && ui().files.has(app[1])) { send(res, 200, ui().files.get(app[1]), mimeOf(app[1]), app[1].endsWith('.html') ? html : { 'Cache-Control': 'no-cache' }); return; }
+    if (p === '/app/index.html') { send(res, 200, page(), MIME.html, html); return; }
+    const app = /^\/app\/(?:v([a-f0-9]{16})\/)?(.+)$/.exec(p);
+    if (app && app[2] !== 'index.html' && ui().files.has(app[2])) { send(res, 200, ui().files.get(app[2]), mimeOf(app[2]), { 'Cache-Control': app[1] === ui().hash ? 'public, max-age=31536000, immutable' : 'no-cache' }); return; }
     if (pages().door.has(p.slice(1))) { send(res, 200, pages().door.get(p.slice(1)), mimeOf(p)); return; }
     if (['/nacl.js', '/link.js', '/icon.png', '/logo.png'].includes(p) && ui().files.has(p.slice(1))) { send(res, 200, ui().files.get(p.slice(1)), mimeOf(p)); return; }
     // Görseller: adresin içindeki parçayı yalnız eşleşmiş telefon bilir
@@ -290,6 +308,7 @@ function createPhone({ dir, call, ui, door, database, imagesDir, apk = () => nul
   const listen = (p) => new Promise((resolve, reject) => {
     const s = http.createServer((req, res) => { route(req, res).catch((e) => { if (e.message !== 'çok büyük') log('telefon sunucusu', e); if (!res.headersSent) { try { send(res, 500); } catch (_) { /* bağlantı kapandı */ } } else res.destroy(); }); });
     s.maxConnections = 100; s.headersTimeout = 15000; s.requestTimeout = 180000;
+    s.keepAliveTimeout = 330000; // telefon açtığı bağlantıyı yeniden kullanır; her istekte baştan bağlanmak yavaştır (Android 5 dk saklar)
     s.once('error', reject);
     s.listen(p, host, () => { s.off('error', reject); s.on('error', (e) => log('telefon sunucusu', e)); resolve(s); });
   });

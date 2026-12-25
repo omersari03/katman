@@ -1,5 +1,18 @@
 # İlerleme raporu
 
+## Sürüm 0.28.0 — Hızlı telefon, bağlantı yokken sipariş, eksik çıkan toplamlar (25.12.2026)
+- **Eksik hesap düzeltildi:** 2000'den çok siparişte bekleyen tahsilat, alacak ve sipariş raporları en yeni 2000 kaydı sayıyordu; pano eski açık siparişleri göstermiyordu. Müşteri listesi 500, gelir-gider listesi 2000 kayıtta kesiliyordu. Artık hepsi eksiksizdir. Listeler Türkçe alfabeyle sıralanır.
+- **Güncelleme bulma düzeltildi:** GitHub'ın noktalı dosya adı (`Katman.Setup.x.y.z.exe`) tanınmıyordu.
+- **Sayfa karışması düzeltildi:** yavaş bağlantıda hızlı sayfa değiştirince önceki sayfanın verisi yenisinin üstüne yazılabiliyor veya "Bir hata oluştu" çıkıyordu.
+- **Program hızı** (2500 siparişlik uydurma örnek): panel 464 → 36 ms, sipariş listesi 244 → 162 ms, arama 277 → 147 ms, rapor özeti 53 → 2,4 ms.
+- **Telefon hızı** (160 ms gecikmeli bağlantı, Chromium): ekranların ikinci açılışı 4,7 → 0,8 sn; ikinci kez girilen sayfalar 0,2–1,2 sn yerine 5–40 ms. Android'de kopya güncelken sayfalar ağa hiç çıkmaz.
+- **Bağlantı yokken sipariş (Android):** sipariş telefonda bekler, bağlanınca bir kez kaydedilir. Kaydedilemeyen sipariş nedeni ile durur; düzenlenebilir veya silinebilir.
+- **Telefon ekranları:** sipariş, ürün ve müşteri listeleri kompakt kart; üretimde Bekleyenler / Yazıcılar geçişi; Ara, WhatsApp, Instagram, Harita düğmeleri; başka uygulamadan Paylaş ile model ve fotoğraf ekleme; simge kısayolları; uygulama güncelleme düğmesi.
+- **Android uygulaması yenilendi:** 0.28.0 uygulaması eskisinin üstüne kurulur, bağlantı korunur. 0.27.1 uygulaması çalışmayı sürdürür ama Paylaş, kısayol ve Ara düğmesi onda yoktur. Aracı sunucuyu yeniden kurmak gerekmez.
+- Denenenler: Android 11 sanal telefonda eşleme, sayfa hızı, bağlantısız açılış, bekleyen sipariş, dosya ve fotoğraf paylaşma, kısayol, arama, 0.27.1 uygulamasıyla uyum ve üstüne kurma; masaüstünün 11 sayfası; yeni ve eski sürümün 15 sorguda aynı sonucu verdiği.
+- Sınırlar: gerçek telefon, iPhone ve mobil veriyle denenmedi; süreler benzetimdir. Sanal telefonun 2020 model WebView'i eksik işlevlerle desteklenerek çalıştırıldı.
+- Testler: `tests/scale.test.js` (7), `tests/render.test.js` (2), `tests/phone-speed.test.js` (11). `tests/phone.test.js` içinde kaldırma testi, artık bellekten yanıtlanan liste yerine kayıt işlemiyle dener. Toplam 313/313.
+
 ## Sürüm 0.27.1 — Drive diskinin kendisi seçilince kopyalama (25.12.2026)
 - **Hata:** klasör olarak Google Drive diskinin kendisi (`G:\`) seçilince hiçbir dosya kopyalanmıyordu; disk yalnız içindeki "Drive'ım" klasörüne yazmaya izin veriyor. Artık `Drive'ım` kendiliğinden kullanılır; önceden yapılmış seçim de düzelir.
 - Yazılamayan klasör seçim anında söylenir. Aynı kopyalama hatası kayıt dosyasına bir kez yazılır.

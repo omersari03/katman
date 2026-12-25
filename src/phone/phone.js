@@ -1,11 +1,13 @@
 'use strict';
 // Telefondaki program ile bilgisayar arasındaki köprü. Ekranlar bilgisayardakinin aynısıdır; bu dosya
 // preload.js'in yerini tutar: işlemleri bilgisayara gönderir, dosya seçme / kaydetme işini telefonda yapar.
-// Android'de bağlantı yoksa kayıtların son kopyası yalnız okunur biçimde gösterilir.
+// Android'de kayıtların kopyası telefonda durur: kopya güncelken ekranlar ağa sorulmadan açılır; bağlantı yoksa
+// son kopya gösterilir, yeni sipariş telefonda bekler ve bağlantı gelince bilgisayara kaydedilir.
 (() => {
   const K = window.KatmanLink;
   const native = window.KatmanNative || null;
   const CFG = 'katman.telefon';
+  const QUEUE = 'katman.bekleyen'; // bağlantı yokken alınan siparişler
   const load = () => { try { return JSON.parse(localStorage.getItem(CFG)); } catch (_) { return null; } };
   const cfg = load();
   if (!cfg || !cfg.k) { location.replace('/'); return; }
@@ -20,21 +22,26 @@
     const c = new AbortController(); const t = setTimeout(() => c.abort(), timeout);
     try { const r = await fetch(url, { method: 'POST', body: bytes, signal: c.signal, cache: 'no-store' }); return { status: r.status, bytes: new Uint8Array(await r.arrayBuffer()) }; } finally { clearTimeout(t); }
   };
-  const client = K.createClient({ device: cfg.d, key: cfg.k, post: native ? K.nativePost(native) : webPost });
+  const client = K.createClient({ device: cfg.d, key: cfg.k, boot: cfg.b || null, post: native ? K.nativePost(native) : webPost });
 
   // ---------------------------------------------------------------- bağlantı durumu
   let base = null;         // bilgisayarın adresi; bağlantı yoksa null (iPhone'da sayfa zaten bilgisayardan geldiği için '')
   let rev = 0; let boot = null; let shown = false;
+  let seen = 0;            // bilgisayarın bildirdiği en yeni kayıt sürümü
+  const saw = (m) => { if (m.rev > seen) seen = m.rev; };
+  // Telefondaki kopya, bilgisayardaki kayıtların şu anki hâli mi?
+  const current = () => on() && !!cfg.copy && cfg.copy.boot === boot && cfg.copy.rev === seen;
   const IMG = 'data:,g/';  // görsel adresi yerine geçer; gerçek görsel şifreli alınıp yerine konur (aşağıda "görseller")
-  const info = cfg.info = { version: '', host: '', logoUrl: 'logo.png', ...cfg.info, imagesUrl: IMG };
-  const level = native && native.level ? native.level() : native ? 1 : 0; // kabuğun sürümü: 2 = ev dışı bağlantı ve görsel saklama
+  const HERE = ((document.currentScript || {}).src || '').replace(/[^/]*$/, ''); // iPhone'da sürümlü adres: dosyalar yeniden inmez
+  const info = cfg.info = { version: '', host: '', ...cfg.info, logoUrl: `${HERE}logo.png`, imagesUrl: IMG };
+  const level = native && native.level ? native.level() : native ? 1 : 0; // kabuğun sürümü: 2 = ev dışı bağlantı ve görsel saklama, 3 = arama, paylaşılan dosya, kısayol, güncelleme
   let changedFn = () => {};
   const on = () => base !== null;
   const far = () => (native ? /^https:/.test(base || '') : location.protocol === 'https:'); // aracı üzerinden mi bağlı
 
   const wipe = async (why) => {
     gone = true; base = null;
-    localStorage.removeItem(CFG);
+    localStorage.removeItem(CFG); localStorage.removeItem(QUEUE);
     if (native) native.clearAll();
     location.replace('/#mesaj=' + encodeURIComponent(why));
     await later(60000);
@@ -48,7 +55,7 @@
     const known = near();
     // Önce ev ağı; kısa sürede yanıt gelmezse aynı anda aracı sunucu da denenir
     const all = [tryAll(known)];
-    if (cfg.r && level > 1) all.push(later(1200).then(() => hello(`https://${cfg.r}`, 12000)));
+    if (cfg.r && level > 1) all.push(later(500).then(() => hello(`https://${cfg.r}`, 12000)));
     try { return await Promise.any(all); } catch (e) { await failed(e); }
     // Bilgisayarın adresi değişmiş olabilir: aynı ağda aranır, doğru bilgisayar anahtarından anlaşılır
     const port = Number((known[0] || '').split(':')[1]) || 4780;
@@ -67,15 +74,16 @@
         const { b, m } = await find();
         if (m.error) throw new Error(m.error);
         base = b; wait = 3000;
-        boot = client.boot; rev = m.rev;
+        boot = client.boot; rev = seen = m.rev; newShell = m.shell > level;
         info.version = m.version; info.host = m.name;
         if (native && !far()) cfg.last = b.slice(7);
         if (level === 1) native.imageBase(`${b}/g/${m.images}/`);
-        cfg.a = m.a; cfg.r = m.r; store(); homeAt = Date.now();
+        cfg.a = m.a; cfg.r = m.r; cfg.b = boot; store(); homeAt = Date.now();
         if (dead) { location.reload(); return true; }
-        closeEngine(); draw(); loop();
-        if (shown) changedFn(); // bağlantı yokken gösterilen kayıtlar yenilenir
+        draw(); loop();
+        if (shown && !current()) changedFn(); // bağlantı yokken gösterilen kayıtlar yenilenir
         if (native) keepCopy(m.ui);
+        flush();
         return true;
       } catch (_) {
         draw();
@@ -105,7 +113,7 @@
         bad = 0;
         if (m.error) throw new Error(m.error);
         if (client.boot !== boot) { boot = client.boot; base = null; connect(); break; } // program yeniden başlamış
-        rev = m.rev; home();
+        rev = m.rev; saw(m); home();
         if (m.foreign) { changedFn(); keepCopy(); }
       } catch (e) { await failed(e); bad += 1; if (bad >= 2) { looping = false; lost(); return; } await later(700); }
     }
@@ -115,22 +123,42 @@
   window.addEventListener('online', () => { wait = 3000; homeAt = 0; if (on()) home(); else connect(); });
 
   // ---------------------------------------------------------------- bağlantı yokken: son kopya (yalnız Android)
-  let engine = null;
-  const closeEngine = () => { if (engine) engine.then((e) => e && e.close()).catch(() => {}); engine = null; };
+  let engine = null; let warm = null; // warm: açılmış ve kullanıma hazır motor
+  const closeEngine = () => { const old = engine; engine = null; warm = null; if (old) old.then((e) => e && e.close()).catch(() => {}); };
   const script = (src) => new Promise((ok, no) => { if (window.KatmanEngine) { ok(); return; } const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Kayıt motoru açılamadı')); document.head.appendChild(s); });
-  const openEngine = () => engine || (engine = (async () => {
+  const openEngine = () => { if (!engine) { const p = engine = startEngine(); p.then((e) => { if (engine === p) warm = e; }); } return engine; };
+  const startEngine = () => (async () => {
     if (!native || !cfg.copy) return null;
     const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(u); return new Uint8Array(await r.arrayBuffer()); };
     await script('engine.js');
     return window.KatmanEngine(await K.gunzip(await get('/dosya/kopya.gz')), await get('sql-wasm.wasm'));
-  })().catch((e) => { console.error(e); return null; }));
+  })().catch((e) => { console.error(e); return null; });
   const how = () => (cfg.r ? 'Bilgisayar açık, internete bağlı ve program çalışıyor olmalı.' : 'Bilgisayarda program açık ve telefon aynı Wi-Fi ağında olmalı.');
   const NEED = `Bunun için bilgisayara bağlı olmanız gerekir. ${how()}`;
+  // Ekranın sorusu telefondaki kopyadan yanıtlanabiliyorsa ağa hiç çıkılmaz. Çok büyük kopyada bilgisayar daha hızlıdır.
+  const COPY_FAST = 1.5 * 1024 * 1024;
+  async function local(name, args) {
+    if (!native || !cfg.copy || gone) return null;
+    // Düzenlenecek kayıt eski kopyadan açılmasın: bağlantı kurulmak üzereyse kısa süre beklenir
+    if (!on() && connecting && /\.get$/.test(name) && name !== 'settings.get') await Promise.race([connecting, later(1500)]);
+    if (on() && (!current() || cfg.copy.size > COPY_FAST)) return null;
+    // Açılışta hangisi önce hazırsa: motor mu, bağlantı mı? Biri öbürünü bekletmez
+    if (!warm) { const e = openEngine(); if (!on() && connecting) await Promise.race([e, connecting]); if (on() && !warm) return null; }
+    const e = await openEngine();
+    if (!e || (on() && !current())) return null;
+    shown = true;
+    try { return { ok: true, data: structuredClone(e.api[name](args || {})) }; } catch (x) {
+      if (x instanceof e.UserError) return { ok: false, error: x.message };
+      console.error(x);
+      return on() ? null : { ok: false, error: NEED };
+    }
+  }
   async function offline(kind, name, args, sent) {
     if (kind === 'sys') return { ok: false, error: sent ? 'Bağlantı koptu. İşlem tamamlanmamış olabilir; bağlantı gelince kontrol edin.' : NEED };
     const e = await openEngine();
     if (!e) return { ok: false, error: NEED };
     try {
+      if (name === 'orders.create' && args.client_ref) { const r = e.check(name, args); return r.duplicate ? { ok: true, data: r } : hold(args, sent); }
       const fn = Object.prototype.hasOwnProperty.call(e.api, name) ? e.api[name] : null;
       return fn ? { ok: true, data: fn(args || {}) } : { ok: false, error: NEED };
     } catch (x) {
@@ -141,7 +169,9 @@
     }
   }
   let copyTimer = null; let copying = false; let copyAt = 0; let wantUi = null;
-  function keepCopy(ui) { if (!native) return; if (ui) wantUi = ui; if (!copyTimer) copyTimer = setTimeout(copyNow, Math.max(1500, copyAt + (far() ? 300000 : 30000) - Date.now())); }
+  // Küçük kopya hemen, büyüğü aralıklı yenilenir (dışarıdayken internet kotası için daha seyrek)
+  const pause = () => { const kb = ((cfg.copy || {}).size || 0) / 1024; return far() ? Math.min(300000, 4000 + kb * 200) : Math.min(30000, 1500 + kb * 15); };
+  function keepCopy(ui) { if (!native) return; if (ui) wantUi = ui; if (!copyTimer) copyTimer = setTimeout(copyNow, Math.max(1500, copyAt + pause() - Date.now())); }
   async function copyNow() {
     clearTimeout(copyTimer); copyTimer = null;
     if (!native || copying || !on()) return;
@@ -149,20 +179,83 @@
     try {
       if (wantUi && wantUi !== native.uiHash()) { await K.installUi({ client, base, native }); fresh(); }
       wantUi = null;
-      if (!cfg.copy || cfg.copy.rev !== rev || cfg.copy.boot !== boot || dirty) {
-        dirty = false;
+      if (!current()) {
         const m = await client.raw(base, { t: 'database' }, { timeout: 60000 });
-        if (m.gz && !gone) { K.putFile(native, 'kopya.gz', m.gz); cfg.copy = { at: Date.now(), rev: m.rev, boot }; store(); copyAt = Date.now(); }
+        if (m.gz && !gone) {
+          K.putFile(native, 'kopya.gz', m.gz);
+          cfg.copy = { at: Date.now(), rev: m.rev, boot, size: m.gz.length }; store(); copyAt = Date.now();
+          saw(m); closeEngine(); openEngine();
+          if (!current()) keepCopy(); // kopya alınırken yeni kayıt yapılmış
+        }
       } else { cfg.copy.at = Date.now(); store(); }
       if (far()) return; // dışarıdayken bütün görseller indirilmez; açılan sayfadakiler gelir
       const have = new Set(JSON.parse(native.images()));
       for (const n of (await client.raw(base, { t: 'images' })).list || []) if (!have.has(n)) await (level > 1 ? picture(n) : fetch('/g/' + n)).catch(() => {});
-    } catch (e) { dirty = true; console.warn('kopya alınamadı', e); } finally { copying = false; if (gone) native.clearAll(); }
+    } catch (e) { console.warn('kopya alınamadı', e); keepCopy(); } finally { copying = false; if (gone) native.clearAll(); }
   }
-  let dirty = false;
   // Bilgisayardaki program güncellendi: yeni ekranlar, yarım iş yoksa hemen açılır
   function fresh() { const t = setInterval(() => { if (idle()) { clearInterval(t); location.reload(); } }, 1500); }
-  const idle = () => !document.querySelector('.modal-back') && !/^#\/(yeni-siparis|siparis-duzenle|ayarlar|pazaryeri)/.test(location.hash) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  const idle = () => !taking && !document.querySelector('.modal-back') && !/^#\/(yeni-siparis|siparis-duzenle|ayarlar|pazaryeri)/.test(location.hash) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+
+  // ---------------------------------------------------------------- bağlantı yokken alınan siparişler (yalnız Android)
+  // Sipariş telefonda bekler, bağlantı gelince aynı numarayla (client_ref) gönderilir; bilgisayar onu ikinci kez kaydetmez.
+  const held = () => { try { return JSON.parse(localStorage.getItem(QUEUE)) || []; } catch (_) { return []; } };
+  const keepHeld = (list) => { if (gone) return; if (list.length) localStorage.setItem(QUEUE, JSON.stringify(list)); else localStorage.removeItem(QUEUE); draw(); };
+  function hold(args, sent) {
+    const x = { q: uid(), at: Date.now(), args: { ...args, order_date: args.order_date || window.L.today() }, cart: window.L.state.cart || null, sent: !!sent, error: null };
+    keepHeld([...held().filter((o) => o.args.client_ref !== args.client_ref), x]);
+    return { ok: true, data: { queued: true } };
+  }
+  const put = (q, v) => keepHeld(held().map((o) => (o.q === q ? { ...o, ...v } : o)));
+  let flushing = false;
+  async function flush(again = false) {
+    if (flushing) return;
+    flushing = true;
+    let done = 0;
+    try {
+      for (const { q } of held()) {
+        const o = held().find((x) => x.q === q); // bu arada düzenlenmiş veya silinmiş olabilir
+        if (!o || (o.error && !again) || !on()) continue;
+        put(q, { sent: true, error: null });
+        const m = await client.raw(base, { t: 'call', q, kind: 'api', name: 'orders.create', args: o.args }, { timeout: 40000 });
+        if (m.pending) { setTimeout(() => flush(again), 1500); break; }
+        saw(m);
+        const r = m.r || { ok: false, error: m.error || 'Bilgisayar yanıt vermedi.' };
+        if (r.ok) { done += 1; keepHeld(held().filter((x) => x.q !== q)); window.L.toast(`Bekleyen sipariş bilgisayara kaydedildi${r.data.order_no ? `: ${r.data.order_no}` : ''}.`, 'success'); } else put(q, { q: uid(), sent: false, error: r.error });
+      }
+    } catch (e) { await failed(e); } finally { flushing = false; }
+    if (done) { keepCopy(); if (shown) changedFn(); }
+  }
+  function showHeld() {
+    const L = window.L;
+    const w = L.modal({ title: 'Bekleyen siparişler', body: '<div data-held></div>', actions: [{ label: 'Kapat' }] });
+    const box = document.querySelector('[data-held]');
+    const paint = () => {
+      const list = held();
+      if (!list.length) { w.close(); return; }
+      box.innerHTML = `<p class="muted small" style="margin-top:0">Bu siparişler yalnız telefonda. Bilgisayara bağlanınca kendiliğinden kaydedilir.</p>
+        <div class="list">${list.map((o) => `<div class="list-item"><div class="li-main"><div class="li-top"><b>${esc((o.args.ship || {}).name || 'Sipariş')}</b><span class="small muted nowrap">${when(o.at)}</span></div>
+          <div class="li-text">${esc((((o.cart || {}).items) || []).map((i) => `${i.qty}× ${i.name}`).join(', '))}</div>
+          ${o.error ? `<div class="small neg">Kaydedilemedi: ${esc(o.error)}</div>` : ''}
+          <div class="li-tags">${o.cart && !o.sent ? `<button type="button" class="btn sm" data-edit="${o.q}">Düzenle</button>` : ''}<button type="button" class="btn sm ghost danger" data-drop="${o.q}">Sil</button></div></div></div>`).join('')}</div>
+        ${on() ? '<button type="button" class="btn primary mt" data-send>Şimdi gönder</button>' : ''}`;
+      const send_ = box.querySelector('[data-send]');
+      if (send_) send_.onclick = async () => { send_.disabled = true; await flush(true); paint(); };
+      box.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = async () => {
+        const o = held().find((x) => x.q === b.dataset.edit); if (!o) { paint(); return; }
+        const cart = L.state.cart;
+        if (cart && cart.items.length && !(await L.confirm('Yarım kalan yeni sipariş silinsin mi?', { ok: 'Sil ve düzenle', danger: true, detail: 'Yeni sipariş ekranında kaydedilmemiş ürünler var.' }))) return;
+        L.state.cart = { ...o.cart, client_ref: o.args.client_ref };
+        keepHeld(held().filter((x) => x.q !== o.q)); w.close(); L.go('#/yeni-siparis');
+      }; });
+      box.querySelectorAll('[data-drop]').forEach((b) => { b.onclick = async () => {
+        const o = held().find((x) => x.q === b.dataset.drop);
+        if (o && await L.confirm('Bekleyen sipariş silinsin mi?', { ok: 'Sil', danger: true, detail: o.sent ? 'Bağlantı gönderirken koptu; sipariş bilgisayara kaydedilmiş olabilir. Bağlanınca listeden kontrol edin.' : 'Sipariş bilgisayara kaydedilmedi; silinirse geri getirilemez.' })) keepHeld(held().filter((x) => x.q !== o.q));
+        paint();
+      }; });
+    };
+    paint();
+  }
 
   // ---------------------------------------------------------------- görseller
   const pics = new Map(); // ad -> sayfada kullanılacak adres (söz)
@@ -197,17 +290,28 @@
   // ---------------------------------------------------------------- işlemler
   let first = null;
   const ready = () => first || (first = native && cfg.copy ? Promise.race([connect(), later(1500)]) : connect());
+  const asked = K.createCache(() => (on() ? `${boot}:${seen}:${Math.floor(Date.now() / 60000)}` : null));
   async function call(kind, name, args, files) {
-    await ready();
+    const read = kind === 'api' && K.READS.test(name);
+    if (!first) ready();
+    if (read) {
+      const r = await local(name, args);
+      if (r) return r;
+      await ready();
+      if (on()) return asked(`${name} ${JSON.stringify(args || null)}`, () => send(kind, name, args));
+    } else { await ready(); if (!on()) await Promise.race([connect(), later(kind === 'api' ? 8000 : 3000)]); } // bağlantı kurulmak üzereyse beklenir
+    return send(kind, name, args, files);
+  }
+  async function send(kind, name, args, files) {
     const q = uid();
     let sent = false;
     for (let bad = 0; on() && bad < 3;) {
       try {
         const m = await client.raw(base, { t: 'call', q, kind, name, args, files, web: !native && !window.isSecureContext }, { timeout: 40000 });
         if (m.error) return { ok: false, error: m.error };
-        bad = 0; sent = true; shown = true;
+        bad = 0; sent = true; shown = true; saw(m);
         if (m.pending) continue;
-        if (cfg.copy && m.rev !== cfg.copy.rev) { dirty = true; keepCopy(); }
+        if (cfg.copy && !current()) keepCopy();
         // Sonuç penceresini telefon kendisi gösterir; bilgisayar için yazılmış "kaydedildi" bildirimi çıkmaz
         if (m.r.files) { await deliver(m.r.files); return { ok: m.r.ok, data: null }; }
         return m.r;
@@ -222,7 +326,9 @@
   const picked = new Map(); // "telefon/<numara>/<ad>" -> { file, id, sent }
   const stopped = new Set();
   const keep = (file, name) => { const id = uid(); const token = `telefon/${id}/${(name || file.name || 'dosya').replace(/[\\/]/g, '-')}`; picked.set(token, { file, id, name: name || file.name, sent: false }); return token; };
+  let handed = null; // başka uygulamadan "Paylaş" ile gelen dosyalar: seçici açılmadan forma verilir
   const pick = ({ accept = '', multiple = false } = {}) => new Promise((resolve) => {
+    if (handed) { const f = handed; handed = null; resolve(f); return; }
     const i = Object.assign(document.createElement('input'), { type: 'file', multiple, accept, hidden: true });
     const end = (v) => { i.remove(); resolve(v); };
     i.onchange = () => end(i.files.length ? [...i.files] : null);
@@ -323,8 +429,8 @@
   const withFile = async (channel, args, token) => { if (!token) return { ok: true, data: null }; await upload(token); return call('sys', channel, args, [token]); };
   const SYS = {
     'sys.info': async () => { // programın ilk isteği: buradan veri çıkmazsa hiçbir sayfa açılamaz
-      await ready();
-      if (on() || await openEngine() || await connect()) return { ok: true, data: info };
+      ready();
+      if (await Promise.race([openEngine(), connecting]) || on() || await openEngine() || await connect()) return { ok: true, data: info };
       closed();
       return { ok: false, error: NEED };
     },
@@ -349,19 +455,33 @@
   }
 
   // ---------------------------------------------------------------- telefon düzeni: alt menü, bağlantı satırı
-  let bar = null;
+  let bar = null; let heldBar = null; let newShell = false;
+  const born = Date.now();
   const when = (t) => new Date(t).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   function draw() {
     document.documentElement.classList.toggle('offline', !on());
     if (!document.body) return;
+    drawHeld();
     if (on()) { if (bar) bar.remove(); bar = null; return; }
     if (!shown && !cfg.copy) return; // ilk açılış: sayfanın kendi hata ekranı yeter
+    if (Date.now() - born < 2000) { if (!bar) setTimeout(draw, 2100 - (Date.now() - born)); return; } // açılırken bağlanma payı: satır bir görünüp kaybolmasın
     if (!bar) {
       bar = el('<div class="phone-off" role="status"><span></span><button type="button" class="btn sm">Yeniden dene</button></div>');
       bar.lastElementChild.onclick = async (e) => { e.target.disabled = true; wait = 3000; if (!(await connect())) window.L.toast(`Bilgisayar bulunamadı. ${how()}`, 'error'); if (bar) e.target.disabled = false; };
       document.body.prepend(bar);
     }
-    bar.firstElementChild.textContent = native && cfg.copy ? `Bilgisayara bağlı değil. ${when(cfg.copy.at)} kayıtları gösteriliyor, değişiklik yapılamaz.` : `Bilgisayara ulaşılamıyor. ${how()}`;
+    bar.firstElementChild.textContent = native && cfg.copy ? `Bilgisayara bağlı değil. ${when(cfg.copy.at)} kayıtları gösteriliyor. Yeni sipariş alabilirsiniz; bağlanınca kaydedilir.` : `Bilgisayara ulaşılamıyor. ${how()}`;
+  }
+  function drawHeld() {
+    const n = held().length;
+    if (!n) { if (heldBar) heldBar.remove(); heldBar = null; return; }
+    if (!heldBar) {
+      heldBar = el('<div class="phone-off held" role="status"><span></span><button type="button" class="btn sm">Göster</button></div>');
+      heldBar.lastElementChild.onclick = showHeld;
+      document.body.prepend(heldBar);
+    }
+    const bad = held().filter((o) => o.error).length;
+    heldBar.firstElementChild.textContent = bad ? `${bad} sipariş bilgisayara kaydedilemedi.` : `${n} sipariş bilgisayara kaydedilmeyi bekliyor.`;
   }
   // Klavye açıkken alt menü yer kaplamaz
   const tall = {};
@@ -382,10 +502,10 @@
     const nav = NAV.map(([g, items], i) => [g, items.filter(([k]) => !TABS.some(([t]) => t === k)), i + 1]).filter(([, items]) => items.length); // eslint-disable-line no-undef
     sheet = el(`<div class="phone-sheet"><div class="phone-sheet-in">
       ${nav.map(([g, items, i]) => `<div class="nav-grp" data-sec="${i}"><div class="nav-label">${g}</div>${items.map(([k, l, ic]) => `<a href="#/${k}">${L.icon(ic)}<span>${esc(l)}</span></a>`).join('')}</div>`).join('')}
-      <div class="phone-sheet-foot"><span class="phone-dot ${on() ? 'on' : ''}"></span><span class="small">${on() ? `${esc(info.host)} bilgisayarına ${far() ? 'internet üzerinden ' : ''}bağlı` : 'Bilgisayara bağlı değil'}<br><span class="muted">Sürüm ${esc(info.version)}</span>${level === 1 && cfg.r ? '<br><button type="button" class="btn sm mt" data-newapp>Ev dışından bağlanmak için uygulamayı güncelleyin</button>' : ''}</span><span class="spacer"></span>
+      <div class="phone-sheet-foot"><span class="phone-dot ${on() ? 'on' : ''}"></span><span class="small">${on() ? `${esc(info.host)} bilgisayarına ${far() ? 'internet üzerinden ' : ''}bağlı` : 'Bilgisayara bağlı değil'}<br><span class="muted">Sürüm ${esc(info.version)}</span>${native && newShell && (level > 2 ? on() : cfg.r) ? '<br><button type="button" class="btn sm mt" data-newapp>Uygulamayı güncelle</button>' : ''}</span><span class="spacer"></span>
         <button type="button" class="btn sm" data-theme-btn>${L.icon(dark ? 'sun' : 'moon')} ${dark ? 'Açık tema' : 'Koyu tema'}</button></div></div></div>`);
     sheet.onclick = (e) => {
-      if (e.target.closest('[data-newapp]')) { native.openUrl(`https://${cfg.r}/katman.apk`); return; }
+      if (e.target.closest('[data-newapp]')) { if (level > 2) native.update(base); else native.openUrl(`https://${cfg.r}/katman.apk`); return; }
       if (e.target.closest('[data-theme-btn]')) { document.getElementById('themeBtn').click(); closeSheet(); return; }
       if (e.target === sheet || e.target.closest('a')) closeSheet();
     };
@@ -399,7 +519,56 @@
     document.body.appendChild(tabs);
     window.addEventListener('hashchange', () => { closeSheet(); document.getElementById('view').scrollTop = 0; });
     mark(); draw();
+    if (level > 2) shared();
   });
+  // Başka uygulamadan (WhatsApp, Dosyalar, Galeri) "Paylaş" ile gelen dosyalar: hangi ürüne ekleneceği sorulur
+  const MODEL = /\.(stl|3mf|step|stp|gcode|gco|g)$/i;
+  let taking = false; // paylaşılan dosya alınırken sayfa yenilenirse dosya kaybolur
+  async function shared() { taking = true; try { await take(); } finally { taking = false; } }
+  async function take() {
+    const list = JSON.parse(native.shared());
+    if (!list.length) return;
+    const L = window.L;
+    const unread = () => L.toast('Paylaşılan dosya okunamadı. Yeniden paylaşın.', 'error', 6000);
+    const image = list.every((x) => /^image\//.test(x.type));
+    if (!image && list.some((x) => !x.name)) { unread(); return; }
+    if (!image && !list.every((x) => MODEL.test(x.name))) { L.toast('Yalnızca fotoğraf veya 3MF, STL, STEP ve G-code dosyası eklenebilir.', 'error', 6000); return; }
+    const files = [];
+    try {
+      for (const x of image ? list.slice(0, 1) : list) { const r = await fetch(`/paylasilan/${x.id}`); if (!r.ok) throw new Error(); files.push(new File([await r.blob()], x.name || 'foto.jpg', { type: x.type })); }
+    } catch (_) { unread(); return; }
+    if (!L.state.settings) await new Promise((r) => { const t = setInterval(() => { if (L.state.settings) { clearInterval(t); r(); } }, 200); });
+    const put_ = async (id) => {
+      if (!on() && !(await connect())) { L.toast(NEED, 'error', 6000); return; }
+      await L.editProduct(id, () => { if (/urunler/.test(location.hash)) L.render(); });
+      const b = document.querySelector(image ? '.modal-back #imgBox' : '.modal-back #filePick');
+      if (!b) return;
+      handed = files; b.click();
+      setTimeout(() => { handed = null; }, 3000); // form dosyayı almadıysa sonraki seçime karışmasın
+    };
+    const w = L.modal({
+      title: image ? 'Fotoğrafı ürüne ekle' : files.length > 1 ? `${files.length} dosyayı ekle` : 'Dosyayı ekle',
+      body: `<p style="margin-top:0;overflow-wrap:anywhere"><b>${esc(files.map((f) => f.name).join(', '))}</b></p><button type="button" class="btn primary" data-newp>Yeni ürün olarak ekle</button>
+        <div class="section-title">Var olan ürüne ekle</div><input type="search" data-find placeholder="Ürün adı veya kodu" aria-label="Ürün ara"><div class="mt" data-found></div>`,
+    });
+    const box = document.querySelector('[data-found]');
+    const find_ = L.latest(() => L.call('products.list', { search: document.querySelector('[data-find]').value }), (rows) => L.table(box, {
+      rows, pageSize: 10, empty: 'Ürün bulunamadı.', onRow: (p) => { w.close(); put_(p.id); }, columns: [{ key: 'name', label: 'Ürün' }],
+      card: (p) => `${L.prodImg(p.image, 'lg')}<div class="li-main"><div class="li-top"><b>${esc(p.name)}</b></div><div class="li-sub">${esc(p.code || '')}</div></div>`,
+    }));
+    document.querySelector('[data-newp]').onclick = () => { w.close(); put_(null); };
+    document.querySelector('[data-find]').oninput = L.debounce(find_);
+    find_();
+  }
+  window.katmanShared = () => shared();
+  // Uygulama simgesine basılı tutunca çıkan kısayollar; yarım kalmış bir pencere varsa kapatılmaz
+  window.katmanGo = (page) => {
+    if (sheet) closeSheet();
+    const m = [...document.querySelectorAll('.modal-back')];
+    if (m.some((x) => x.querySelector('input, textarea, select'))) return;
+    m.reverse().forEach((x) => { const c = x.querySelector('[data-close]'); if (c) c.click(); });
+    window.L.go('#/' + page);
+  };
   // Elle yazılmış geniş tablolar da kart olur: sütun adı hücreye etiket olarak geçer (L.table bunu kendisi yapar)
   const labelTables = () => document.querySelectorAll('table.t').forEach((t) => {
     if (!t.tHead || !t.querySelector('tbody td:not([data-l]):not([colspan]), tfoot td:not([data-l]):not([colspan])')) return;
@@ -432,6 +601,8 @@
     onDriveChanged() {},
     onCalcTake() {},
     phone: {
+      dial: !native || level > 2 ? (no) => { if (native) native.dial(no); else location.href = `tel:${no}`; } : null,
+      held: () => held().length,
       // Tema telefona özeldir; bilgisayarınkini değiştirmez
       theme: () => localStorage.getItem('katman.tema') || 'system',
       setTheme: (t) => { localStorage.setItem('katman.tema', t); },

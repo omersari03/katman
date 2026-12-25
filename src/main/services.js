@@ -150,9 +150,9 @@ function createServices(db) {
     // adetlerinden hesaplanır. Sipariş iptal edilince kendiliğinden serbest kalır.
     const rows = db.all(`SELECT f.*, (SELECT name FROM printers WHERE id=f.calib_printer_id) AS calib_printer_name,
         (SELECT COALESCE(SUM(-grams),0) FROM filament_movements m WHERE m.filament_id=f.id AND m.kind IN ('tuketim','fire') AND m.created_at >= ?) AS used_30d_g,
-        (SELECT COALESCE(SUM((oi.qty - oi.produced_qty) * oi.weight_g),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id
-           WHERE oi.filament_id=f.id AND oi.materials IS NULL AND o.status NOT IN ('iptal','iade','teslim','kargoda')) AS reserved_g
-      FROM filaments f ${includeInactive ? '' : 'WHERE f.active = 1'} ORDER BY f.material, f.color, f.name`, [addDays(today(), -30)]);
+        COALESCE(r.g,0) AS reserved_g
+      FROM filaments f LEFT JOIN (SELECT oi.filament_id AS fid, SUM((oi.qty - oi.produced_qty) * oi.weight_g) AS g FROM orders o JOIN order_items oi ON oi.order_id=o.id
+           WHERE oi.materials IS NULL AND o.status NOT IN ('iptal','iade','teslim','kargoda') GROUP BY oi.filament_id) r ON r.fid=f.id ${includeInactive ? '' : 'WHERE f.active = 1'} ORDER BY f.material, f.color, f.name`, [addDays(today(), -30)]);
     // Çok renkli ürünlerin rezervi her filamente kendi gramıyla dağıtılır
     const extra = {};
     for (const it of db.all(`SELECT oi.qty, oi.produced_qty, oi.materials FROM order_items oi JOIN orders o ON o.id=oi.order_id
@@ -859,7 +859,8 @@ function createServices(db) {
   }
 
   // ------------------------------------------------------------ müşteriler
-  function customersList({ search = '' } = {}) {
+  const TR = new Intl.Collator('tr', { numeric: true }); // Ç, Ş, İ alfabedeki yerinde; "Ad 2", "Ad 10"dan önce
+  function customersList({ search = '', limit = 0 } = {}) {
     const q = str(search);
     const params = [];
     let where = '';
@@ -869,11 +870,12 @@ function createServices(db) {
       params.push(`%${q}%`, `%${q.replace(/^@/, '')}%`, `%${q}%`);
       if (digits.length >= 3) { where += ' OR c.phone_norm LIKE ?'; params.push(`%${digits}%`); }
     }
-    return db.all(`SELECT c.*,
-        (SELECT COUNT(*) FROM orders o WHERE o.customer_id=c.id AND o.status NOT IN ('iptal','iade')) AS order_count,
-        (SELECT COALESCE(SUM(o.total_kurus),0) FROM orders o WHERE o.customer_id=c.id AND o.status NOT IN ('iptal','iade')) AS total_kurus,
-        (SELECT MAX(o.order_date) FROM orders o WHERE o.customer_id=c.id) AS last_order
-      FROM customers c ${where} ORDER BY c.first_name, c.last_name LIMIT 500`, params);
+    const rows = db.all(`SELECT c.*, COALESCE(s.order_count,0) AS order_count, COALESCE(s.total_kurus,0) AS total_kurus, s.last_order
+      FROM customers c LEFT JOIN (SELECT customer_id, SUM(status NOT IN ('iptal','iade')) AS order_count,
+          SUM(CASE WHEN status NOT IN ('iptal','iade') THEN total_kurus ELSE 0 END) AS total_kurus, MAX(order_date) AS last_order
+        FROM orders WHERE customer_id IS NOT NULL GROUP BY customer_id) s ON s.customer_id=c.id ${where}`, params)
+      .sort((a, b) => TR.compare(a.first_name, b.first_name) || TR.compare(a.last_name || '', b.last_name || '') || a.id - b.id);
+    return Number(limit) > 0 ? rows.slice(0, Number(limit)) : rows;
   }
   function customerFields(c) {
     const first = str(c.first_name) || fail('Müşteri adı zorunludur.');
@@ -958,25 +960,29 @@ function createServices(db) {
   }
 
   // ------------------------------------------------------------ siparişler
-  function orderMoney(o) {
-    const pays = db.all('SELECT kind, amount_kurus FROM payments WHERE order_id=? AND reversed_by IS NULL', [o.id]);
-    const paid = pays.reduce((a, p) => a + (p.kind === 'tahsilat' ? p.amount_kurus : -p.amount_kurus), 0);
+  // Siparişin tahsil edilen net tutarı ve para iadesi yapılıp yapılmadığı (iptal edilen ödeme kaydı sayılmaz)
+  const PAID = `COALESCE((SELECT SUM(CASE WHEN p.kind='tahsilat' THEN p.amount_kurus ELSE -p.amount_kurus END) FROM payments p WHERE p.order_id=o.id AND p.reversed_by IS NULL),0)`;
+  const REFUNDED = `EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.reversed_by IS NULL AND p.kind='iade')`;
+  function orderMoney(o, { paid, refunded } = db.get(`SELECT ${PAID} AS paid, ${REFUNDED} AS refunded FROM orders o WHERE o.id=?`, [o.id])) {
     const owed = NOT_REVENUE.includes(o.status) ? 0 : o.total_kurus;
     const balance = owed - paid;
     let payStatus;
-    if (NOT_REVENUE.includes(o.status)) payStatus = paid > 0 ? 'İade bekliyor' : (pays.some((p) => p.kind === 'iade') ? 'İade edildi' : 'Ödenmedi');
+    if (NOT_REVENUE.includes(o.status)) payStatus = paid > 0 ? 'İade bekliyor' : (refunded ? 'İade edildi' : 'Ödenmedi');
     else if (paid <= 0) payStatus = 'Ödenmedi';
     else if (paid < owed) payStatus = 'Kısmi ödendi';
     else if (paid === owed) payStatus = 'Tamamı ödendi';
     else payStatus = 'Fazla ödeme';
     return { paid_kurus: paid, balance_kurus: Math.max(0, balance), overpaid_kurus: Math.max(0, -balance), payment_status: payStatus };
   }
-  function ordersList({ search = '', status = '', from = '', to = '', customer_id = null, payment = '', late = false, includeArchived = false } = {}) {
+  function ordersList({ search = '', status = '', from = '', to = '', customer_id = null, payment = '', late = false, includeArchived = false, due_from = '', due_to = '', limit = 0 } = {}) {
     const where = [];
     const params = [];
     if (!includeArchived) where.push('o.archived = 0');
     if (status === 'acik') where.push(`o.status NOT IN ('teslim','iptal','iade')`);
-    else if (status) { where.push('o.status = ?'); params.push(status); }
+    // Pano: bütün açık siparişler + son 14 günde teslim edilenler
+    else if (status === 'pano') { where.push(`o.status NOT IN ('iptal','iade') AND (o.status <> 'teslim' OR substr(COALESCE(o.delivered_at, o.order_date),1,10) >= ?)`); params.push(addDays(today(), -14)); } else if (status) { where.push('o.status = ?'); params.push(status); }
+    if (isDate(due_from)) { where.push('o.due_date >= ?'); params.push(due_from); }
+    if (isDate(due_to)) { where.push('o.due_date <= ?'); params.push(due_to); }
     if (isDate(from)) { where.push('o.order_date >= ?'); params.push(from); }
     if (isDate(to)) { where.push('o.order_date <= ?'); params.push(to); }
     if (customer_id) { where.push('o.customer_id = ?'); params.push(customer_id); }
@@ -987,18 +993,19 @@ function createServices(db) {
         OR EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND oi.name LIKE ?))`);
       params.push(q, q, q, `%${str(search).replace(/^@/, '')}%`, q, q);
     }
-    const rows = db.all(`SELECT o.*, c.instagram, c.first_name, c.last_name,
+    const max = Number.isInteger(limit) && limit > 0 ? limit : 0;
+    const rows = db.all(`SELECT o.*, c.instagram, c.first_name, c.last_name, ${PAID} AS pay_net, ${REFUNDED} AS pay_refunded,
         (SELECT COALESCE(SUM(qty),0) FROM order_items oi WHERE oi.order_id=o.id) AS item_count,
         (SELECT GROUP_CONCAT(name || CASE WHEN variant_name IS NOT NULL THEN ' (' || variant_name || ')' ELSE '' END || ' x' || qty, ', ') FROM order_items oi WHERE oi.order_id=o.id) AS item_summary,
         (SELECT GROUP_CONCAT(img, '|') FROM (SELECT p.image AS img FROM order_items oi JOIN products p ON p.id=oi.product_id
           WHERE oi.order_id=o.id AND p.image IS NOT NULL AND p.image<>'' GROUP BY p.image ORDER BY MIN(oi.id))) AS item_images
       FROM orders o LEFT JOIN customers c ON c.id=o.customer_id
-      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY o.order_date DESC, o.id DESC LIMIT 2000`, params);
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY o.order_date DESC, o.id DESC ${max && !payment ? `LIMIT ${max}` : ''}`, params);
     const t = today();
-    let out = rows.map((o) => ({ ...o, ...orderMoney(o), status_label: STATUS_LABEL[o.status], is_late: !!(o.due_date && o.due_date < t && !['teslim', 'iptal', 'iade', 'kargoda'].includes(o.status)) }));
+    let out = rows.map(({ pay_net, pay_refunded, ...o }) => ({ ...o, ...orderMoney(o, { paid: pay_net, refunded: pay_refunded }), status_label: STATUS_LABEL[o.status], is_late: !!(o.due_date && o.due_date < t && !['teslim', 'iptal', 'iade', 'kargoda'].includes(o.status)) }));
     if (payment === 'acik') out = out.filter((o) => o.balance_kurus > 0);
     else if (payment) out = out.filter((o) => o.payment_status === payment);
-    return out;
+    return max ? out.slice(0, max) : out;
   }
   function orderGet(id) {
     const o = db.get('SELECT o.*, c.instagram, c.first_name, c.last_name, c.email FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.id=?', [id]) || fail('Sipariş bulunamadı.');
@@ -1526,7 +1533,7 @@ function createServices(db) {
     if (kind) { where.push('t.kind = ?'); params.push(kind); }
     return db.all(`SELECT t.*, a.name AS account_name, b.name AS to_account_name FROM transactions t
       JOIN accounts a ON a.id=t.account_id LEFT JOIN accounts b ON b.id=t.to_account_id
-      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY t.tx_date DESC, t.id DESC LIMIT 2000`, params);
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY t.tx_date DESC, t.id DESC`, params);
   }
 
   // ------------------------------------------------------------ özet / raporlar
@@ -1534,10 +1541,8 @@ function createServices(db) {
   // ALACAK (ciro - tahsilat), GİDER (kâr/zarar giderleri), NAKİT (hesap bakiyeleri).
   function summary(from, to) {
     const s = settingsGet();
-    const orders = db.all(`SELECT * FROM orders WHERE order_date BETWEEN ? AND ? AND status NOT IN ('iptal','iade')`, [from, to]);
-    const revenue = orders.reduce((a, o) => a + o.total_kurus, 0);
-    const cogs = orders.reduce((a, o) => a + o.cost_total_kurus + o.shipping_cost_kurus, 0);
-    const commission = orders.reduce((a, o) => a + o.commission_kurus, 0);
+    const { count, revenue, cogs, commission } = db.get(`SELECT COUNT(*) AS count, COALESCE(SUM(total_kurus),0) AS revenue, COALESCE(SUM(cost_total_kurus + shipping_cost_kurus),0) AS cogs,
+        COALESCE(SUM(commission_kurus),0) AS commission FROM orders WHERE order_date BETWEEN ? AND ? AND status NOT IN ('iptal','iade')`, [from, to]);
     // İptal/iade edilen siparişlerin zararı: kargoya ödenen + üretimde harcanan filament (fire hariç; o ayrıca sayılır)
     const lost = db.all(`SELECT o.id, o.order_no, o.status, o.shipping_cost_kurus,
         COALESCE((SELECT SUM(m.cost_kurus) FROM filament_movements m WHERE m.order_id=o.id AND m.kind='tuketim'),0) AS material_kurus
@@ -1572,9 +1577,9 @@ function createServices(db) {
     }
     return {
       from, to,
-      order_count: orders.length,
+      order_count: count,
       revenue_kurus: revenue,
-      avg_order_kurus: orders.length ? Math.round(revenue / orders.length) : 0,
+      avg_order_kurus: count ? Math.round(revenue / count) : 0,
       cogs_kurus: cogs,
       commission_kurus: commission,
       gross_profit_kurus: gross,
@@ -1601,7 +1606,7 @@ function createServices(db) {
   }
 
   function receivablesTotal() {
-    return ordersList({ includeArchived: true }).filter((o) => !NOT_REVENUE.includes(o.status)).reduce((a, o) => a + o.balance_kurus, 0);
+    return db.value(`SELECT COALESCE(SUM(MAX(0, o.total_kurus - ${PAID})),0) FROM orders o WHERE o.status NOT IN ('iptal','iade')`);
   }
 
   function salesByProduct(from, to) {
@@ -1667,8 +1672,8 @@ function createServices(db) {
       accounts,
       status_counts: statusCounts,
       production: { waiting_qty: openItems.waiting, waiting_minutes: openItems.minutes },
-      late_orders: ordersList({ late: true }).slice(0, 10),
-      upcoming: ordersList({ status: 'acik' }).filter((o) => o.due_date && o.due_date >= t && o.due_date <= addDays(t, 3)).slice(0, 10),
+      late_orders: ordersList({ late: true, limit: 10 }),
+      upcoming: ordersList({ status: 'acik', due_from: t, due_to: addDays(t, 3), limit: 10 }),
       low_stock: lowStock,
       series: dailySeries(addDays(tt, -29) < f ? addDays(tt, -29) : f, tt),
       top_products: salesByProduct(f, tt).slice(0, 6),

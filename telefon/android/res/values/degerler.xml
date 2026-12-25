@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="zemin">#F6F5FB</color>
+    <color name="kisa_zemin">#EFE7FD</color>
+    <string name="paylas">Ürüne ekle</string>
+    <string name="kisa_yeni">Yeni sipariş</string>
+    <string name="kisa_siparis">Siparişler</string>
+    <string name="kisa_uretim">Üretim</string>
     <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/zemin</item>
         <item name="android:colorBackground">@color/zemin</item>

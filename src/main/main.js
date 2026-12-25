@@ -16,6 +16,7 @@ const { buildUi, doorFiles } = require('./phoneui');
 const { createBridge, HOST } = require('./bridge');
 const { install: installRelay, TOKEN_URL } = require('./cloudflare');
 const { createMirror, findDrive, inDrive } = require('./drive');
+const { setupVersion } = require('./update');
 
 const DB_FILE = 'lume.db';
 const IMAGES = 'gorseller';
@@ -397,16 +398,15 @@ function registerIpc() {
   const verGt = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
   const productName = () => { try { const pj = require(path.join(app.getAppPath(), 'package.json')); return (pj.build && pj.build.productName) || pj.productName || app.getName(); } catch (_) { return app.getName(); } };
   function findUpdate() {
-    const pn = productName().normalize('NFC').toLocaleLowerCase('tr-TR');
+    const pn = productName();
     const dirs = [...new Set([readConfig().updateDir, app.getPath('downloads'), app.getPath('desktop')].filter(Boolean))];
     let best = null;
     for (const d of dirs) {
       let names = [];
       try { names = fs.readdirSync(d); } catch (_) { continue; }
       for (const n of names) {
-        const m = /^(.*) Setup (\d+\.\d+\.\d+)\.exe$/i.exec(n.normalize('NFC'));
-        if (!m || m[1].toLocaleLowerCase('tr-TR') !== pn) continue;
-        if (verGt(m[2], app.getVersion()) && (!best || verGt(m[2], best.version))) best = { version: m[2], file: path.join(d, n), dir: d };
+        const v = setupVersion(n, pn);
+        if (v && verGt(v, app.getVersion()) && (!best || verGt(v, best.version))) best = { version: v, file: path.join(d, n), dir: d };
       }
     }
     return best;

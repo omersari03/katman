@@ -191,11 +191,13 @@ Telefon, bilgisayardaki programın kendisini kullanır: sipariş, üretim, stok 
 2. Telefonu bilgisayarla **aynı Wi-Fi**'a bağlayın (ev dışından bağlantı kuruluysa mobil veri de olur), kamerasıyla QR kodu okutun, açılan sayfadaki adımları izleyin.
    - **Android:** **Uygulamayı indir** ile kurun, sonra **Uygulamada aç**'a basın. Uygulama mağazadan gelmediği için telefon "bilinmeyen uygulama" izni ister. Android 10 veya üstü gerekir.
    - **iPhone:** Safari'de **Paylaş → Ana Ekrana Ekle**. Mağaza uygulaması yoktur; simge programı tam ekran açar.
-3. Program bilgisayarda açık olmalı. Kapalıysa Android uygulaması **son kopyayı yalnız okunur** gösterir; iPhone'da çevrimdışı kullanım yoktur.
+3. Program bilgisayarda açık olmalı. Kapalıysa Android uygulaması son kopyayı gösterir ve **yeni sipariş almaya devam eder**: sipariş telefonda bekler, bağlantı gelince bilgisayara bir kez kaydedilir. Diğer kayıtlar bağlantı ister. iPhone'da çevrimdışı kullanım yoktur.
+4. **Paylaş ile dosya ekleme (Android):** WhatsApp, Dosyalar veya Galeri'de model dosyasını ya da fotoğrafı **Paylaş** ile bu uygulamaya gönderin; yeni ürün mü, var olan ürün mü olduğu sorulur.
+5. Sipariş ve müşteri ayrıntısındaki **Ara**, **WhatsApp**, **Instagram** ve **Harita** düğmeleri alıcıyla doğrudan iletişim açar. Android'de uygulama simgesine basılı tutunca Yeni sipariş, Siparişler ve Üretim kısayolları çıkar.
 
 - Telefon kaybolursa **Ayarlar → Telefon → Kaldır**: o telefon bir daha bağlanamaz, telefondaki kopya ilk bağlanma denemesinde silinir.
 - Konuşma her telefona özel anahtarla şifrelidir. Yalnız evde (aracı sunucusuz) bağlanan iPhone'a indirilen dosyalar yerel ağda şifresiz, tahmin edilemeyen adresle gider; bunu ortak (kafe vb.) Wi-Fi'da kullanmayın.
-- Program güncellenince telefondaki ekranlar da kendiliğinden yenilenir; uygulamayı yeniden kurmak gerekmez.
+- Program güncellenince telefondaki ekranlar da kendiliğinden yenilenir. Uygulamanın kendisi yenilendiyse telefonda **Menü → Uygulamayı güncelle** çıkar; eskisinin üstüne kurulur, bağlantı korunur.
 - Klasör değiştirme, yedekten geri yükleme ve program güncelleme yalnız bilgisayarda yapılır.
 
 ### Ev dışından (mobil veriyle) kullanma
