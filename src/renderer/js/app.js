@@ -113,6 +113,7 @@ L.boot = async (reloadOnly = false) => {
     });
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', L.applyTheme);
     window.addEventListener('hashchange', L.render);
+    window.addEventListener('focus', () => L.bambu.check()); // Bambu Studio'dan dönüldüyse orada kaydedilen proje sorulur
     window.lume.onDataReloaded(async () => {
       L.toast('Veriler başka bir bilgisayardaki değişikliklerle güncellendi.', 'info');
       await L.boot(true);
@@ -127,7 +128,7 @@ L.boot = async (reloadOnly = false) => {
     });
   }
   await L.render();
-  if (!reloadOnly) setTimeout(() => L.checkUpdate(false), 2500);
+  if (!reloadOnly) { setTimeout(() => L.checkUpdate(false), 2500); L.bambu.check(); }
 };
 
 // Güncelleme: İndirilenler / Masaüstü / seçilen klasörde daha yeni kurulum dosyası varsa üst çubukta düğme çıkar

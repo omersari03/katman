@@ -208,8 +208,10 @@ L.editProduct = async (id, after) => {
   const tab = (k, label) => `<button data-tab="${k}" class="${k === 'genel' ? 'on' : ''}">${label}</button>`;
   const calc = L.calc.group(id || null); // bu ürünün arka plandaki dilimleme işleri
   let unlisten = () => {};
+  const taken = []; // Bambu Studio'dan bu forma alınan kayıtlar (bambu.js); ürün kaydedilince kesinleşir
+  let stored = false;
   const m = L.modal({
-    title: id ? p.name : 'Yeni ürün', size: 'xwide', onClose: () => { unlisten(); calc.leave(); if (after) after(); },
+    title: id ? p.name : 'Yeni ürün', size: 'xwide', onClose: () => { unlisten(); calc.leave(); if (L.state.productForm === self) L.state.productForm = null; taken.forEach((t) => t.done(stored && t.ok)); if (after) after(); },
     body: `
     ${id ? `<div class="tabs">${tab('genel', 'Ürün bilgileri')}${tab('raf', `Raf stoğu${(p.stock || []).reduce((a, x) => a + x.qty, 0) ? ' (' + p.stock.reduce((a, x) => a + x.qty, 0) + ')' : ''}`)}${tab('baski', `Baskı geçmişi${hist.stats.total ? ` (${hist.stats.total})` : ''}`)}${tab('satis', 'Satış geçmişi')}${tab('maliyet', 'Fiyat/maliyet geçmişi')}</div>` : ''}
     <div data-pane="genel"><div class="grid g-2-1">
@@ -279,7 +281,9 @@ L.editProduct = async (id, after) => {
         if (stlSec.busy() && !(await L.confirm('Dosya hâlâ okunuyor. Beklemeden kaydedilsin mi?', { ok: 'Beklemeden kaydet', detail: 'Okunması bitmeyen dosya ürüne eklenmez.' }))) return false;
         try { filApi.check(); } catch (e) { if (genel) genel.click(); filApi.check(); } // başka sekmedeyse önce formu göster
         const waiting = calc.pending();
-        await calc.saved(await L.call('products.save', collect(root)));
+        const kept = await L.call('products.save', collect(root));
+        stored = true;
+        await calc.saved(kept);
         L.toast(waiting ? 'Ürün kaydedildi. Bambu Studio hesabı arka planda sürüyor; bitince gram ve süre ürüne yazılacak.' : 'Ürün kaydedildi.', 'success', waiting ? 6000 : 3800);
       } },
     ],
@@ -317,7 +321,7 @@ L.editProduct = async (id, after) => {
   drawImg();
 
   // 3B modeller
-  stlSec = L.stlSection(root, p, { filaments, calc, plates: () => sliced, modelChanged: (x) => plateFromModel(x), filesChanged: () => { drawFileBar(); drawSliced(); }, getImage: () => image, setImage: (n) => { image = n; drawImg(); }, changed: () => preview(),
+  stlSec = L.stlSection(root, p, { filaments, calc, productId: id || null, plates: () => sliced, modelChanged: (x) => plateFromModel(x), filesChanged: () => { drawFileBar(); drawSliced(); }, getImage: () => image, setImage: (n) => { image = n; drawImg(); }, changed: () => preview(),
     // Modelde verilen renkler "Ek renkler" listesine yazılır: ana filament dışındaki her filament bir renk satırı olur
     colorsChanged: (list) => {
       if (!list) return;
@@ -401,28 +405,9 @@ L.editProduct = async (id, after) => {
       plates: [{ index: 1, name: null, manual: true, minutes: f.minutes, minutes0: f.minutes, total_g: total, total0: total, objects: null, wipe_g: null, image: null, settings: {}, filaments: rows.map((x) => ({ index: x.index, grams: x.grams, grams0: x.grams, type: null, name: null, vendor: null, color: null, support: x.role === 'destek' })) }],
     };
   };
-  // Tek filamentli tabla (STL veya dilimlenemeyen dosya): formda seçili filamentle
-  const simplePlate = (grams, more) => {
-    const f = mainFil();
-    const g = r2(grams);
-    return { index: 1, name: null, objects: 1, wipe_g: null, settings: {}, total_g: g, ...more, filaments: [{ index: 1, grams: g, type: f ? f.material : null, name: f ? f.feature || null : null, vendor: f ? f.brand : null, color: f ? f.color_hex : null, support: false }] };
-  };
-  const simpleMap = () => [{ index: 1, filament_id: (mainFil() || {}).id || null, role: 'ana' }];
-  const stem = (n) => String(n || '').replace(/(\.gcode)?\.[^.]+$/i, '');
-  const measured = (a) => [a.width_mm, a.depth_mm, a.height_mm];
-  const modelPlate = (x) => {
-    const a = x.analysis;
-    return { file: x.name, files: [], plates: [simplePlate((a.part_g + (x.no_support ? 0 : a.support_g)) * (x.qty || 1), {
-      name: stem(x.name), model: x.file, minutes: a.print_minutes * (x.qty || 1), qty: x.qty || 1, source: a.source || 'tahmin', dims: measured(a),
-      calc: a.source ? null : { ...L.partSpec(x), plate: null, n: x.qty || 1 }, settings: { height_mm: a.height_mm, layer_mm: a.params.layer_mm },
-      thumbnail: x.mesh ? L.stl.snapshot(x.mesh, { color: (mainFil() || {}).color_hex || '#D4A657', overhangSin: -1, inverted: a.inverted }, 320) : null,
-    })], map: simpleMap() };
-  };
-  // Dilimleyici sonucu alınamayan proje: tablalar tahminle gelir, neden belli olur
-  const guessPlates = (r) => ({
-    file: r.name, files: [{ name: r.name, file: r.model.file }], unsliced: [], map: simpleMap(),
-    plates: r.model.plate_list.map((x) => simplePlate(x.analysis.part_g + x.analysis.support_g, { index: x.index, name: x.name, objects: x.objects, copies: x.copies, minutes: x.analysis.print_minutes, source: 'tahmin', calc: { file: r.model.file, plate: x.index, n: 1 }, thumbnail: x.thumbnail || null, dims: r.model.plate_list.length > 1 && x.objects > 1 ? null : measured(x.analysis), settings: { height_mm: x.analysis.height_mm } })),
-  });
+  const stem = L.fileStem;
+  const modelPlate = (x) => L.modelPlate(x, mainFil());
+  const guessPlates = (r) => L.guessPlates(r, mainFil());
   // Modelin yönü veya hesabı değişince ona bağlı tabla da yenilenir
   const plateFromModel = (x) => {
     const pl = sliced && sliced.plates.find((y) => y.model === x.file);
@@ -488,28 +473,32 @@ L.editProduct = async (id, after) => {
     let how = null;
     const old = [...((sliced && sliced.files) || []).map((f) => f.name), ...stlSec.list().map((x) => x.name), sliced && sliced.file].filter(Boolean).map(stem);
     const again = names.length === 1 && old.includes(stem(names[0]));
+    // "Yerine koy" ürünün bütün dosyalarını kaldırır; birden çoksa hangilerinin kalkacağı söylenir ve önerilmez
+    const all = L.productFiles({ ...stlSec.get(), sliced }).map((f) => f.name);
+    const one = all.length < 2;
     const b = (label, v, cls) => ({ label, cls, onClick: () => { how = v; } });
-    const yer = b('Eskisinin yerine koy', 'yerine', again ? 'primary' : '');
-    const ek = b('Yanına ekle', 'ekle', again ? '' : 'primary');
+    const yer = b(one ? 'Eskisinin yerine koy' : 'Hepsinin yerine koy', 'yerine', again && one ? 'primary' : '');
+    const ek = b('Yanına ekle', 'ekle', again && one ? '' : 'primary');
     L.modal({
       title: 'Üründe zaten dosya var', onClose: () => resolve(how),
-      body: `<p style="margin-top:0">${again ? `<b>${L.esc(names[0])}</b> bu ürüne daha önce eklenmiş.` : `<b>${L.esc(names.length > 1 ? `${names.length} dosya` : names[0])}</b> ürüne nasıl eklensin?`}</p>
-        <p class="muted small" style="margin:0"><b>Yanına ekle:</b> yeni tablalar eskilerin yanına gelir. <b>Eskisinin yerine koy:</b> adı aynı kalan tablaların fiyatı ve filament seçimi korunur.</p>`,
-      actions: [{ label: 'Vazgeç' }, ...(again ? [ek, yer] : [yer, ek])],
+      body: `<p style="margin-top:0">${again ? `<b>${L.esc(names[0])}</b> ile aynı adlı dosya bu üründe var.` : `<b>${L.esc(names.length > 1 ? `${names.length} dosya` : names[0])}</b> ürüne nasıl eklensin?`}</p>
+        <p class="muted small" style="margin:0"><b>Yanına ekle:</b> yeni tablalar eskilerin yanına gelir. <b>${one ? 'Eskisinin yerine koy:' : 'Hepsinin yerine koy:'}</b> ${one ? '' : `ürünün şimdiki ${all.length} dosyası kalkar (${L.esc(all.slice(0, 6).join(', '))}${all.length > 6 ? '…' : ''}); `}adı aynı kalan tablaların fiyatı ve filament seçimi korunur.</p>`,
+      actions: [{ label: 'Vazgeç' }, ...(again && one ? [ek, yer] : [yer, ek])],
     });
   });
-  const addFiles = async (paths) => {
+  // ready: Bambu Studio'dan alınan proje { r: okunmuş dosya, how }; yeniden okunmaz. Dosya ürüne yazıldıysa true döner
+  const addFiles = async (paths, ready = {}) => {
     if (stlSec.busy()) { L.toast('Önceki dosya işlemi sürüyor; bitmesini bekleyin veya vazgeçin.', 'info'); return; }
     const list = paths || await L.sys('sys.filePick');
     if (!list || !list.length) return;
     if (list.length > 60) { L.toast('Bir seferde en fazla 60 dosya eklenebilir.', 'error'); return; }
     const nameOf = (x) => String(x).split(/[\\/]/).pop();
     let how = 'yeni';
-    if (sliced || stlSec.list().length) { how = await askHow(list.map(nameOf)); if (!how) return; }
+    if (sliced || stlSec.list().length) { how = ready.how || await askHow(list.map(nameOf)); if (!how) return; }
     const failed = [];
     const isProject = (r) => !!(r.model && r.model.plate_list.length && (r.model.project || r.model.plate_list.length > 1)); // tablaları belli 3MF
     // İki dosya aynı anda okunur; büyük dosyalar ana süreçte sıraya girer. Dilimleme burada beklenmez, arka planda yapılır.
-    const got = await stlSec.work('Dosya okunuyor…', async (job, ui) => {
+    const got = ready.r ? [ready.r] : await stlSec.work('Dosya okunuyor…', async (job, ui) => {
       const out = []; let next = 0; let ended = 0;
       const say = () => ui.say(list.length > 1 ? `${Math.min(ended + 1, list.length)} / ${list.length} dosya okunuyor…` : `${nameOf(list[0])} okunuyor…`);
       const reader = async () => {
@@ -560,7 +549,39 @@ L.editProduct = async (id, after) => {
     ]);
     const ok = await openSliced(src, { models: how === 'ekle' ? [...old, ...models] : models, replaced: how === 'yerine' ? sliced : null });
     if (!ok) calc.drop(jobs);
+    return ok;
   };
+  // Bambu Studio'da kaydedilen projeyi forma alır. done(alındı mı): form kapanınca çağrılır
+  const takeFile = async (c, done) => {
+    const t = { done, ok: false };
+    taken.push(t);
+    const r = await stlSec.work(`${c.name} okunuyor…`, (job) => L.sys('sys.fileImport', { path: c.path, filament_id: (mainFil() || {}).id || null, small: true, job }, { quiet: true }));
+    if (!r) return;
+    syncMats();
+    const olds = [...c.files, ...taken.map((x) => x.file).filter(Boolean)]; // form açıkken ikinci kez kaydedilmiş olabilir
+    const now = { ...stlSec.get(), sliced, filament_id: (mainFil() || {}).id || null, materials: mats, print_minutes: formTotals().minutes };
+    ['weight_g', 'support_g', 'waste_g', 'width_mm', 'depth_mm', 'height_mm'].forEach((k) => { now[k] = num(k); });
+    const n = c.own ? L.fileSwap(now, { files: olds, plates: c.plates }, r, filaments) : null;
+    if (n) {
+      syncVars();
+      await L.plateImages(n.sliced.plates);
+      sliced = n.sliced;
+      stlSec.set(n.stl_parts.map((x) => ({ ...x, mesh: x.file === r.model.file ? r.model.mesh : null })));
+      if (n.fields.weight_g !== undefined) totalsToForm();
+      ['width_mm', 'depth_mm', 'height_mm'].forEach((k) => { if (n.fields[k] !== undefined) put(k, n.fields[k]); });
+      if (n.job) calc.add([n.job]);
+      redrawFiles();
+      L.toast(`${c.name} yenilendi${n.job ? '; gram ve süre hesaplanıyor' : ''}. Kaydetmeyi unutmayın.`, 'success', 6000);
+      t.ok = true;
+    } else {
+      const only = c.own && L.productFiles(now).every((f) => olds.includes(f.file)); // üründe başka dosya yoksa sorulmaz
+      if (only) L.toast('Projenin tablaları değişmiş. Tablaları kontrol edip ürüne aktarın.', 'info', 7000);
+      t.ok = !!(await addFiles([c.path], { r, how: only ? 'yerine' : null }));
+    }
+    if (t.ok) t.file = r.model && r.model.file;
+  };
+  const self = { id: id || null, root, has: (files) => L.productFiles({ ...stlSec.get(), sliced }).some((f) => files.includes(f.file)), take: takeFile };
+  L.state.productForm = self;
   const projectJob = (file, name, plates, size) => ({ file, name, project: true, plates, size, filament_id: (mainFil() || {}).id || null });
   // Arka plandaki dosyanın sonucu geldi: tahmini duran model ve tablalar yenilenir. Elle yazılmış değere dokunulmaz.
   const calcDone = (task) => {
@@ -645,10 +666,11 @@ L.editProduct = async (id, after) => {
         ${t.count > 1 ? `<button type="button" class="btn sm" id="slicedMode">${sep ? 'Hepsini tek ürün say' : 'Her tablayı ayrı ürün yap'}</button>` : ''}
         <button type="button" class="btn sm ghost" id="slicedDel" title="Yalnız tabla bilgisini kaldırır; formdaki gram ve süre kalır">${L.icon('x')} Kaldır</button>
         ${down.length || (!stored.length && !cards.size) ? `<div class="sliced-files">${down.length
-          ? down.map((f, i) => `<button type="button" class="btn sm" data-sldown="${i}" title="Dosyanın yüklediğiniz hâlini bilgisayara kaydeder">${L.icon('download')} ${down.length > 1 || cards.size ? L.esc(f.name) : 'Dosyayı indir'}</button>`).join('')
+          ? down.map((f, i) => `<span class="sliced-file"><button type="button" class="btn sm" data-sldown="${i}" title="Dosyanın yüklediğiniz hâlini bilgisayara kaydeder">${L.icon('download')} ${down.length > 1 || cards.size ? L.esc(f.name) : 'Dosyayı indir'}</button>${L.bambu.button(`data-slbambu="${i}"`, f.name)}</span>`).join('')
           : `<button type="button" class="btn sm" id="slicedAttach">${L.icon('file')} Dosyayı ürünle sakla</button><span class="muted small">Bu kayıtta özgün dosya yok. Seçerseniz saklanır ve istediğinizde indirilir; gram ve süreler değişmez.</span>`}</div>` : ''}
         ${sep ? '' : `<div class="sliced-detail">${L.slicedTable(sliced, filaments)}<p class="note-box mt-s" id="slicedDrift" hidden></p></div>`}`;
     L.$$('[data-sldown]', root).forEach((b) => { b.onclick = () => { const f = down[Number(b.dataset.sldown)]; L.downloadFile(f.file, f.name); }; });
+    L.$$('[data-slbambu]', root).forEach((b) => { b.onclick = () => L.bambu.open([down[Number(b.dataset.slbambu)]], { productId: id, button: b }); });
     const attach = L.$('#slicedAttach', root);
     if (attach) attach.onclick = async () => {
       attach.disabled = true;
@@ -1346,6 +1368,10 @@ L.partCalc = (x, r) => {
   const r1 = (n) => Math.round(n * 10) / 10;
   x.analysis = { ...x.analysis, part_g: r1(Math.max(0, r.grams - r.support_g)), support_g: r1(r.support_g), print_minutes: r.minutes, source: 'program', slicer: `${r.printer} · ${r.filament}` };
 };
+const near = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) <= 0.051;
+// Ürünün gramı ve süresi bu toplamdan mı geliyor (yani elle değiştirilmemiş mi)? t: { weight_g, support_g, print_minutes }
+const sameTotals = (p, t) => near((p.weight_g || 0) + (p.support_g || 0) + (p.waste_g || 0), t.weight_g + t.support_g) && p.print_minutes === t.print_minutes;
+const slicedFields = (s) => { const t = L.slicedTotals(s); return { weight_g: t.weight_g, support_g: t.support_g, waste_g: 0, print_minutes: t.print_minutes, materials: t.materials, filament_id: t.filament_id }; };
 // Kayıtlı ürüne arka plan sonucu: değişecek alanlar; değişen yoksa null. Elle değiştirilmiş gram ve süreye dokunulmaz.
 L.productCalc = (p, task, filaments) => {
   const parts = (p.stl_parts || []).map((x) => ({ ...x }));
@@ -1355,12 +1381,9 @@ L.productCalc = (p, task, filaments) => {
   hit.forEach((x) => L.partCalc(x, task.result));
   const sliced = p.sliced ? L.slicedFill(p.sliced, task, filaments) : null;
   if (!hit.length && !sliced) return null;
-  const near = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) <= 0.051;
   const fields = {};
   if (sliced) {
-    const t = L.slicedTotals(sliced);
-    const auto = L.slicedSeparate(sliced) || (near(p.weight_g + p.support_g + p.waste_g, before.weight_g + before.support_g) && p.print_minutes === before.print_minutes);
-    if (auto) Object.assign(fields, { weight_g: t.weight_g, support_g: t.support_g, waste_g: 0, print_minutes: t.print_minutes, materials: t.materials, filament_id: t.filament_id });
+    if (L.slicedSeparate(sliced) || sameTotals(p, before)) Object.assign(fields, slicedFields(sliced));
   } else if (!p.sliced) {
     const t = L.partTotals(parts);
     if (near(p.weight_g, was.part_g)) fields.weight_g = t.part_g;
@@ -1368,6 +1391,72 @@ L.productCalc = (p, task, filaments) => {
     if (p.print_minutes === was.print_minutes) fields.print_minutes = t.print_minutes;
   }
   return { ...(sliced ? { sliced } : {}), ...(hit.length ? { stl_parts: parts.map(({ mesh, ...x }) => x) } : {}), fields };
+};
+
+// Bambu Studio'da kaydedilen proje, ürünün bildiği eski sürümün yerine geçer (0.30.0). Adet, fiyat, filament seçimi ve varyasyonlar
+// korunur; gram ve süre yeniden hesaplanana kadar eski değerler "tahmin" olarak durur. Kendiliğinden yapılamıyorsa null döner ve
+// kullanıcı ürün formunda karar verir: tablalar değişmiş, model boyanmış, parçadan birden çok var veya tablanın hangi dosyadan geldiği belirsiz.
+// change: { files: [eski sürümler], plates: [{ index, was, name }] } (slicerview.js) · r: sys.fileImport sonucu
+L.fileSwap = (p, { files: olds, plates: same }, r, filaments) => {
+  if (!same || !r.model || !r.model.project || !r.model.plate_list.length) return null;
+  const { file, analysis } = r.model;
+  const old = (f) => olds.includes(f);
+  const fil = filaments.find((f) => f.id === p.filament_id) || null;
+  const parts = (p.stl_parts || []).map(({ mesh, ...x }) => x); // eslint-disable-line no-unused-vars
+  const card = parts.filter((x) => old(x.file));
+  const stored = ((p.sliced && p.sliced.files) || []).filter((f) => old(f.file));
+  if ((!card.length && !stored.length) || card.length > 1 || card.some((x) => x.color || x.qty > 1)) return null;
+  const { name } = card[0] || stored[0];
+  const was = L.partTotals(parts);
+  const guess = L.guessPlates({ ...r, name }, fil);
+  if (same.some((x) => !guess.plates.some((g) => g.index === x.index))) return null;
+  card.forEach((x) => Object.assign(x, { file, analysis }));
+  let sliced; let auto; let dims0 = was && [was.width_mm, was.depth_mm, was.height_mm];
+  if (p.sliced) {
+    const linked = p.sliced.plates.filter((x) => old(x.model));
+    const own = linked.length ? linked : (p.sliced.files || []).some((f) => !old(f.file)) ? [] : p.sliced.plates.filter((x) => !x.model && !x.manual);
+    // Ürüne sonradan eklenen dosyanın tabla numaraları kaymış olabilir (dosyadaki 1, üründeki 3)
+    const first = (list) => Math.min(...list.map((x) => x.index));
+    const shift = own.length === same.length ? first(own) - first(same) : 0;
+    const at = (x) => same.find((y) => y.index === x.index - shift);
+    if (!own.length || !own.every(at) || (own.length !== same.length && (linked.length || own.length !== p.sliced.plates.length))) return null;
+    // Silinen tablanın numarasını alan kopya (aynı ad veya aynı resim) dosyanın o tablası değildir
+    if (own.some((x, i) => (x.image && own.findIndex((y) => y.image === x.image) !== i) || (x.name && x.name !== at(x).was && same.some((y) => y.was === x.name)))) return null;
+    if (!dims0 && own.length === 1) dims0 = own[0].dims;
+    sliced = { ...p.sliced, files: [...(p.sliced.files || []).filter((f) => !old(f.file)), { name, file }], plates: p.sliced.plates.map((x) => {
+      if (!own.includes(x)) return x;
+      const s = at(x); const g = guess.plates.find((y) => y.index === s.index);
+      return { ...x, name: (x.name === s.was && g.name) || x.name, model: null, objects: g.objects, copies: g.copies, dims: g.dims, settings: g.settings, source: 'tahmin', calc: g.calc,
+        minutes0: x.minutes, total0: x.total_g, filaments: x.filaments.map((f) => ({ ...f, grams0: f.grams })), ...(g.thumbnail ? { thumbnail: g.thumbnail, image: null } : {}) };
+    }) };
+    auto = L.slicedSeparate(sliced) || sameTotals(p, L.slicedTotals(p.sliced));
+  } else {
+    // Tabla kaydı olmayan ürün: proje, dosya yeniden eklenmiş gibi tablalarıyla gelir; öbür modeller kendi tablası olur
+    if ((p.materials || []).length) return null; // renkleri elle girilmiş
+    const s = parts.map((x) => (x.file === file ? guess : L.modelPlate(x, fil))).reduce((a, x) => (a ? { ...L.slicedAppend(a, x), map: a.map } : L.slicedOpen(x)), null);
+    sliced = { ...s, mode: s.plates.length > 1 ? 'parca' : null, picked: s.plates.map((x) => x.index), qty: 1, img: null };
+    auto = sameTotals(p, { weight_g: was.part_g, support_g: was.support_g, print_minutes: was.print_minutes });
+  }
+  const fields = auto ? slicedFields(sliced) : {};
+  // Ölçü de dosyadan gelmişse yenilenir (Bambu Studio'da büyütülmüş model)
+  const now = L.partTotals(parts);
+  const dims = now ? [now.width_mm, now.depth_mm, now.height_mm] : guess.plates.length === 1 ? guess.plates[0].dims : null;
+  if (dims && dims0) ['width_mm', 'depth_mm', 'height_mm'].forEach((k, i) => { if (p[k] && near(p[k], dims0[i])) fields[k] = dims[i]; });
+  const out = { sliced, stl_parts: parts, fields };
+  // Bambu Studio'da dilimlenip kaydedildiyse sonuç dosyanın içindedir; yeniden hesaplanmaz
+  const ready = r.sliced && L.productCalc({ ...p, ...fields, sliced, stl_parts: parts }, { project: true, file, result: { ok: true, ...r.sliced } }, filaments);
+  if (ready) { out.sliced = ready.sliced; Object.assign(out.fields, ready.fields); }
+  const left = out.sliced.plates.filter((x) => x.source === 'tahmin' && x.calc && x.calc.file === file);
+  out.job = left.length ? { file, name, project: true, plates: left.map((x) => x.calc.plate), size: left.reduce((a, x) => a + x.minutes, 0), filament_id: p.filament_id || null } : null;
+  return out;
+};
+// Ürünle saklanan dosyalar: modeller ve yalnız tabla kaydında duranlar. plate: varyasyonun tablası; yalnız onun geldiği dosya
+L.productFiles = (p, plate = null) => {
+  const list = [...new Map([...(p.stl_parts || []), ...((p.sliced && p.sliced.files) || [])].map(({ file, name }) => [file, { file, name }])).values()];
+  const pl = plate && p.sliced && p.sliced.plates.find((x) => x.index === plate);
+  if (!pl) return list;
+  const own = pl.model ? list.filter((x) => x.file === pl.model) : list.filter((x) => !p.sliced.plates.some((y) => y.model === x.file));
+  return own.length ? own : list;
 };
 
 // Ürün formundaki STL kutusu — montaj ürünleri için birden çok parça.
@@ -1448,6 +1537,7 @@ L.stlSection = (root, p, ctx) => {
             ${byPlate ? '' : `<label class="stl-qty" title="Bu parçadan üründe kaç adet var">Adet <input type="number" min="1" max="999" step="1" data-pq="${i}" value="${x.qty}"></label>`}
             <button type="button" class="btn sm" data-pre="${i}" title="Baskı yönünü değiştir, baskı risklerine ve ayar önerilerine bak">${L.icon('refresh')} Yön ve riskler</button>
             <button type="button" class="btn sm" data-pcol="${i}" title="Parçalara veya yüzeylere stoktaki filamentlerden renk verin">${L.icon('palette')} Renk ver</button>
+            ${L.bambu.button(`data-pbambu="${i}"`)}
             <button type="button" class="btn sm" data-pdown="${i}" title="Dosyanın yüklediğiniz hâlini bilgisayara kaydeder">${L.icon('download')} İndir</button>
             <button type="button" class="btn sm ghost icon" data-pdel="${i}" title="Bu modeli kaldır" aria-label="${L.esc(x.name)} modelini kaldır">${L.icon('x')}</button></div>
           ${chips ? `<div class="stl-chips">${chips}</div>` : ''}
@@ -1480,6 +1570,7 @@ L.stlSection = (root, p, ctx) => {
       changed();
       if (ctx.colorsChanged) ctx.colorsChanged(L.paint.totals(parts));
     }; });
+    L.$$('[data-pbambu]', box).forEach((b) => { b.onclick = () => L.bambu.open([parts[Number(b.dataset.pbambu)]], { productId: ctx.productId, button: b }); });
     L.$$('[data-pdown]', box).forEach((b) => { b.onclick = () => { const x = parts[Number(b.dataset.pdown)]; return L.downloadFile(x.file, x.name); }; });
     L.$$('[data-pdel]', box).forEach((b) => { b.onclick = async () => {
       const i = Number(b.dataset.pdel);
@@ -1758,6 +1849,28 @@ L.slicedCarry = (res, old) => {
   const a = keys(res); const b = keys(old);
   return { ...res, map: (old.map || []).filter((m) => a.has(m.index) && a.get(m.index) === b.get(m.index)) };
 };
+L.fileStem = (n) => String(n || '').replace(/(\.gcode)?\.[^.]+$/i, '');
+// ---- Dosyadan tabla kurma. fil: ürünün ana filamenti (yoksa null)
+// Tek filamentli tabla (STL veya dilimlenemeyen dosya)
+L.simplePlate = (grams, more, fil) => {
+  const g = Math.round(grams * 100) / 100;
+  return { index: 1, name: null, objects: 1, wipe_g: null, settings: {}, total_g: g, ...more, filaments: [{ index: 1, grams: g, type: fil ? fil.material : null, name: fil ? fil.feature || null : null, vendor: fil ? fil.brand : null, color: fil ? fil.color_hex : null, support: false }] };
+};
+const simpleMap = (fil) => [{ index: 1, filament_id: (fil || {}).id || null, role: 'ana' }];
+const measured = (a) => [a.width_mm, a.depth_mm, a.height_mm];
+L.modelPlate = (x, fil) => {
+  const a = x.analysis;
+  return { file: x.name, files: [], plates: [L.simplePlate((a.part_g + (x.no_support ? 0 : a.support_g)) * (x.qty || 1), {
+    name: L.fileStem(x.name), model: x.file, minutes: a.print_minutes * (x.qty || 1), qty: x.qty || 1, source: a.source || 'tahmin', dims: measured(a),
+    calc: a.source ? null : { ...L.partSpec(x), plate: null, n: x.qty || 1 }, settings: { height_mm: a.height_mm, layer_mm: a.params.layer_mm },
+    thumbnail: x.mesh ? L.stl.snapshot(x.mesh, { color: (fil || {}).color_hex || '#D4A657', overhangSin: -1, inverted: a.inverted }, 320) : null,
+  }, fil)], map: simpleMap(fil) };
+};
+// Dilimleyici sonucu henüz olmayan proje: tablalar tahminle gelir. r: sys.fileImport sonucu
+L.guessPlates = (r, fil) => ({
+  file: r.name, files: [{ name: r.name, file: r.model.file }], unsliced: [], map: simpleMap(fil),
+  plates: r.model.plate_list.map((x) => L.simplePlate(x.analysis.part_g + x.analysis.support_g, { index: x.index, name: x.name, objects: x.objects, copies: x.copies, minutes: x.analysis.print_minutes, source: 'tahmin', calc: { file: r.model.file, plate: x.index, n: 1 }, thumbnail: x.thumbnail || null, dims: r.model.plate_list.length > 1 && x.objects > 1 ? null : measured(x.analysis), settings: { height_mm: x.analysis.height_mm } }, fil)),
+});
 // Tablalarda geçen filamentler (renk sütunları), sıra numarasına göre
 L.slicedSlots = (plates) => {
   const out = new Map();
@@ -1877,6 +1990,8 @@ L.slicedFill = (s, task, filaments) => {
   }
   const key = (f) => [f.type, f.color, f.name].map((x) => x || '').join('|');
   const slots = L.slicedSlots(s.plates.filter((p) => !hit.includes(p)));
+  // Yeniden hesaplanan tablanın kendi renkleri: aynı renk yine gelirse seçilmiş stok filamenti ve rolü korunur
+  slots.push(...L.slicedSlots(hit).filter((x) => !slots.some((y) => y.index === x.index) && (s.map || []).some((m) => m.index === x.index)));
   const free = new Set(slots.map((x) => x.index));
   const to = new Map();
   let last = Math.max(0, ...L.slicedSlots(s.plates).map((x) => x.index), ...(s.map || []).map((m) => m.index));

@@ -236,11 +236,11 @@ test('telefona izin verilen işlemler: klasör, geri yükleme, güncelleme ve te
   const list = new Set([.../PHONE_SYS = new Set\(\[([\s\S]*?)\]\)/.exec(src)[1].matchAll(/'(sys\.\w+)'/g)].map((m) => m[1]));
   const all = new Set([...src.matchAll(/handle\('(sys\.\w+)'/g)].map((m) => m[1]));
   for (const x of list) assert.ok(all.has(x), `${x} tanımlı`);
-  for (const x of ['sys.restore', 'sys.changeDataDir', 'sys.chooseBackupDir', 'sys.resetBackupDir', 'sys.openFolder', 'sys.installUpdate', 'sys.updateInstall', 'sys.chooseUpdateDir', 'sys.phoneAdd', 'sys.phoneRemove', 'sys.phoneOff', 'sys.phoneStatus', 'sys.relayInstall', 'sys.relayOff', 'sys.background', 'sys.driveStatus', 'sys.driveChoose', 'sys.driveNow', 'sys.driveOff']) assert.equal(list.has(x), false, x);
+  for (const x of ['sys.restore', 'sys.changeDataDir', 'sys.chooseBackupDir', 'sys.resetBackupDir', 'sys.openFolder', 'sys.installUpdate', 'sys.updateInstall', 'sys.chooseUpdateDir', 'sys.phoneAdd', 'sys.phoneRemove', 'sys.phoneOff', 'sys.phoneStatus', 'sys.relayInstall', 'sys.relayOff', 'sys.background', 'sys.driveStatus', 'sys.driveChoose', 'sys.driveNow', 'sys.driveOff', 'sys.bambuOpen', 'sys.bambuChanges', 'sys.bambuSettle']) assert.equal(list.has(x), false, x);
   // Telefonda ekranı olan her işlem ya bilgisayarda izinli ya da telefonda karşılığı var
   const local = new Set([...read('src/phone/phone.js').matchAll(/^ {4}'(sys\.\w+)':/gm)].map((m) => m[1]));
-  const desk = new Set(['sys.restore', 'sys.changeDataDir', 'sys.chooseBackupDir', 'sys.resetBackupDir', 'sys.openFolder', 'sys.updateInstall', 'sys.chooseUpdateDir', 'sys.resetUpdateDir', 'sys.phoneAdd', 'sys.phoneRemove', 'sys.phoneOff', 'sys.phoneStatus', 'sys.relayInstall', 'sys.relayOff', 'sys.background', 'sys.driveStatus', 'sys.driveChoose', 'sys.driveNow', 'sys.driveOff']);
-  for (const f of ['core.js', 'app.js', 'calc.js', 'print.js', 'stlview.js', ...fs.readdirSync(path.join(ROOT, 'src/renderer/js/pages')).map((x) => 'pages/' + x)]) {
+  const desk = new Set(['sys.restore', 'sys.changeDataDir', 'sys.chooseBackupDir', 'sys.resetBackupDir', 'sys.openFolder', 'sys.updateInstall', 'sys.chooseUpdateDir', 'sys.resetUpdateDir', 'sys.phoneAdd', 'sys.phoneRemove', 'sys.phoneOff', 'sys.phoneStatus', 'sys.relayInstall', 'sys.relayOff', 'sys.background', 'sys.driveStatus', 'sys.driveChoose', 'sys.driveNow', 'sys.driveOff', 'sys.bambuOpen', 'sys.bambuChanges', 'sys.bambuSettle']);
+  for (const f of ['core.js', 'app.js', 'calc.js', 'bambu.js', 'print.js', 'stlview.js', ...fs.readdirSync(path.join(ROOT, 'src/renderer/js/pages')).map((x) => 'pages/' + x)]) {
     const p = path.join(ROOT, 'src/renderer/js', f);
     if (!fs.existsSync(p)) continue;
     for (const m of fs.readFileSync(p, 'utf8').matchAll(/L\.sys\('(sys\.\w+)'/g)) assert.ok(list.has(m[1]) || local.has(m[1]) || desk.has(m[1]), `${f}: ${m[1]} telefonda karşılıksız`);

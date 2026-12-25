@@ -24,6 +24,7 @@ const ICON_PATHS = {
   printer3d: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18"/><path d="M10 8v4h4V8"/><path d="M12 12v2"/><path d="M7 18h10"/>',
   printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
   file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+  open: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
   truck: '<path d="M3 6h11v10H3z"/><path d="M14 9h4l3 3v4h-7"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
   money: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 12h.01M18 12h.01"/>',
@@ -209,12 +210,13 @@ L.keepFocus = (root, fn) => {
 };
 // Açık pencereleri kendi Kapat düğmeleriyle kapatır (kapanış işlemleri çalışır)
 L.closeModals = () => { [...document.querySelectorAll('.modal-back [data-close]')].reverse().forEach((b) => b.click()); };
-L.confirm = (message, { title = 'Onay', ok = 'Evet', danger = false, detail = '' } = {}) => new Promise((resolve) => {
-  let answered = false;
+// true / no düğmesinde false / seçim yapılmadan kapatılırsa null
+L.confirm = (message, { title = 'Onay', ok = 'Evet', no = 'Vazgeç', danger = false, detail = '' } = {}) => new Promise((resolve) => {
+  let answer = null;
   L.modal({
     title, body: `<p style="margin:0 0 6px">${L.esc(message)}</p>${detail ? `<p class="muted small" style="margin:0">${L.esc(detail)}</p>` : ''}`,
-    actions: [{ label: 'Vazgeç' }, { label: ok, cls: danger ? 'danger solid' : 'primary', onClick: () => { answered = true; resolve(true); } }],
-    onClose: () => { if (!answered) resolve(false); },
+    actions: [{ label: no, onClick: () => { answer = false; } }, { label: ok, cls: danger ? 'danger solid' : 'primary', onClick: () => { answer = true; } }],
+    onClose: () => resolve(answer),
   });
 });
 // Kalıcı silme: önce engel kontrolü (kullanılmış kayıt silinmez, nedeni ve alternatif gösterilir), sonra açık onay.

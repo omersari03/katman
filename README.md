@@ -47,7 +47,7 @@ Programı başka bir bilgisayara kurmak için aynı kurulum dosyasını orada da
 ### Üretim hattı (yazıcılar)
 1. **Üretim → Yazıcılarım → Yazıcı kataloğu**: hazır 52 model. Bilinmeyen değerler boş durur. **Model ekle** ile kendi modelinizi, **CSV'den içe aktar** ile yeni bir listeyi ekleyebilirsiniz (var olan modellerin üzerine yazılmaz).
 2. **Üretim → Yazıcılarım → Yazıcı ekle**: katalogdan model seçin (ölçüler dolar) veya elle girin; ad, nozzle, takılı filament ve durum.
-3. **Üretim → Üretim hattı**: soldaki bekleyen ürünü bir yazıcıya sürükleyin ya da **Ata**'ya basın; adet bölünebilir. İş kartında **Başlat**, **Bitir** (gerçek gram/süre), **Fire**, **Böl**, **Taşı**, ↑/↓ sıra, × sıradan çıkar.
+3. **Üretim → Üretim hattı**: soldaki bekleyen ürünü bir yazıcıya sürükleyin ya da **Ata**'ya basın; adet bölünebilir. İş kartında **Başlat**, **Bitir** (gerçek gram/süre), **Fire**, **Böl**, **Taşı**, ↑/↓ sıra, × sıradan çıkar. **Bambu'da aç** ürünün dosyasını Bambu Studio'da açar.
 4. **Elle iş ekle**: siparişe bağlı olmayan stok veya deneme baskısı.
 5. Yazıcı başlığına tıklayınca o yazıcının şu anki işi, sırası ve geçmişi açılır.
 Bitir, siparişe "Üretildi" yazar ve filamenti stoktan bir kez düşer. Ürün yazıcıya sığmıyorsa kartta kırmızı uyarı çıkar (engellemez).
@@ -91,6 +91,16 @@ Tahmin şunlardan hesaplanır: modelin hacmi ve yüzeyi (duvar, üst/alt katman,
 2. Bir ürünü dilimleyicide dilimleyin, model penceresinde **Dilimleyici sonucuyla kalibre et**'e tıklayıp dilimleyicinin verdiği gramı ve süreyi girin. Program bundan sonraki tüm tahminlerini bu orana göre düzeltir.
 
 Eklediğiniz dosyalar veri klasöründeki `modeller` klasöründe saklanır, ürün formundan **İndir** ile geri alınır ve yedeklere eklenir.
+
+### Dosyayı Bambu Studio'da açma
+Bambu Studio kuruluysa ürün formunda her dosyanın yanında ve **Üretim hattı**'ndaki kartlarda **Bambu'da aç** düğmesi vardır. Dosyayı indirmeden Bambu Studio'da açar; pencerenin gelmesi yarım dakikayı bulabilir.
+
+- STL ve STEP hazırlık alanına model olarak gelir. 3MF projesi tablaları, renkleri ve ayarlarıyla, dilimlenmiş `.gcode` önizlemede açılır.
+- Üretim hattında ürünün modelleri birlikte açılır. Birden çok projesi varsa hangisinin açılacağı sorulur.
+- Açılan, dosyanın kopyasıdır; üründeki dosya bozulmaz. Projeyi Bambu Studio'da değiştirip **kaydederseniz** (Ctrl+S), programa döndüğünüzde "Üründeki dosya güncellensin mi?" diye sorulur. **Evet** derseniz ürün yeni dosyayı kullanır, gram ve süre yeniden hesaplanır; fiyat, adet ve filament seçimleri kalır. **Hayır** derseniz ürün değişmez.
+- Projeye tabla eklediyseniz, sildiyseniz veya yerlerini değiştirdiyseniz ürün formu açılır, tabloyu görüp siz kaydedersiniz.
+- STL'den başlayıp projeyi önerilen klasöre kaydederseniz program onu da ürüne eklemeyi önerir. Başka klasöre kaydettiğiniz projeyi **Dosya ekle** ile ekleyin.
+- Verilmiş siparişlerin gramı ve süresi değişmez. Düğme yalnız bilgisayardadır, telefonda çıkmaz.
 
 ### Maliyet kalemleri
 **Ayarlar → Maliyet**'te girilen kalemler bütün ürünlerin maliyetine ve önerilen fiyatına işler. Boş bıraktığınız kalem hesaba girmez.

@@ -552,6 +552,12 @@ table.sl-table tfoot td{position:sticky;bottom:0}
 .risk-rot tr.is-current td { background: var(--surface-2); }
 .sliced-files{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .sliced-files .btn{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.sliced-file{display:inline-flex;flex-wrap:wrap;gap:4px;max-width:100%}
+/* Bambu Studio'da açma (0.30.0) */
+.open-list{display:flex;flex-direction:column;gap:8px}
+.open-list .btn{justify-content:flex-start;text-align:left;white-space:normal;height:auto;padding:10px 14px}
+.open-list .btn span{overflow-wrap:anywhere;min-width:0}
+.kcard .job-actions:empty{display:none}
 /* Telefon bağlantısı (0.26.0) */
 .phone-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
 .phone-row:last-child { border-bottom: 0; }

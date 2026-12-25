@@ -251,12 +251,14 @@ function createProduction(db, ctx) {
   const filamentMap = () => new Map(db.all('SELECT * FROM filaments').map((f) => [f.id, f]));
   const colorOf = (m, fils) => { const f = fils.get(m.filament_id); return { filament_id: m.filament_id, role: m.role, grams: m.grams, name: f ? [f.color, f.material].filter(Boolean).join(' ') || f.name : 'Filament seçilmedi', color_hex: f ? f.color_hex : null }; };
 
+  // Ürünle saklanan dosya var mı (kartta "Bambu Studio'da aç" düğmesi)
+  const hasFiles = (t) => `(${t}.stl_file IS NOT NULL OR INSTR(COALESCE(${t}.sliced,''), '"files":[{') > 0)`;
   function jobsQuery(where, params) {
     const look = { fils: filamentMap(), track: settingsRaw().stock_tracking === '1', views: plateViews() };
     return db.all(`SELECT j.*, pr.name AS printer_name, pr.bed_x_mm, pr.bed_y_mm, pr.bed_z_mm, pr.filament_id AS printer_filament_id, pr.status AS printer_status,
         f.name AS filament_name, f.material AS filament_material,
         oi.order_id, oi.variant_name, oi.qty AS item_qty, oi.produced_qty AS item_produced, o.order_no, o.ship_name, o.due_date, o.priority, o.status AS order_status,
-        COALESCE(oi.product_id, j.product_id) AS dims_product_id, pd.width_mm, pd.depth_mm, pd.height_mm, pd.image AS product_image, pd.print_recipe,
+        COALESCE(oi.product_id, j.product_id) AS dims_product_id, pd.width_mm, pd.depth_mm, pd.height_mm, pd.image AS product_image, pd.print_recipe, ${hasFiles('pd')} AS has_files,
         (SELECT COALESCE(SUM(-m.grams),0) FROM filament_movements m WHERE m.job_id=j.id AND m.kind='fire') AS fire_grams
       FROM print_jobs j JOIN printers pr ON pr.id=j.printer_id
         LEFT JOIN filaments f ON f.id=j.filament_id
@@ -322,7 +324,7 @@ function createProduction(db, ctx) {
     const views = plateViews();
     return db.all(`SELECT oi.id AS item_id, oi.order_id, oi.name, oi.variant_name, oi.qty, oi.produced_qty, oi.weight_g, oi.print_minutes, oi.filament_id, oi.materials, oi.note, oi.product_id, oi.variant_id, oi.plates,
         f.name AS filament_name, o.order_no, o.ship_name, o.due_date, o.priority, o.status AS order_status, o.order_date,
-        p.width_mm, p.depth_mm, p.height_mm, p.image AS product_image,
+        p.width_mm, p.depth_mm, p.height_mm, p.image AS product_image, ${hasFiles('p')} AS has_files,
         (SELECT COALESCE(SUM(j.qty),0) FROM print_jobs j WHERE j.order_item_id=oi.id AND j.status IN ('sirada','basiyor')) AS line_qty
       FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN products p ON p.id=oi.product_id LEFT JOIN filaments f ON f.id=oi.filament_id
       WHERE o.status NOT IN (${CLOSED_ORDER.map(() => '?').join(',')}) AND o.archived=0

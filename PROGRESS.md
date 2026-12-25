@@ -1,5 +1,15 @@
 # İlerleme raporu
 
+## Sürüm 0.30.0 — Dosyayı Bambu Studio'da açma ve değişikliği geri alma (25.12.2026)
+- **Bambu'da aç** (`src/main/slicerview.js`, `src/renderer/js/bambu.js`): ürün formunda her dosyanın yanında, üretim hattında bekleyen ürünün ve yazıcıdaki işin kartında. Dosyayı indirmeden Bambu Studio'da açar. Ayrı satılan tablada yalnız o tablanın dosyası, montaj ürününde modellerin hepsi tek pencerede açılır; birden çok proje varsa sorulur. Bambu Studio kurulu değilse ve telefonda düğme çıkmaz.
+- **Değişikliği geri alma:** açılan 3MF değiştirilip kaydedilirse programa dönünce sorulur. Evet: ürün yeni dosyayı kullanır, gram ve süre yeniden hesaplanır; fiyat, adet, tabla adı, filament seçimi ve varyasyonlar korunur. Hayır: ürün değişmez. Tabla eklenmiş, silinmiş veya taşınmışsa ürün formu açılır. STL'den başlanıp kopyanın yanına kaydedilen proje de sorulur.
+- Yeniden hesaplanan tablada aynı renk, kullanıcının seçtiği stok filamentinde kalır (önce en yakın renge yeniden eşleniyordu).
+- **Üründe zaten dosya var** penceresi, birden çok dosyalı üründe "Hepsinin yerine koy" seçeneğinin hangi dosyaları kaldıracağını yazar; önerilen seçenek "Yanına ekle"dir.
+- Veritabanı şeması değişmedi (v20).
+- Denenenler: gerçek Bambu Studio 02.09.02.65 ayrı masaüstünde ve ayrı ayar klasöründe; STL, iki STL birlikte, proje, dilimlenmiş dosya, Türkçe ve işaretli dosya adı, açık Bambu Studio varken açma, projeyi değiştirip kaydetme. Programda: düğmeler, dolgusu değişen projenin gerçek dilimlemeyle yenilenmesi, form açıkken güncelleme, vazgeçme, Hayır, iki tablaya çıkan proje, STL'nin yanına kaydedilen proje.
+- Sınırlar: Bambu Studio açıkken dosya ikinci pencerede açılır. Pencere 15–25 saniyede gelir. Birden çok STL'de Bambu Studio kendi sorusunu sorar (tek nesne olarak yüklensin mi). Verilmiş siparişlerin gramı ve süresi değişmez. Arayüzden dışa aktarılmış, modelsiz `.gcode.3mf` denenmedi.
+- Testler: `tests/bambu.test.js` (20). Toplam 343/343.
+
 ## Sürüm 0.29.0 — iPhone bağlantı yokken de açılır (25.12.2026)
 - **iPhone, ana ekran uygulaması:** ekranlar ve kayıtların kopyası telefonda saklanır. Bilgisayar kapalıyken veya internet yokken simge programı açar, son kayıtları gösterir ve yeni sipariş alır; sipariş bağlanınca bir kez kaydedilir. App Store ve ücretli Apple üyeliği gerekmez.
 - **Koşulu:** telefon ev dışından bağlantı (Cloudflare aracısı) üzerinden eklenmiş olmalı, iOS 16.4 veya üstü. Aracıyı yeniden kurmak gerekmez. Ev ağı adresiyle eklenen iPhone eskisi gibi çalışır.

@@ -7,7 +7,7 @@ L.calc = (() => {
   let active = false; let done = 0; let t0 = 0; let now = null;
   let bar = null; let tick = null;
   const live = (t) => t.state === 'bekliyor' || t.state === 'suruyor';
-  const plain = ({ group, state, job, result, saved, size, ...o }) => o; // eslint-disable-line no-unused-vars
+  const plain = ({ group, state, job, result, saved, size, tell, ...o }) => o; // eslint-disable-line no-unused-vars
   const all = () => [...groups].flatMap((g) => g.tasks.filter(live));
 
   // ---- durum satırı: ürün formu veya tabla penceresi açıksa onun içinde, değilse ekranın köşesinde
@@ -55,6 +55,8 @@ L.calc = (() => {
     if (!g.views.size && g.wrote) {
       L.toast(`${g.name || 'Ürün'}: gram ve süre kesinleşti${bad ? '; bazı tablalar tahmin kaldı' : ''}.`, 'success', 6000);
       if (/^#\/urunler/.test(location.hash) && !document.querySelector('.modal-back')) L.render();
+    } else if (!g.views.size && bad && bad.tell) { // tell: ürünün dosyası değişti, eski gram ve süre artık yalnız tahmindir
+      L.toast(`${g.name || 'Ürün'}: gram ve süre hesaplanamadı (${bad.result.reason}). Eski değerler tahmin olarak duruyor.`, 'warn', 8000);
     } else if (g.views.size && ok) L.toast('Gram ve süreyi Bambu Studio hesapladı.', 'success');
     g.wrote = false;
     if (!g.views.size) groups.delete(g);

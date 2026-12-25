@@ -11,6 +11,8 @@ const { createServices, UserError, nowTs, today } = require('./services');
 const { buildXlsx, buildCsv, buildReportHtml } = require('./exporter');
 const { createModelService } = require('./modelservice');
 const stlStore = require('./stlstore');
+const { createSlicerView } = require('./slicerview');
+const { findExe } = require('./slicer');
 const { createPhone } = require('./phone');
 const { buildUi, doorFiles } = require('./phoneui');
 const { createBridge, HOST } = require('./bridge');
@@ -328,6 +330,7 @@ function registerIpc() {
     backupsDir: backupsDir(),
     host: os.hostname(),
     shouldUseDark: nativeTheme.shouldUseDarkColors,
+    bambu: !!findExe(), // yoksa "Bambu Studio'da aç" düğmeleri çıkmaz
   }));
 
   // Okuma ve hesaplar ayrı iş parçacığında yapılır (modelservice.js); büyük modellerde pencere donmaz.
@@ -462,8 +465,9 @@ function registerIpc() {
   // Renklendirme: modelin tamamı (döndürülmüş), gövde etiketleri ve 3MF'teki filament/boyama bilgisi
   handle('sys.modelColors', (opts) => models.colors(opts.file, opts.rotate || 'none', jobOf(opts)));
   // Kayıtlı STL'yi kullanıcının seçtiği yere orijinal adıyla kopyalar (programdaki dosya silinmez)
+  const storedDirs = () => ({ modelsDir: modelsDir(), archiveDirs: [path.join(backupsDir(), MODEL_ARCHIVE), path.join(dataDir, BACKUPS, MODEL_ARCHIVE)] });
   handle('sys.stlExport', async ({ file, name }, io) => {
-    const dirs = { modelsDir: modelsDir(), archiveDirs: [path.join(backupsDir(), MODEL_ARCHIVE), path.join(dataDir, BACKUPS, MODEL_ARCHIVE)] };
+    const dirs = storedDirs();
     stlStore.locateStl(file, dirs); // dosya yoksa pencere açılmadan söylenir
     const ext = path.extname(String(file)).slice(1).toLowerCase() || 'stl';
     const label = { stl: 'STL', '3mf': '3MF', step: 'STEP', stp: 'STEP', gcode: 'G-code', gco: 'G-code', g: 'G-code' }[ext] || 'Model';
@@ -473,6 +477,11 @@ function registerIpc() {
     log('Dosya indirildi', file, '→', io.phone ? 'telefon' : to, '(' + res.source + ')');
     return res;
   });
+  // Bambu Studio'nun penceresinde açma ve orada kaydedilen projeyi alma (slicerview.js). Telefona kapalıdır: pencere bu bilgisayarda açılır.
+  const view = createSlicerView({ dir: path.join(app.getPath('userData'), 'bambu'), locate: (f) => stlStore.locateStl(f, storedDirs()), log });
+  handle('sys.bambuOpen', (o) => view.open(o));
+  handle('sys.bambuChanges', () => view.changes());
+  handle('sys.bambuSettle', (o) => view.settle(o));
   // Yazıcı kataloğu CSV'si seç ve içe aktar (yalnızca katalogda olmayan modeller eklenir)
   handle('sys.catalogImport', async (_a, io) => {
     const src = (await io.open({ title: 'Yazıcı kataloğu CSV dosyası seç', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] }) || [])[0];

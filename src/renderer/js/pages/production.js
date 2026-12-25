@@ -72,7 +72,7 @@ L.pages.uretim = async (view) => {
         <div class="top"><span>${L.esc(it.order_no)}</span><span>${it.due_date ? L.date(it.due_date) : ''}</span></div>
         <div class="who with-img">${L.prodImg(it.product_image, 'lg')}<span>${L.esc(it.name)}${it.variant_name ? ` <span class="muted small">· ${L.esc(it.variant_name)}</span>` : ''}${it.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span></div>
         <div class="items">${L.esc(it.ship_name || '')} · ${L.esc(L.statusLabel(it.order_status))}<br>${L.num(it.weight_g, 1)} g · ${L.minutes(it.print_minutes)} / adet${it.plate_count ? ` · ${it.plate_count} tabla` : ''}${it.filament_name ? ' · ' + L.esc(it.filament_name) : ''}</div>
-        <div class="bottom"><b>Kalan ${it.remaining} / ${it.qty} adet</b><button class="btn sm" data-assign="${it.item_id}">Ata</button></div></div>`).join('') + (data.pending.length > shown ? `<button type="button" class="btn" id="moreLine">Kalan ${data.pending.length - shown} işi göster</button>` : '')
+        <div class="bottom"><b>Kalan ${it.remaining} / ${it.qty} adet</b><button class="btn sm" data-assign="${it.item_id}">Ata</button></div>${it.has_files ? `<div class="job-actions">${L.bambu.button(`data-bitem="${it.item_id}"`, it.name)}</div>` : ''}</div>`).join('') + (data.pending.length > shown ? `<button type="button" class="btn" id="moreLine">Kalan ${data.pending.length - shown} işi göster</button>` : '')
         : '<div class="muted small" style="text-align:center;padding:18px">Atanmayı bekleyen ürün yok.</div>'}</div></div>
     <div class="kanban line-printers">${data.printers.length ? data.printers.map((p) => `<div class="kcol" data-printer="${p.id}">
       <div class="kcol-head printer-head" data-open="${p.id}" title="Yazıcı ayrıntıları"><div style="min-width:0"><b class="ellipsis" style="display:block">${L.esc(p.name)}</b>
@@ -186,6 +186,12 @@ L.pages.uretim = async (view) => {
     return { ...first, title: `Tabla (${list.length} iş: ${list.map((x) => x.title).join(', ')})`, qty: list.reduce((a, x) => a + x.qty, 0), est_grams: Math.round(list.reduce((a, x) => a + x.est_grams, 0) * 10) / 10, est_minutes: list.reduce((a, x) => a + x.est_minutes, 0), filament_id: (list.find((x) => x.filament_id) || {}).filament_id || null, kind: list.some((x) => x.kind === 'siparis') ? 'siparis' : first.kind, plate: true };
   };
 
+  // Ürünün dosyasını Bambu Studio'da aç: bekleyen ürün (data-bitem) ve yazıcıdaki iş (data-bjob)
+  L.$$('[data-bitem], [data-bjob]', view).forEach((b) => { b.onclick = (e) => {
+    e.stopPropagation();
+    const x = b.dataset.bitem ? byItem(Number(b.dataset.bitem)) : byJob(Number(b.dataset.bjob));
+    return L.bambu.openProduct(x.dims_product_id || x.product_id, x.variant_id, b);
+  }; });
   // ---- iş düğmeleri
   L.$$('[data-act]', view).forEach((b) => {
     b.onclick = async (e) => {
@@ -280,7 +286,7 @@ function jobCard(j, inPlate = false) {
     ${L.jobRecipeHtml(j.recipe)}
     <div class="job-actions">${inPlate ? (run ? '' : `<button class="btn sm ghost" data-act="unplate" data-job="${j.id}">Tabladan çıkar</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`) : run
     ? `<button class="btn sm primary" data-act="finish" data-job="${j.id}">${L.icon('check')} ${part ? 'Tablayı bitir' : 'Bitir'}</button><button class="btn sm" data-act="waste" data-job="${j.id}">Fire</button>`
-    : `<button class="btn sm primary" data-act="start" data-job="${j.id}">${multi ? `Tabla ${j.plan.next} başlat` : 'Başlat'}</button><button class="btn sm ghost icon" data-act="up" data-job="${j.id}" title="Yukarı">↑</button><button class="btn sm ghost icon" data-act="down" data-job="${j.id}" title="Aşağı">↓</button>${j.qty > 1 && !(multi && j.plan.done) ? `<button class="btn sm ghost" data-act="split" data-job="${j.id}" title="Adedi böl">Böl</button>` : ''}<button class="btn sm ghost" data-act="move" data-job="${j.id}" title="Başka yazıcıya taşı">Taşı</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`}</div></div>`;
+    : `<button class="btn sm primary" data-act="start" data-job="${j.id}">${multi ? `Tabla ${j.plan.next} başlat` : 'Başlat'}</button><button class="btn sm ghost icon" data-act="up" data-job="${j.id}" title="Yukarı">↑</button><button class="btn sm ghost icon" data-act="down" data-job="${j.id}" title="Aşağı">↓</button>${j.qty > 1 && !(multi && j.plan.done) ? `<button class="btn sm ghost" data-act="split" data-job="${j.id}" title="Adedi böl">Böl</button>` : ''}<button class="btn sm ghost" data-act="move" data-job="${j.id}" title="Başka yazıcıya taşı">Taşı</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`}${j.has_files ? L.bambu.button(`data-bjob="${j.id}"`, j.title) : ''}</div></div>`;
 }
 
 L.jobFinish = async (j, done) => {

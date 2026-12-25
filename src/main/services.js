@@ -561,6 +561,12 @@ function createServices(db) {
         FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.product_id=? ORDER BY o.id DESC LIMIT 100`, [id]),
     };
   }
+  // Saklanan dosyayı kullanan ürünler (Bambu Studio'da kaydedilen projenin hangi üründen açıldığı bilinmiyorsa)
+  function productsByFile({ files }) {
+    const list = (Array.isArray(files) ? files : []).filter((f) => /^[a-f0-9]{64}\.\w{1,5}$/.test(f)).slice(0, 50);
+    if (!list.length) return [];
+    return db.all(`SELECT id, name FROM products WHERE ${list.map(() => 'stl_file=? OR stl_parts LIKE ? OR sliced LIKE ?').join(' OR ')} ORDER BY active DESC, id`, list.flatMap((f) => [f, `%"${f}"%`, `%"${f}"%`]));
+  }
   // STL dosyası veri klasöründe içerik özetiyle adlandırılır (ör. 3f…a1.stl).
   function stlFileName(v) {
     const n = optStr(v);
@@ -762,7 +768,7 @@ function createServices(db) {
         if (!parts.length) fail('Model listesi boş.');
         Object.assign(set, { stl_parts: JSON.stringify(parts), stl_file: parts[0].file, stl_name: parts[0].name, stl_analysis: JSON.stringify(parts[0].analysis) });
       }
-      for (const [k, label] of [['weight_g', 'Ağırlık'], ['support_g', 'Destek ağırlığı'], ['waste_g', 'Purge/fire'], ['print_minutes', 'Baskı süresi']]) if (fields[k] !== undefined) set[k] = num(fields[k], label);
+      for (const [k, label] of [['weight_g', 'Ağırlık'], ['support_g', 'Destek ağırlığı'], ['waste_g', 'Purge/fire'], ['print_minutes', 'Baskı süresi'], ['width_mm', 'Genişlik'], ['depth_mm', 'Derinlik'], ['height_mm', 'Yükseklik']]) if (fields[k] !== undefined) set[k] = num(fields[k], label);
       if (fields.materials) { const m = materialsClean(fields.materials, set.weight_g ?? p.weight_g, set.support_g ?? p.support_g); set.materials = m.length ? JSON.stringify(m) : null; }
       if (fields.filament_id) set.filament_id = (db.get('SELECT id FROM filaments WHERE id=?', [Number(fields.filament_id)]) || fail('Filament bulunamadı.')).id;
       const keys = Object.keys(set);
@@ -1783,6 +1789,7 @@ function createServices(db) {
     'filaments.movements': filamentMovements,
     'products.list': productsList,
     'products.get': productGet,
+    'products.byFile': productsByFile,
     'products.recipeText': recipeText,
     'products.costPreview': costPreview,
     'settings.preview': settingsPreview,
