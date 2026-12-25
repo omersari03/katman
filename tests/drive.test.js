@@ -134,7 +134,7 @@ test('Drive klasörüne ulaşılamıyorsa söylenir, klasör uydurulmaz; seçilm
   assert.equal(s.m.status().state, 'kapali'); assert.deepEqual(s.tree(), []);
   s.o.dir = s.drive;
   s.m.changed();
-  await new Promise((r) => { setTimeout(r, 300); });
+  for (let i = 0; i < 250 && !s.tree().includes('K/A/a.stl'); i++) await new Promise((r) => { setTimeout(r, 20); }); // süre bilgisayarın yüküne bağlı; önce geçici adla yazılır
   assert.deepEqual(s.tree(), ['K/A/a.stl'], 'kayıt değişince kendiliğinden kopyalanır');
 });
 

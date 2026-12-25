@@ -55,7 +55,7 @@ async function setup(t, handler) {
   await until(() => bridge.on);
   return { ...r, bridge, server, conf };
 }
-const echo = (req, res) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => { const b = Buffer.concat(c); res.writeHead(200, { 'Content-Length': b.length, 'Content-Type': 'application/octet-stream', 'X-Gizli': 'iç bilgi' }); res.end(b); }); };
+const echo = (req, res) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => { const b = Buffer.concat(c); res.writeHead(200, { 'Content-Length': b.length, 'Content-Type': 'application/octet-stream', 'X-Gizli': 'iç bilgi', 'Service-Worker-Allowed': '/' }); res.end(b); }); };
 
 test('telefonun isteği aracıdan bilgisayara gider, yanıt aynen döner; aynı andaki istekler karışmaz', async (t) => {
   const { ask } = await setup(t, echo);
@@ -64,6 +64,7 @@ test('telefonun isteği aracıdan bilgisayara gider, yanıt aynen döner; aynı 
   const r = await ask(id, { method: 'POST', body: big });
   assert.equal(r.status, 200); assert.ok(Buffer.from(await r.arrayBuffer()).equals(big));
   assert.equal(r.headers.get('x-gizli'), null, 'yalnız bilinen başlıklar geçer');
+  assert.equal(r.headers.get('service-worker-allowed'), '/', 'iPhone ekranları telefonda saklayabilsin');
   const all = await Promise.all(Array.from({ length: 25 }, (_, i) => ask(id, { method: 'POST', body: 'istek ' + i }).then((x) => x.text())));
   assert.deepEqual(all, Array.from({ length: 25 }, (_, i) => 'istek ' + i));
 });

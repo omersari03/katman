@@ -12,7 +12,7 @@ const CHUNK = 256 * 1024;
 const WINDOW = 8;                  // aracının onaylamadığı en çok parça
 const PING_MS = 25000;
 const REQ = 1; const BODY = 2; const ACK = 3; const CANCEL = 4; const RES = 5; const DATA = 6; const END = 7;
-const KEEP = ['content-type', 'content-disposition', 'content-security-policy', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'location'];
+const KEEP = ['content-type', 'content-disposition', 'content-security-policy', 'cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'location', 'service-worker-allowed'];
 
 const frame = (type, id, data = Buffer.alloc(0)) => { const h = Buffer.alloc(5); h[0] = type; h.writeUInt32LE(id, 1); return Buffer.concat([h, data]); };
 

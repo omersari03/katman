@@ -160,14 +160,45 @@
     for (let at = 0; ok && (at === 0 || at < bytes.length); at += PART) ok = native.putFile(`${path}.yeni`, toB64(bytes.subarray(at, at + PART)), at > 0);
     if (!ok || !native.commitFile(path)) throw new Error('Telefonda yer kalmamış olabilir; dosya yazılamadı.');
   };
+  // ---- telefonda saklama: Android'de uygulamanın kendi klasörü, iPhone'da ana ekran uygulamasının kendi deposu
+  const nativeDisk = (native) => ({
+    put: async (path, bytes) => putFile(native, path, bytes),
+    get: async (path) => { const r = await fetch(`/dosya/${path}`); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; },
+    images: async () => JSON.parse(native.images()),
+    uiHash: async () => native.uiHash(),
+    putUi: async (hash, files) => { for (const f of files) putFile(native, `ui/${hash}/${f.p}`, f.d); native.setUi(hash); },
+    clear: async () => native.clearAll(),
+  });
+  const UI = 'katman-ekran-'; const DATA = 'katman-kayit';
+  const webDisk = () => {
+    const screens = async () => (await caches.keys()).filter((k) => k.startsWith(UI));
+    return {
+      put: async (path, bytes) => (await caches.open(DATA)).put(`/dosya/${path}`, new Response(bytes)),
+      get: async (path) => { const r = await (await caches.open(DATA)).match(`/dosya/${path}`); return r ? new Uint8Array(await r.arrayBuffer()) : null; },
+      images: async () => (await (await caches.open(DATA)).keys()).map((r) => new URL(r.url).pathname).filter((p) => p.startsWith('/dosya/gorsel/')).map((p) => p.slice(14)),
+      uiHash: async () => { for (const k of await screens()) if (await (await caches.open(k)).match('/app/hazir')) return k.slice(UI.length); return ''; },
+      async putUi(hash, files) {
+        await navigator.serviceWorker.register('/app/sw.js', { scope: '/' }); // ekranları saklanan kopyadan açan dosya
+        const c = await caches.open(UI + hash);
+        await Promise.all(files.map((f) => c.put(`/app/${f.p}`, new Response(f.d))));
+        await c.put('/app/hazir', new Response('1')); // en son yazılır: yarım kalan kurulum kullanılmaz
+        for (const k of await screens()) if (k !== UI + hash) await caches.delete(k);
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // telefon yer açarken bunları silmesin
+      },
+      clear: async () => { await caches.delete(DATA); }, // ekranlarda kayıt yoktur; kalırlar ki "bağlantı kaldırıldı" sayfası da açılabilsin
+    };
+  };
+  // Ana ekrana eklenmiş sayfa mı? Sıradan sekmede müşteri kaydı saklanmaz
+  const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  /** Telefonda saklama yeri; yoksa null (ev ağı adresinden eklenen iPhone: tarayıcı orada saklamaya izin vermez). */
+  const diskOf = (native) => (native ? nativeDisk(native) : window.isSecureContext && navigator.serviceWorker && window.caches && SMALL && installed() ? webDisk() : null);
   /** Bilgisayardaki programın ekranlarını telefona kurar (yalnız sürüm değiştiyse çağrılır). */
-  async function installUi({ client, base, native }) {
+  async function installUi({ client, base, disk }) {
     const m = await client.raw(base, { t: 'ui' }, { timeout: 60000 });
     if (!m.gz || !/^[a-f0-9]{16}$/.test(m.hash)) throw new Error(m.error || 'Ekranlar alınamadı.');
-    for (const f of unpack(await gunzip(m.gz))) putFile(native, `ui/${m.hash}/${f.p}`, f.d);
-    native.setUi(m.hash);
+    await disk.putUi(m.hash, unpack(await gunzip(m.gz)));
     return m.hash;
   }
 
-  return { pack, unpack, seal, open, toB64, fromB64, toUrl, fromUrl, readPairing, createClient, nativePost, nativeScan, installUi, putFile, gunzip, createCache, READS, PART };
+  return { pack, unpack, seal, open, toB64, fromB64, toUrl, fromUrl, readPairing, createClient, nativePost, nativeScan, installUi, diskOf, installed, gunzip, createCache, READS, PART };
 });

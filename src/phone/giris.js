@@ -19,7 +19,8 @@
 
   // Uygulamanın içi: bilgisayarı bul, ekranları telefona al, programı aç
   async function begin(p) {
-    if (!native) { localStorage.setItem(CFG, JSON.stringify({ d: p.d, k: p.k, a: p.a, r: p.r })); enter(); return; }
+    // Ana ekran simgesi hep bu bağlantıyla açılır: aynı telefonun kayıt kopyası bilgisi silinmez
+    if (!native) { if ((saved() || {}).d !== p.d) localStorage.setItem(CFG, JSON.stringify({ d: p.d, k: p.k, a: p.a, r: p.r })); enter(); return; }
     say('');
     body.innerHTML = '<p role="status" id="st">Bilgisayara bağlanılıyor…</p>';
     const client = K.createClient({ device: p.d, key: p.k, post: K.nativePost(native) });
@@ -34,7 +35,7 @@
       });
       if (m.error) throw new Error(m.error);
       document.getElementById('st').textContent = 'Ekranlar telefona alınıyor…';
-      if (native.uiHash() !== m.ui) await K.installUi({ client, base: a, native });
+      if (native.uiHash() !== m.ui) await K.installUi({ client, base: a, disk: K.diskOf(native) });
       localStorage.setItem(CFG, JSON.stringify({ d: p.d, k: p.k, a: m.a, r: m.r, last: a.startsWith('http://') ? a.slice(7) : null }));
       enter();
     } catch (e) { say(window.Promise.any ? e.message : old); inApp(p); }
@@ -64,7 +65,7 @@
   }
   if (native) { if (pair) { history.replaceState(null, '', '/'); ask(pair); } else if (saved() && native.uiHash()) enter(); else inApp(); return; }
 
-  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const standalone = K.installed();
   if (standalone) { if (pair) begin(pair); else if (saved()) enter(); }
   if (standalone && (pair || saved())) return;
   if (!pair) {

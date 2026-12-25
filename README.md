@@ -190,8 +190,9 @@ Telefon, bilgisayardaki programın kendisini kullanır: sipariş, üretim, stok 
 1. Bilgisayarda **Ayarlar → Telefon → Telefon ekle** deyin. Windows güvenlik duvarı sorarsa **İzin ver**'e basın (özel ağ yeterlidir).
 2. Telefonu bilgisayarla **aynı Wi-Fi**'a bağlayın (ev dışından bağlantı kuruluysa mobil veri de olur), kamerasıyla QR kodu okutun, açılan sayfadaki adımları izleyin.
    - **Android:** **Uygulamayı indir** ile kurun, sonra **Uygulamada aç**'a basın. Uygulama mağazadan gelmediği için telefon "bilinmeyen uygulama" izni ister. Android 10 veya üstü gerekir.
-   - **iPhone:** Safari'de **Paylaş → Ana Ekrana Ekle**. Mağaza uygulaması yoktur; simge programı tam ekran açar.
-3. Program bilgisayarda açık olmalı. Kapalıysa Android uygulaması son kopyayı gösterir ve **yeni sipariş almaya devam eder**: sipariş telefonda bekler, bağlantı gelince bilgisayara bir kez kaydedilir. Diğer kayıtlar bağlantı ister. iPhone'da çevrimdışı kullanım yoktur.
+   - **iPhone:** Safari'de **Paylaş → Ana Ekrana Ekle**. Mağaza uygulaması yoktur; simge programı tam ekran, uygulama gibi açar.
+3. Program bilgisayarda açık olmalı. Bilgisayara ulaşılamazsa telefon son kopyayı gösterir ve **yeni sipariş almaya devam eder**: sipariş telefonda bekler, uygulama açıkken bağlantı gelince bilgisayara bir kez kaydedilir. Diğer kayıtlar bağlantı ister.
+   - **iPhone'da bunun için** önce [ev dışından bağlantıyı](#ev-dışından-mobil-veriyle-kullanma) kurun, sonra telefonu ekleyin (iOS 16.4 ve üstü). Daha önce evdeki Wi-Fi adresiyle eklediyseniz yeniden ekleyip eski simgeyi silin. Ekledikten sonra simgeden bir kez açıp birkaç saniye bekleyin; hazır olunca **Menü**'nün altında "Bağlantı yokken de açılır" yazar.
 4. **Paylaş ile dosya ekleme (Android):** WhatsApp, Dosyalar veya Galeri'de model dosyasını ya da fotoğrafı **Paylaş** ile bu uygulamaya gönderin; yeni ürün mü, var olan ürün mü olduğu sorulur.
 5. Sipariş ve müşteri ayrıntısındaki **Ara**, **WhatsApp**, **Instagram** ve **Harita** düğmeleri alıcıyla doğrudan iletişim açar. Android'de uygulama simgesine basılı tutunca Yeni sipariş, Siparişler ve Üretim kısayolları çıkar.
 
@@ -209,7 +210,7 @@ Bilgisayarınız açık kalır, kayıtlar yine onda durur. Telefon ile bilgisaya
 3. Kodu programa yapıştırıp **Kur**'a basın. Kod yalnız kurulumda kullanılır, saklanmaz.
 
 - Aracıdan geçen her şey telefonun kendi anahtarıyla şifrelidir; aracı kayıtlarınızı, görsellerinizi ve dosyalarınızı okuyamaz ve saklamaz.
-- Android uygulaması evdeyken doğrudan bilgisayara bağlanır, dışarıdayken aracıyı kullanır. Daha önce eklenen Android telefon yeni adresi evde bir kez bağlanınca öğrenir (0.27.0 uygulaması kurulmalı). iPhone'u yeniden ekleyin.
+- Android uygulaması evdeyken doğrudan bilgisayara bağlanır, dışarıdayken aracıyı kullanır. Daha önce eklenen Android telefon yeni adresi evde bir kez bağlanınca öğrenir (0.27.0 uygulaması kurulmalı). Evdeki Wi-Fi adresiyle eklenmiş iPhone'u yeniden ekleyin.
 - **Program arka planda hep açık kalsın** işaretliyse program Windows ile açılır, pencere kapatılınca saatin yanında çalışmayı sürdürür ve bilgisayar uykuya geçmez. Tamamen kapatmak için saatin yanındaki simgeye sağ tıklayıp **Tamamen kapat** deyin.
 - Ücretsiz planın günlük sınırı (100.000 istek) bir atölye için fazlasıyla yeterlidir; dolarsa ev dışından bağlantı ertesi güne kadar durur, evdeki bağlantı sürer.
 

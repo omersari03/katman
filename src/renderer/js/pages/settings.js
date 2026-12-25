@@ -247,7 +247,7 @@ L.pages.ayarlar = async (view, params) => {
         <div class="card" style="grid-column:1/-1"><h3>Bilmeniz gerekenler</h3><ul class="small phone-notes">
           ${r.relay ? '<li><b>Önceden eklenen telefonlar:</b> Android uygulaması yeni adresi evde bir kez bağlanınca öğrenir. iPhone\'u ev dışında kullanmak için "Telefon ekle" ile yeniden ekleyin ve eski simgeyi silin.</li>' : '<li><b>Aynı ağ:</b> ev dışından bağlantı kurulmadıysa telefon ile bilgisayar aynı modeme bağlı olmalı (misafir ağı olmaz).</li>'}
           <li><b>Windows izni:</b> ilk açılışta Windows sorarsa "Özel ağlar" işaretli kalsın ve <b>İzin ver</b>'e basın. İzin verilmezse telefon bağlanamaz.</li>
-          <li><b>Bilgisayar kapalıyken:</b> Android uygulaması son kayıtları gösterir, değişiklik yaptırmaz. iPhone'da bilgisayarın açık olması gerekir.</li>
+          <li><b>Bilgisayara ulaşılamadığında:</b> telefon son kayıtları gösterir ve yeni sipariş alır; sipariş bağlanınca bilgisayara kaydedilir. Diğer değişiklikler bağlantı ister. iPhone'da bunun için ev dışından bağlantı kurulduktan sonra eklenmiş olması gerekir.</li>
           <li><b>Güvenlik:</b> her telefonun anahtarı ayrıdır ve bilgiler şifreli gider. QR kodu yalnız kendi telefonunuza okutun. Telefon kaybolursa buradan <b>Kaldır</b>'a basın.</li>
           <li><b>Telefondan yapılamayanlar:</b> veri klasörünü değiştirme, yedekten geri yükleme ve program güncelleme.</li></ul></div></div>`;
       L.$('#bgOn', sb).onchange = async (e) => { await L.sys('sys.background', { on: e.target.checked }); L.toast(e.target.checked ? 'Program arka planda açık kalacak.' : 'Pencere kapatılınca program da kapanacak.', 'success'); };
@@ -279,7 +279,7 @@ L.pages.ayarlar = async (view, params) => {
         title: 'Telefon ekle', size: 'wide', onClose: () => { L.state.phoneModal = null; },
         body: `<div class="phone-add"><div class="phone-qr" role="img" aria-label="Telefon bağlantısı QR kodu">${p.qr}</div>
           <ol class="phone-steps"><li>${p.far ? 'Telefon <b>internete</b> bağlı olsun; mobil veri de olur.' : 'Telefon, bu bilgisayarla <b>aynı Wi-Fi ağına</b> bağlı olsun.'}</li><li>Telefonun <b>kamerasını</b> bu koda tutun ve çıkan bağlantıyı açın.</li>
-          <li><b>Android:</b> açılan sayfadan uygulamayı indirip kurun, sonra <b>Uygulamada aç</b>'a basın.<br><b>iPhone:</b> Paylaş düğmesi → <b>Ana Ekrana Ekle</b>.</li></ol></div>
+          <li><b>Android:</b> açılan sayfadan uygulamayı indirip kurun, sonra <b>Uygulamada aç</b>'a basın.<br><b>iPhone:</b> Paylaş düğmesi → <b>Ana Ekrana Ekle</b>.${p.far ? '' : ' Bilgisayara bağlı değilken de açılması için önce <b>Ev dışından kullanma</b>\'yı kurun.'}</li></ol></div>
           <p class="muted small" style="margin-bottom:0" role="status">Telefon bekleniyor… ${p.far ? '' : 'Sayfa açılmıyorsa Windows\'un sorduğu izni verdiğinizden emin olun. '}Kod 30 dakika geçerlidir ve yalnız kendi telefonunuz içindir.</p>`,
       });
       L.state.phoneModal = { id: p.id, close: m.close };

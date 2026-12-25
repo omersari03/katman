@@ -11,6 +11,8 @@ const RENDERER = path.join(__dirname, '../renderer');
 const PHONE = path.join(__dirname, '../phone');
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
+const PAGE_CSP = `${CSP}; frame-ancestors 'none'`; // başlıkla gönderilen; frame-ancestors sayfanın içine yazılamaz
+
 const walk = (dir, base = '') => fs.readdirSync(path.join(dir, base), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(dir, `${base}${e.name}/`) : [`${base}${e.name}`]));
 
 /** Bağlantı yokken telefonda çalışan, yalnız okuyan kayıt motoru: bilgisayardaki iş kuralları dosyalarının aynısı. */
@@ -84,6 +86,8 @@ function buildUi({ icon, logo }) {
   const files = new Map();
   for (const f of walk(RENDERER)) if (f !== 'index.html') files.set(f, fs.readFileSync(path.join(RENDERER, f)));
   for (const f of ['link.js', 'phone.js', 'phone.css']) files.set(f, fs.readFileSync(path.join(PHONE, f)));
+  for (const [n, d] of doorFiles()) files.set(n, d); // iPhone'da simge bu sayfayı açar; bağlantı yokken de bulunmalı
+  files.set('sw.js', Buffer.from(fs.readFileSync(path.join(PHONE, 'sw.js'), 'utf8').replace("'@@CSP@@'", () => JSON.stringify(PAGE_CSP))));
   files.set('index.html', Buffer.from(phoneHtml()));
   files.set('nacl.js', fs.readFileSync(path.join(path.dirname(require.resolve('tweetnacl')), 'nacl-fast.min.js')));
   files.set('icon.png', Buffer.isBuffer(icon) ? icon : fs.readFileSync(icon));
@@ -98,4 +102,4 @@ function buildUi({ icon, logo }) {
 /** Bağlantı (QR) sayfası; adresi bilen herkes açabilir, içinde hiçbir kayıt yoktur. */
 const doorFiles = () => new Map([['giris.html', 'giris.html'], ['giris.js', 'giris.js'], ['giris.css', 'giris.css']].map(([n, f]) => [n, fs.readFileSync(path.join(PHONE, f))]));
 
-module.exports = { buildUi, doorFiles, CSP };
+module.exports = { buildUi, doorFiles, PAGE_CSP };

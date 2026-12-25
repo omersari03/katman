@@ -3,38 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const vm = require('node:vm');
-const { createPhone } = require('../src/main/phone');
-const { buildUi, doorFiles } = require('../src/main/phoneui');
 const { Database } = require('../src/main/db');
-const { createServices, UserError } = require('../src/main/services');
+const { createServices } = require('../src/main/services');
 const link = require('../src/phone/link');
-
-const ROOT = path.join(__dirname, '..');
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
-const ui = buildUi({ icon: path.join(ROOT, 'assets/icon.png'), logo: path.join(ROOT, 'assets/logo.png') });
-const later = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn, what) => { for (let i = 0; i < 200; i++) { if (fn()) return; await later(10); } assert.fail(`${what} olmadı`); };
-
-async function pc(t, { orders = 0 } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'katman-hiz-'));
-  const db = await Database.open(null);
-  const api = createServices(db);
-  for (let i = 0; i < orders; i++) api['orders.create']({ customer: { first_name: `Müşteri ${i}`, phone: `0555000${1000 + i}` }, items: [{ name: 'Vazo', qty: 1, unit_price_kurus: 1000 }] });
-  let phone; let actor = null; const calls = [];
-  db.save = () => { if (phone) phone.changed(actor); };
-  const call = async (kind, name, args, io, by) => {
-    calls.push(name); actor = by;
-    try { return { ok: true, data: api[name](args) }; } catch (e) { if (e instanceof UserError) return { ok: false, error: e.message }; throw e; } finally { actor = null; }
-  };
-  phone = createPhone({ dir: () => dir, call, ui: () => ui, door: doorFiles, database: () => db.exportBytes(), imagesDir: () => dir, version: '9.9.9', name: 'ATOLYE', port: 0, host: '127.0.0.1', apk: () => __filename });
-  t.after(async () => { await phone.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const pair = link.readPairing((await phone.add()).url);
-  return { api, db, phone, calls, pair, base: `http://127.0.0.1:${phone.port}` };
-}
+const { ui, read, later, until, pc, android } = require('./phone-box');
 
 test('uzun liste sıkıştırılarak gelir ve bozulmaz; eski telefon sıkıştırılmamış yanıt alır', async (t) => {
   const s = await pc(t, { orders: 60 });
@@ -137,37 +109,6 @@ test('Android kabuğu ile bilgisayarın bildirdiği kabuk sürümü aynıdır; k
   for (const p of pages) assert.match(read('src/renderer/js/app.js'), new RegExp(`'${p}'`));
   assert.match(java, /"content"\.equals\(u\.getScheme\(\)\)/, 'paylaşılan dosyada yalnız izin verilen içerik okunur');
 });
-
-/** phone.js'i Android kabuğu taklidiyle açar; bilgisayar gerçek sunucudur. */
-function android(s, mem = new Map()) {
-  const files = new Map(); const on = {}; const toasts = []; let changed = 0; const net = []; const st = { down: false, gate: null, warm: 0, ui: ui.hash, shared: '[]', reloads: 0, tick: null };
-  if (!mem.has('katman.telefon')) mem.set('katman.telefon', JSON.stringify({ d: s.pair.d, k: s.pair.k, a: ['10.0.0.1:1'] }));
-  const node = () => ({ classList: { add() {}, toggle() {} }, style: {}, dataset: {}, prepend() {}, remove() {}, appendChild() {}, querySelector: () => null });
-  const document = { documentElement: node(), body: null, head: node(), createElement: node, getElementById: node, querySelector: () => null, querySelectorAll: () => [], addEventListener: (e, f) => { on[e] = f; }, visibilityState: 'visible', activeElement: null };
-  const post = async (url, body) => {
-    if (st.down) throw new Error('ağ yok');
-    if (st.hang) await new Promise(() => {});
-    const m = link.open(body, link.fromUrl(s.pair.k)); net.push(m.t === 'call' ? m.name : m.t);
-    const r = await fetch(url.replace(/^http:\/\/[^/]+/, s.base), { method: 'POST', body }); return { status: r.status, bytes: new Uint8Array(await r.arrayBuffer()) };
-  };
-  const engine = {};
-  vm.runInNewContext(ui.files.get('engine.js').toString(), { window: engine, console, crypto: globalThis.crypto, TextEncoder, TextDecoder, Intl, URL, setTimeout, clearTimeout, WebAssembly, performance });
-  const wasm = fs.readFileSync(require.resolve('sql.js/dist/sql-wasm.wasm'));
-  const box = {
-    document, console: { warn() {}, error() {} }, setTimeout: (f, ms) => setTimeout(f, ms).unref(), clearTimeout, setInterval: (f) => { st.tick = f; return 0; }, clearInterval() {}, crypto: globalThis.crypto, URLSearchParams, AbortController, structuredClone, history: { length: 1 }, navigator: { userAgent: '' }, innerWidth: 400, innerHeight: 800,
-    fetch: async (u) => (u.startsWith('/paylasilan/') ? { ok: await st.file } : { ok: true, arrayBuffer: async () => new Uint8Array(u === 'sql-wasm.wasm' ? wasm : files.get('kopya.gz')).slice().buffer }),
-    localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) },
-    location: { hash: '', replace() {}, reload() { st.reloads += 1; }, protocol: 'https:' }, addEventListener() {}, requestAnimationFrame() {}, MutationObserver: class { observe() {} },
-    KatmanNative: { level: () => 3, device: () => 'Deneme', uiHash: () => st.ui, images: () => '[]', imageBase() {}, clearAll() {}, theme() {}, shared: () => { const s = st.shared; st.shared = '[]'; return s; } },
-    KatmanEngine: async (...a) => { await st.gate; const e = await engine.KatmanEngine(...a); setTimeout(() => { st.warm += 1; }, 0); return e; },
-    KatmanLink: { ...link, nativePost: () => post, nativeScan: async () => [], installUi: async () => { st.ui = 'yeni'; }, putFile: (n, p, b) => files.set(p, b) },
-    L: { today: () => '2026-12-20', state: { cart: { items: [] } }, toast: (m) => toasts.push(m) },
-  };
-  box.window = box;
-  vm.runInNewContext(read('src/phone/phone.js'), box);
-  box.lume.onDataChanged(() => { changed += 1; });
-  return { share: () => box.katmanShared(), api: box.lume.api, net, st, mem, toasts, files, seen: () => JSON.parse(mem.get('katman.telefon')), held: () => JSON.parse(mem.get('katman.bekleyen') || '[]'), get changed() { return changed; }, wake: () => on.visibilitychange() };
-}
 
 test('kopya güncelken ekranlar ağa sorulmadan açılır; kayıt yapılınca eski kopya gösterilmez', async (t) => {
   const s = await pc(t, { orders: 3 });
@@ -272,4 +213,27 @@ test('bilgisayarın kabul etmediği bekleyen sipariş silinmez, nedeni saklanır
   assert.equal(s.api['orders.list']({}).length, 0);
   await later(50);
   assert.equal(s.calls.filter((x) => x === 'orders.create').length, 1, 'reddedilen sipariş kendiliğinden yeniden gönderilmez');
+});
+
+test('Android: ekranlar ve kopya uygulamanın klasörüne yazılır; kabuk bütün dosya adlarını kabul eder', async (t) => {
+  const s = await pc(t);
+  const java = read('telefon/android/java/tr/katman/telefon/MainActivity.java');
+  const allowed = new RegExp(`^(?:${/FILE = Pattern\.compile\("((?:[^"\\]|\\.)+)"\)/.exec(java)[1].replace(/\\\\/g, '\\')})$`);
+  const temp = new Map(); const files = new Map(); let hash = 'eski';
+  const native = {
+    putFile: (p, data, more) => { const b = Buffer.from(data, 'base64'); temp.set(p, more ? Buffer.concat([temp.get(p), b]) : b); return true; },
+    commitFile: (p) => { files.set(p, temp.get(`${p}.yeni`)); return temp.delete(`${p}.yeni`); },
+    setUi: (h) => { hash = h; }, uiHash: () => hash, images: () => '["a.png"]', clearAll: () => files.clear(),
+  };
+  const disk = link.diskOf(native);
+  const post = async (url, body) => { const r = await fetch(url, { method: 'POST', body }); return { status: r.status, bytes: new Uint8Array(await r.arrayBuffer()) }; };
+  assert.equal(await link.installUi({ client: link.createClient({ device: s.pair.d, key: s.pair.k, post }), base: s.base, disk }), ui.hash);
+  assert.equal(await disk.uiHash(), ui.hash);
+  assert.equal(files.size, ui.files.size);
+  for (const [n, b] of ui.files) { const p = `ui/${ui.hash}/${n}`; assert.ok(files.get(p).equals(b), n); assert.match(p, allowed); }
+  await disk.put('kopya.gz', new Uint8Array(3));
+  assert.equal(files.get('kopya.gz').length, 3);
+  assert.deepEqual(await disk.images(), ['a.png']);
+  await disk.clear();
+  assert.equal(files.size, 0);
 });

@@ -1,5 +1,16 @@
 # İlerleme raporu
 
+## Sürüm 0.29.0 — iPhone bağlantı yokken de açılır (25.12.2026)
+- **iPhone, ana ekran uygulaması:** ekranlar ve kayıtların kopyası telefonda saklanır. Bilgisayar kapalıyken veya internet yokken simge programı açar, son kayıtları gösterir ve yeni sipariş alır; sipariş bağlanınca bir kez kaydedilir. App Store ve ücretli Apple üyeliği gerekmez.
+- **Koşulu:** telefon ev dışından bağlantı (Cloudflare aracısı) üzerinden eklenmiş olmalı, iOS 16.4 veya üstü. Aracıyı yeniden kurmak gerekmez. Ev ağı adresiyle eklenen iPhone eskisi gibi çalışır.
+- **Hız:** kopya güncelken iPhone sayfaları da ağa çıkmadan açılır. Tekrar açılış 1,8 → 1,1 sn (istek başına 160 ms gecikme, Chromium, 5 açılışın ortancası).
+- **Düzeltme:** bilgisayardan kaldırılan iPhone yeniden açıldığında "ulaşılamıyor" diyordu; artık kaldırıldığını söyler ve telefondaki kopya silinir.
+- **Düzeltme:** telefonda yer kalmadığında kopya 1,5 saniyede bir yeniden indirilmeye çalışılıyordu; denemelerin arası giderek açılır (en çok 5 dakika). Kopya dosyası silinmişse kendiliğinden yeniden alınır.
+- Android uygulamasının kabuğu değişmedi; yeniden kurmak gerekmez.
+- Denenenler: gerçek Cloudflare motoru (workerd), gerçek telefon sunucusu ve Chromium ile ilk açılış, bilgisayar kapalı, ağ tamamen yok, bekleyen siparişin tek kayıt olması, program güncellemesi ve kaldırma.
+- Sınırlar: gerçek iPhone'da ve Safari'de denenmedi. Paylaş menüsü ve simge kısayolları iPhone'da yoktur (Apple web uygulamalarına izin vermez). Bildirim eklenmedi.
+- Testler: `tests/phone-iphone.test.js` (9), `tests/phone-speed.test.js` (12); ortak sahte telefon `tests/phone-box.js`. `tests/drive.test.js` içindeki bir test yüklü bilgisayarda sabit 300 ms beklediği için ara sıra düşüyordu; artık dosyanın adını bekler. Toplam 323/323.
+
 ## Sürüm 0.28.0 — Hızlı telefon, bağlantı yokken sipariş, eksik çıkan toplamlar (25.12.2026)
 - **Eksik hesap düzeltildi:** 2000'den çok siparişte bekleyen tahsilat, alacak ve sipariş raporları en yeni 2000 kaydı sayıyordu; pano eski açık siparişleri göstermiyordu. Müşteri listesi 500, gelir-gider listesi 2000 kayıtta kesiliyordu. Artık hepsi eksiksizdir. Listeler Türkçe alfabeyle sıralanır.
 - **Güncelleme bulma düzeltildi:** GitHub'ın noktalı dosya adı (`Katman.Setup.x.y.z.exe`) tanınmıyordu.

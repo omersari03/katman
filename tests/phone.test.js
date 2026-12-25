@@ -171,6 +171,7 @@ test('açık adreslerden kayıt sızmaz; klasör dışına çıkılamaz', async 
   const a = await join();
   const get = (p) => new Promise((resolve, reject) => { require('node:http').get({ host: '127.0.0.1', port: phone.port, path: p }, (r) => { r.resume(); resolve(r); }).on('error', reject); });
   for (const p of ['/', '/app/index.html', '/app/js/core.js', '/app/engine.js', '/app/sql-wasm.wasm', '/giris.js', '/icon.png']) assert.equal((await get(p)).statusCode, 200, p);
+  assert.equal((await get('/app/giris.html')).statusCode, 404, 'giriş sayfası yalnız güvenlik başlığıyla verilir');
   for (const p of ['/app/../../package.json', '/app/%2e%2e/%2e%2e/package.json', '/app/..%5c..%5cpackage.json', '/telefon.json', '/lume.db', '/g/x/a.png', `/g/${'0'.repeat(24)}/a.png`, `/i/${'0'.repeat(32)}/x`, '/katman.apk']) assert.equal((await get(p)).statusCode, 404, p);
   assert.equal((await get(`/k/${a.d}`)).statusCode, 405);
   const h = (await get('/app/index.html')).headers;
@@ -285,15 +286,15 @@ test('bağlantı kaldırılınca telefonda anahtar ve kopya kalmaz; kapanan sayf
       document, console: { warn() {}, error() {} }, setTimeout: (f, ms) => setTimeout(f, ms).unref(), clearTimeout, setInterval: () => 0, clearInterval() {}, crypto, URLSearchParams, AbortController, fetch: async () => ({ ok: true }), history: {}, navigator: { userAgent: '' }, innerWidth: 360, innerHeight: 700,
       localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) },
       location: { hash: '', replace: (u) => { left = u; }, reload() {} }, addEventListener() {}, requestAnimationFrame() {}, MutationObserver: class { observe() {} },
-      KatmanNative: { device: () => 'Deneme', uiHash: () => 'x', images: () => '[]', imageBase() {}, clearAll: () => files.clear(), theme() {} },
-      KatmanLink: { ...link, nativeScan: async () => [], putFile: (n, p) => files.add(p), installUi: async () => {}, createClient: () => ({ raw: answer, boot: 'b' }) },
+      KatmanNative: { device: () => 'Deneme', uiHash: () => 'x', images: () => '[]', imageBase() {}, clearAll: () => files.clear(), theme() {}, putFile: (p) => { files.add(p); return true; }, commitFile: () => true },
+      KatmanLink: { ...link, nativeScan: async () => [], installUi: async () => {}, createClient: () => ({ raw: answer, boot: 'b' }) },
     };
     box.window = box;
     vm.runInNewContext(read('src/phone/phone.js'), box);
     await box.lume.api('orders.list', {});
     assert.ok(mem.has('katman.telefon'));
     const hide = () => { state = 'hidden'; on.visibilitychange(); };
-    if (how === 'telefon') { hide(); await new Promise((r) => setTimeout(r, 20)); assert.ok(release, 'kopya alınıyor olmalı'); box.lume.phone.forget(); release(); } else { removed = true; box.lume.api('customers.save', {}); }
+    if (how === 'telefon') { hide(); await new Promise((r) => setTimeout(r, 20)); assert.ok(release, 'kopya alınıyor olmalı'); box.lume.phone.forget(); release(); } else { hide(); await new Promise((r) => setTimeout(r, 20)); assert.ok(files.size, 'kopya telefona yazılmış olmalı'); state = 'visible'; removed = true; box.lume.api('customers.save', {}); }
     await new Promise((r) => setTimeout(r, 20));
     hide();
     await new Promise((r) => setTimeout(r, 20));

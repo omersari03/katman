@@ -272,8 +272,7 @@ function createPhone({ dir, call, ui, door, database, imagesDir, apk = () => nul
     const k = /^\/k\/([a-f0-9]{16})$/.exec(p);
     if (k) { if (req.method !== 'POST') { send(res, 405); return; } await secure(req, res, k[1]); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') { send(res, 405); return; }
-    const { CSP } = require('./phoneui');
-    const html = { 'Content-Security-Policy': CSP + "; frame-ancestors 'none'" };
+    const html = { 'Content-Security-Policy': require('./phoneui').PAGE_CSP };
     if (p === '/') { send(res, 200, pages().door.get('giris.html'), MIME.html, html); return; }
     if (p === '/app' || p === '/app/') { send(res, 302, '', undefined, { Location: '/app/index.html' }); return; }
     if (p === '/katman.apk') {
@@ -283,8 +282,10 @@ function createPhone({ dir, call, ui, door, database, imagesDir, apk = () => nul
       return;
     }
     if (p === '/app/index.html') { send(res, 200, page(), MIME.html, html); return; }
+    // iPhone'un ekranları saklanan kopyadan açan dosyası; giriş sayfasını da kapsadığı ayrıca bildirilmelidir
+    if (p === '/app/sw.js') { send(res, 200, ui().files.get('sw.js'), MIME.js, { 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }); return; }
     const app = /^\/app\/(?:v([a-f0-9]{16})\/)?(.+)$/.exec(p);
-    if (app && app[2] !== 'index.html' && ui().files.has(app[2])) { send(res, 200, ui().files.get(app[2]), mimeOf(app[2]), { 'Cache-Control': app[1] === ui().hash ? 'public, max-age=31536000, immutable' : 'no-cache' }); return; }
+    if (app && !/\.html$/.test(app[2]) && ui().files.has(app[2])) { send(res, 200, ui().files.get(app[2]), mimeOf(app[2]), { 'Cache-Control': app[1] === ui().hash ? 'public, max-age=31536000, immutable' : 'no-cache' }); return; }
     if (pages().door.has(p.slice(1))) { send(res, 200, pages().door.get(p.slice(1)), mimeOf(p)); return; }
     if (['/nacl.js', '/link.js', '/icon.png', '/logo.png'].includes(p) && ui().files.has(p.slice(1))) { send(res, 200, ui().files.get(p.slice(1)), mimeOf(p)); return; }
     // Görseller: adresin içindeki parçayı yalnız eşleşmiş telefon bilir
