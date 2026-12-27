@@ -567,6 +567,15 @@ const v20 = `
 ALTER TABLE orders ADD COLUMN sale_fee_kurus INTEGER NOT NULL DEFAULT 0;
 `;
 
+// v21 (0.31.0): ürünün ve her varyasyonun barkodu (barcode.js). Büyük/küçük harf ayrımı yoktur; boş olabilir, iki kayıtta aynı olamaz.
+// Var olan kayıtların barkodunu program açılırken products.barcodeFill verir.
+const v21 = `
+ALTER TABLE products ADD COLUMN barcode TEXT COLLATE NOCASE;
+ALTER TABLE product_variants ADD COLUMN barcode TEXT COLLATE NOCASE;
+CREATE UNIQUE INDEX idx_products_barcode ON products(barcode) WHERE barcode IS NOT NULL;
+CREATE UNIQUE INDEX idx_variants_barcode ON product_variants(barcode) WHERE barcode IS NOT NULL;
+`;
+
 const migrations = [
   { version: 1, sql: v1, seed: seedV1 },
   { version: 2, sql: v2, seed: seedV2 },
@@ -588,6 +597,7 @@ const migrations = [
   { version: 18, sql: v18, seed: seedV18 },
   { version: 19, sql: v19 },
   { version: 20, sql: v20 },
+  { version: 21, sql: v21 },
 ];
 
 module.exports = { migrations, DEFAULT_SETTINGS, STL_SETTINGS, IN_COST_CATEGORIES };

@@ -107,6 +107,7 @@ async function openData(dir) {
     dialog.showErrorBox('Veritabanı hatası', 'Veritabanı bütünlük kontrolünden geçemedi. Ayarlar > Yedekleme bölümünden bir yedeği geri yükleyin.');
   }
   api = createServices(db);
+  api['products.barcodeFill'](); // 0.31.0'dan önce eklenmiş ürünlere de barkod
   const origSave = db.save.bind(db);
   db.save = () => { origSave(); try { lastMtime = fs.statSync(dbPath()).mtimeMs; } catch (_) { /* */ } dataChanged(); };
   lastMtime = fs.existsSync(dbPath()) ? fs.statSync(dbPath()).mtimeMs : 0;

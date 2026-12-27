@@ -132,6 +132,28 @@ Tek baskıda birden çok renk çıkan ürünler (ör. kahve, beyaz ve sarıdan o
 - Üretim hattına atanan sipariş **Üretim sırasında**, baskısı başlayan sipariş **Baskıda** durumuna geçer. Bütün ürünlerinin üretimi bitince (hatta "Bitir" veya siparişte "Üretildi") sipariş **Üretim tamamlandı** olur ve Üretim panosunda bu sütuna taşınır. Elle seçilmiş ileri durumlara ve "Beklemede"ye dokunulmaz; her otomatik değişiklik zaman çizelgesinde "(otomatik)" notuyla görünür.
 - Yeni ürünün **Stok kodu (SKU)** otomatik dolar. Mevcut kodlarınız sayıysa (00001, 00002…) sıradaki numara verilir; değilse kategori adının ilk üç harfi + sıra no (ör. ANA-0001). İsterseniz değiştirebilirsiniz; aynı kod iki üründe kullanılamaz.
 
+### Ürün barkodu
+Her ürün ve her varyasyon kendine ait bir barkod alır; ürün formunda **Stok kodu**nun altında yazar. Eski ürünler yeni sürümün ilk açılışında barkod alır.
+
+`LUME-DALGALIVAZ-00007-V01-SIY-271226-K7Q`
+
+| Parça | Anlamı |
+|---|---|
+| `LUME` | Firma: işletme adının ilk kelimesi, en fazla 6 harf (**Ayarlar → İşletme → Barkoddaki firma adı** ile değişir) |
+| `DALGALIVAZ` | Ürün adı, kalan yere sığdığı kadar. Dosyadaki tablaları ayrı satılan üründe satırın kendi adı |
+| `00007` | Stok kodu |
+| `V01` | Varyasyon sırası; `V00` ürünün kendisidir |
+| `SIY` | Renk (Siyah). `CRK` çok renkli, `STD` renk seçilmemiş |
+| `271226` | Giriş tarihi (27.12.2026): rafa ilk giriş, rafa girmediyse programa kaydedildiği gün |
+| `K7Q` | Rastgele ek: aynı adı ve kodu kullanan başka bir satıcıyla çakışmayı önler |
+
+- **Sitelere verme:** ürün listesinde veya formda kopyala düğmesine basın. Varyasyonlu üründe her varyasyonun kendi barkodunu verin; ürünün `V00` barkodu Trendyol'daki "Model Kodu" için kullanılabilir. Barkod Trendyol'un kuralına uyar: en fazla 40 karakter, özel karakter olarak yalnız tire.
+- **Barkod sabittir:** ürünün adı, rengi veya stok kodu değişse de aynı kalır, çünkü siteler ürünü barkoduyla tanır. Yenisini almak için kutuyu boşaltıp kaydedin; program önce sorar.
+- **Kendi barkodunuz varsa** (GS1/EAN-13 veya sitede kayıtlı eski barkod) kutuya onu yazın. Aynı barkod iki kayıtta kullanılamaz.
+- **Etiket:** karekod ve çizgi barkod basar; A4 kâğıda veya 100 × 50 mm etikete uygundur.
+- **Barkod okuyucu:** **Yeni sipariş** sayfasındaki arama kutusuna okutulan ürün veya varyasyon sepete girer.
+- Programın verdiği kod **GS1 (EAN-13) numarası değildir**. GS1 numarası isteyen sitelerde (ör. Amazon) GS1'den aldığınız numarayı yazmanız gerekir.
+
 ### Modelde renklendirme (Renk ver)
 Ürün formunda model parçasının yanındaki **Renk ver** ile dilimleyicideki gibi renk verilir: **Parçayı boya** (gövdeye tıkla), **Fırça**, **Akıllı doldur** (aynı yüzeydeki komşu üçgenler), **Silgi**. Her renk stoktaki bir filamente bağlanır ve tahmini gramı gösterilir. Bambu Studio / Orca / PrusaSlicer'da boyanmış veya parçalara filament atanmış 3MF dosyalarında bu bilgiler kendiliğinden gelir. Kaydedince gramlar "Ek renkler" listesine yazılır. Gram tahmini dilimleyici kadar kesin değildir; gerekirse elle düzeltin.
 

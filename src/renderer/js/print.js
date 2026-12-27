@@ -67,6 +67,20 @@ L.print.shippingLabel = (o) => {
   return docHtml(`Kargo etiketi ${o.order_no}`, body, css);
 };
 
+// Barkod etiketi: karekod + çizgi barkod. A4'te yan yana dizilir, etiket yazıcısında her biri ayrı sayfaya düşer.
+L.print.barcodeLabels = (rows) => {
+  const firm = L.state.settings.business_name;
+  const css = `@page { margin: 3mm; }
+    .codes { display: flex; flex-wrap: wrap; gap: 3mm; }
+    .code { width: 94mm; height: 44mm; padding: 2mm 1mm 1mm; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; color: #000; break-inside: avoid; outline: 1px dotted #bbb; }
+    .code .top { display: flex; gap: 3mm; padding: 0 2mm; } .code .top svg { width: 19mm; height: 19mm; flex: none; }
+    .code .firm { font-size: 9px; } .code .name { font-size: 14px; font-weight: 700; line-height: 1.2; max-height: 2.4em; overflow: hidden; } .code .var { font-size: 12px; }
+    .code .bars { width: 92mm; height: 13mm; display: block; }
+    .code .no { text-align: center; font: 600 10.5px Consolas, monospace; overflow-wrap: anywhere; }`;
+  const one = (r) => `<div class="code"><div class="top">${r.qr}<div><div class="firm">${L.esc(firm)}</div><div class="name">${L.esc(r.name)}</div>${r.variant_name ? `<div class="var">${L.esc(r.variant_name)}</div>` : ''}${r.sku ? `<div class="firm">Stok kodu: ${L.esc(r.sku)}</div>` : ''}</div></div>${r.bars || ''}<div class="no">${L.esc(r.barcode)}</div></div>`;
+  return docHtml('Barkod etiketi', `<div class="codes">${rows.map(one).join('')}</div>`, css);
+};
+
 L.print.productionSheet = (o) => {
   const body = `<div class="head"><h1 style="font-size:20px">Üretim Föyü</h1><div style="margin-left:auto;text-align:right"><b>${L.esc(o.order_no)}</b><br>${L.esc(o.ship_name)}<br>${o.due_date ? 'Teslim: ' + L.date(o.due_date) : ''}${o.priority === 'acil' ? '<br><b style="color:#EF4444">ACİL</b>' : ''}</div></div>
   <table><thead><tr><th>Ürün</th><th>Varyasyon</th><th class="n">Adet</th><th class="n">Üretilen</th><th class="n">Gramaj (adet)</th><th class="n">Süre (adet)</th><th>Not</th><th>✓</th></tr></thead><tbody>

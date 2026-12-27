@@ -7,6 +7,7 @@ const recipe = require('./recipe');
 const { clean: slicedClean, jobPlates, onePlate, pickedPlates } = require('./sliced');
 const { reasonLabel } = require('./workshop');
 const market = require('./market');
+const barcode = require('./barcode');
 
 // ---------------------------------------------------------------- yardımcılar
 class UserError extends Error {}
@@ -525,7 +526,14 @@ function createServices(db) {
     const params = [];
     if (!includeInactive) where.push('p.active = 1');
     if (category_id) { where.push('p.category_id = ?'); params.push(category_id); }
-    if (str(search)) { where.push('(p.name LIKE ? OR p.code LIKE ? OR p.sku LIKE ?)'); const q = `%${str(search)}%`; params.push(q, q, q); }
+    if (str(search)) {
+      where.push('(p.name LIKE ? OR p.code LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ? OR EXISTS (SELECT 1 FROM product_variants x WHERE x.product_id = p.id AND x.active = 1 AND x.barcode LIKE ?))');
+      // Her barkod firma adıyla başlar: kısa aramada parçası değil, yalnız tamamı eşleşir ("me" yazınca LUME… hepsini getirmesin)
+      const q = `%${str(search)}%`;
+      const code = str(search).replace(/\s+/g, '');
+      const part = code.length >= 8 && /\d/.test(code) ? `%${code}%` : code;
+      params.push(q, q, q, part, part);
+    }
     const rows = db.all(`SELECT p.*, c.name AS category_name,
         (SELECT COALESCE(SUM(oi.qty),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.product_id=p.id AND o.status NOT IN ('iptal','iade')) AS sold_qty,
         (SELECT COALESCE(SUM(m.qty),0) FROM product_stock_moves m WHERE m.product_id=p.id) AS stock_qty
@@ -635,12 +643,10 @@ function createServices(db) {
   // Otomatik stok kodu: mevcut kodlar çoğunlukla sayıysa sıradaki sayı (00007); değilse kategori adının
   // ilk 3 harfi (kategori yoksa ayarlardaki ön ek) + sıra no, ör. ANA-0007.
   // Sıra, o ön ekle verilmiş en büyük numaradan devam eder; elle girilmiş kodlarla çakışmaz.
-  const SKU_MAP = { Ç: 'C', Ğ: 'G', İ: 'I', I: 'I', Ö: 'O', Ş: 'S', Ü: 'U', Â: 'A', Î: 'I', Û: 'U' };
   function skuPrefix(categoryId) {
     const s = settingsRaw();
     const cat = categoryId ? db.value('SELECT name FROM categories WHERE id=?', [categoryId]) : null;
-    const from = (cat || s.sku_prefix || 'STK').toLocaleUpperCase('tr').replace(/[ÇĞİIÖŞÜÂÎÛ]/g, (c) => SKU_MAP[c] || c).replace(/[^A-Z0-9]/g, '');
-    return (from.slice(0, 3) || 'STK').padEnd(3, 'X');
+    return (barcode.ascii(cat || s.sku_prefix).slice(0, 3) || 'STK').padEnd(3, 'X');
   }
   function skuSuggest({ category_id = null, except_id = null } = {}) {
     // İşletme stok kodlarını sayıyla veriyorsa (ör. 00001, 00002) aynı düzen sürdürülür: en büyük + 1, aynı hane sayısı
@@ -658,6 +664,71 @@ function createServices(db) {
       if (m) max = Math.max(max, Number(m[1]));
     }
     return `${pre}-${String(max + 1).padStart(4, '0')}`;
+  }
+  // ------------------------------------------------------------ barkod (0.31.0, barcode.js)
+  // Bir kez verilir; ürünün adı, rengi veya stok kodu değişse de aynı kalır, çünkü pazar yerleri ürünü barkoduyla tanır
+  // (Trendyol'da onaylanmış ürünün barkodu değiştirilemez). Boş kaydedilen barkod yeniden üretilir.
+  const barcodeHolder = (code) => db.get('SELECT 0 AS variant, id, id AS product_id, name, 1 AS active FROM products WHERE barcode=?', [code])
+    || db.get('SELECT 1 AS variant, v.id, p.id AS product_id, p.name || \' – \' || v.name AS name, v.active FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.barcode=?', [code]);
+  const barcodeTable = (variant) => (variant ? 'product_variants' : 'products');
+  function barcodeColor(p, v, s) {
+    const named = barcode.colorIn(v && v.name);
+    // Filamenti seçilmemiş "Kırmızı" varyasyonunun rengi ürünün filamenti değil, adıdır
+    if (named && !v.plate && !v.filament_id && !v.materials) return barcode.colorCode(named);
+    const c = productCost(p, s, v);
+    const ids = c.breakdown.materials ? [...new Set(c.breakdown.materials.filter((m) => m.role !== 'destek' && m.grams > 0 && m.filament_id).map((m) => m.filament_id))] : [c.filament_id];
+    if (ids.length > 1) return barcode.MULTI;
+    const f = ids[0] ? db.get('SELECT name, color FROM filaments WHERE id=?', [ids[0]]) : null;
+    return barcode.colorCode((f && (f.color || barcode.colorIn(f.name))) || named || barcode.colorIn(p.name));
+  }
+  function barcodeMake(p, v, s) {
+    // Tarih: rafa ilk giriş; rafa hiç girmediyse ürünün programa kaydedildiği gün
+    const date = db.value('SELECT MIN(created_at) FROM product_stock_moves WHERE product_id=? AND variant_id IS ? AND qty > 0', [p.id, v ? v.id : null]) || (v || p).created_at;
+    const no = v ? db.value('SELECT COUNT(*) FROM product_variants WHERE product_id=? AND id<=?', [p.id, v.id]) : 0;
+    // Tablası ayrı satılan satır başlı başına üründür: barkoda dosyanın değil, onun adı yazılır
+    const o = { firm: barcode.firmCode(s.barcode_prefix || s.business_name), name: v && v.plate ? v.name : p.name, sku: p.sku || p.code, no, color: barcodeColor(p, v, s), date };
+    let code;
+    do code = barcode.compose(o); while (barcodeHolder(code));
+    return code;
+  }
+  // Barkodu olmayan ürün ve varyasyonlara barkod verir; verilmiş olana dokunmaz (tekrar çalıştırılabilir)
+  function barcodeGive(productId) {
+    const s = settingsRaw();
+    const p = db.get('SELECT * FROM products WHERE id=?', [productId]);
+    if (!p.barcode) db.run('UPDATE products SET barcode=? WHERE id=?', [barcodeMake(p, null, s), p.id]);
+    for (const v of db.all('SELECT * FROM product_variants WHERE product_id=? AND active=1 AND barcode IS NULL ORDER BY id', [p.id])) db.run('UPDATE product_variants SET barcode=? WHERE id=?', [barcodeMake(p, v, s), v.id]);
+  }
+  function barcodeFill() {
+    const ids = db.all('SELECT id FROM products WHERE barcode IS NULL UNION SELECT product_id FROM product_variants WHERE active=1 AND barcode IS NULL').map((r) => r.id);
+    if (ids.length) db.tx(() => { ids.forEach(barcodeGive); audit('barkod_ver', 'products', null, { adet: ids.length }); });
+    return ids.length;
+  }
+  // Formdan gelenler: { variant, id, code }. code verilmediyse kayıttaki kalır, boşsa yenisi üretilir.
+  function barcodeSet(productId, rows) {
+    const set = [];
+    for (const r of rows) {
+      if (r.code === undefined) continue;
+      const old = db.value(`SELECT barcode FROM ${barcodeTable(r.variant)} WHERE id=?`, [r.id]);
+      const code = str(r.code) ? barcode.clean(r.code) || fail(`"${str(r.code)}" barkod olamaz. Harf, rakam, nokta, tire ve alt çizgi kullanın; en fazla ${barcode.MAX} karakter.`) : null;
+      if (code !== old) set.push({ ...r, code, old });
+    }
+    // Önce hepsi boşaltılır: iki varyasyonun barkodu birbiriyle yer değiştirebilsin
+    for (const r of set) db.run(`UPDATE ${barcodeTable(r.variant)} SET barcode=NULL WHERE id=?`, [r.id]);
+    for (const r of set.filter((x) => x.code)) {
+      const h = barcodeHolder(r.code);
+      if (h && h.active) fail(`"${r.code}" barkodu "${h.name}" kaydında kullanılıyor.`);
+      if (h) db.run('UPDATE product_variants SET barcode=NULL WHERE id=?', [h.id]); // kaldırılmış varyasyonun barkodu yeniden kullanılabilir
+      db.run(`UPDATE ${barcodeTable(r.variant)} SET barcode=? WHERE id=?`, [r.code, r.id]);
+    }
+    barcodeGive(productId);
+    const changed = set.filter((r) => r.old);
+    if (changed.length) audit('barkod_degistir', 'products', productId, changed.map((r) => ({ variant_id: r.variant ? r.id : null, eski: r.old, yeni: db.value(`SELECT barcode FROM ${barcodeTable(r.variant)} WHERE id=?`, [r.id]) })));
+  }
+  // Etikette basılacaklar: ürünün kendisi ve satıştaki varyasyonları
+  function productLabels({ id }) {
+    const p = db.get('SELECT * FROM products WHERE id=?', [Number(id)]) || fail('Ürün bulunamadı.');
+    return [{ ...p, id: 0, variant_name: null }, ...db.all('SELECT id, name AS variant_name, barcode FROM product_variants WHERE product_id=? AND active=1 ORDER BY id', [p.id])]
+      .filter((x) => x.barcode).map((x) => ({ id: x.id, name: p.name, variant_name: x.variant_name, sku: p.sku, barcode: x.barcode, bars: barcode.bars(x.barcode), qr: barcode.qr(x.barcode) }));
   }
   // Baskı tarifi (v13): bkz. recipe.js
   const recipeLook = {
@@ -721,6 +792,7 @@ function createServices(db) {
       }
       // Varyasyonlar: siparişlerde kullanılmış olabilecekleri için silinmez, pasife alınır.
       const keep = [];
+      const codes = [{ variant: false, id, code: p.barcode }];
       const plateOk = new Set(pickedPlates(parseJson(db.value('SELECT sliced FROM products WHERE id=?', [id]) || 'null', null)).map((x) => x.index));
       for (const v of p.variants || []) {
         const vname = str(v.name);
@@ -738,8 +810,10 @@ function createServices(db) {
         } else {
           keep.push(db.run('INSERT INTO product_variants(product_id, name, price_kurus, filament_id, materials, plate, created_at) VALUES (?,?,?,?,?,?,?)', [id, vname, price, v.filament_id || null, vm, plate, nowTs()]).lastId);
         }
+        codes.push({ variant: true, id: keep[keep.length - 1], code: v.barcode });
       }
       db.run(`UPDATE product_variants SET active=0 WHERE product_id=? ${keep.length ? `AND id NOT IN (${keep.map(() => '?').join(',')})` : ''}`, [id, ...keep]);
+      barcodeSet(id, codes);
       // Maliyet geçmişi: fiyat veya maliyet değiştiyse kaydet
       const saved = db.get('SELECT * FROM products WHERE id=?', [id]);
       const weak = isSeparate(saved) ? weakestPlate(db.all('SELECT * FROM product_variants WHERE product_id=? AND active=1', [id]).map((v) => variantView(saved, v, s))) : null;
@@ -827,7 +901,7 @@ function createServices(db) {
   }
   function productDuplicate(id) {
     const p = productGet(id);
-    return productSave({ ...p, id: null, sku: null, name: p.name + ' (kopya)', ...Object.fromEntries(MARKET_KEYS.map((k) => [k, p[k] ? { ...p[k], variants: null, variant_desi: null } : null])), variants: p.variants.map((v) => ({ ...v, id: null })) });
+    return productSave({ ...p, id: null, sku: null, barcode: null, name: p.name + ' (kopya)', ...Object.fromEntries(MARKET_KEYS.map((k) => [k, p[k] ? { ...p[k], variants: null, variant_desi: null } : null])), variants: p.variants.map((v) => ({ ...v, id: null, barcode: null })) });
   }
   function productSetActive({ id, active }) {
     return db.tx(() => {
@@ -1752,8 +1826,8 @@ function createServices(db) {
       }
       // Kayıt listeleri: tarih aralığından bağımsız, programdaki bütün kayıtlar (toplam satırı anlamsızdır)
       case 'urun-listesi': {
-        const rows = productsList({ includeInactive: true }).map((p) => [p.code, p.name, p.category_name || '', p.weight_g, p.support_g, p.waste_g, p.print_minutes, p.unit_cost_kurus, p.price_kurus, p.stock_qty, p.variants.map((v) => v.name).join(', '), p.active ? 'Aktif' : 'Pasif', p.notes || '']);
-        return { title: 'Ürün Listesi', noTotals: true, columns: ['Kod', 'Ürün', 'Kategori', 'Gram', 'Destek (g)', 'Fire payı (g)', 'Baskı süresi (dk)', 'Birim Maliyet|money', 'Satış Fiyatı|money', 'Raf|int', 'Varyasyonlar', 'Durum', 'Notlar'], rows };
+        const rows = productsList({ includeInactive: true }).map((p) => [p.code, p.name, p.category_name || '', p.sku || '', p.barcode || '', p.weight_g, p.support_g, p.waste_g, p.print_minutes, p.unit_cost_kurus, p.price_kurus, p.stock_qty, p.variants.map((v) => `${v.name}${v.barcode ? `: ${v.barcode}` : ''}`).join(', '), p.active ? 'Aktif' : 'Pasif', p.notes || '']);
+        return { title: 'Ürün Listesi', noTotals: true, columns: ['Kod', 'Ürün', 'Kategori', 'Stok Kodu', 'Barkod', 'Gram', 'Destek (g)', 'Fire payı (g)', 'Baskı süresi (dk)', 'Birim Maliyet|money', 'Satış Fiyatı|money', 'Raf|int', 'Varyasyonlar', 'Durum', 'Notlar'], rows };
       }
       case 'musteri-listesi': {
         const rows = db.all('SELECT * FROM customers ORDER BY first_name, last_name').map((c) => [c.first_name, c.last_name || '', c.phone || '', c.email || '', c.instagram ? '@' + c.instagram : '', c.city || '', c.district || '', c.address || '', c.notes || '', c.created_at.slice(0, 10)]);
@@ -1798,6 +1872,7 @@ function createServices(db) {
     'market.quote': marketQuote,
     'market.products': marketProducts,
     'products.skuSuggest': skuSuggest,
+    'products.labels': productLabels,
     'products.stock': productStock,
     'stl.params': stlParams,
     'stl.riskParams': (o) => {
@@ -1827,6 +1902,7 @@ function createServices(db) {
     'filaments.save': filamentSave,
     'filaments.move': filamentMove,
     'products.save': productSave,
+    'products.barcodeFill': barcodeFill,
     'products.calc': productCalc,
     'products.duplicate': productDuplicate,
     'products.setActive': productSetActive,

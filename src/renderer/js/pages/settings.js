@@ -32,6 +32,7 @@ L.pages.ayarlar = async (view, params) => {
       ${L.fieldHtml({ name: 'business_address', label: 'Adres (kargo etiketinde gönderen)', type: 'textarea', value: s.business_address })}
       ${L.fieldHtml({ name: 'order_prefix', label: 'Sipariş numarası ön eki', value: s.order_prefix, col: 'c4', help: 'Örn. SP → SP-2026-000001' })}
       ${L.fieldHtml({ name: 'product_prefix', label: 'Ürün kodu ön eki', value: s.product_prefix, col: 'c4' })}
+      ${L.fieldHtml({ name: 'barcode_prefix', label: 'Barkoddaki firma adı', value: s.barcode_prefix || '', col: 'c4', placeholder: 'İşletme adından alınır', help: 'En fazla 6 harf, örn. LUME. Verilmiş barkodlar değişmez.' })}
       ${L.fieldHtml({ name: 'default_shipping_kurus', label: 'Varsayılan kargo ücreti (müşteriden)', type: 'money', value: s.default_shipping_kurus, col: 'c4' })}
     </div>${saveBar}</div>`;
     L.$('#logoPick', sb).onclick = async () => {

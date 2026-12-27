@@ -8,7 +8,7 @@ L.pages.urunler = async (view, params) => {
   <div class="page-head"><div><h1>Ürünler</h1><div class="sub">Katalog, fiyat ve otomatik maliyet hesabı</div></div>
     <div class="actions"><button class="btn" id="quote">${L.icon('file')} Teklif hazırla</button><button class="btn" id="cats">${L.icon('layers')} Kategoriler</button><button class="btn primary" id="newP">${L.icon('plus')} Yeni ürün</button></div></div>
   <div class="card" style="padding:14px 16px;margin-bottom:14px"><div class="filters" style="margin:0">
-    <label class="field" style="flex:1;min-width:220px"><span>Ara</span><input type="search" id="pq" value="${L.esc(f.search)}" placeholder="Ürün adı, kodu veya SKU"></label>
+    <label class="field" style="flex:1;min-width:220px"><span>Ara</span><input type="search" id="pq" value="${L.esc(f.search)}" placeholder="Ürün adı, kodu, SKU veya barkod"></label>
     <label class="field"><span>Kategori</span><select id="pc"><option value="">Tümü</option>${categories.map((c) => `<option value="${c.id}">${L.esc(c.name)}</option>`).join('')}</select></label>
     <label class="check" style="padding-bottom:9px"><input type="checkbox" id="pi" ${f.includeInactive ? 'checked' : ''}> Pasif ürünleri göster</label></div></div>
   <div id="pt"></div>`;
@@ -25,7 +25,7 @@ L.pages.urunler = async (view, params) => {
         <div class="li-tags"><span class="pill nodot" style="--c:${p.analysis.margin < 0 ? 'var(--red)' : p.analysis.margin < 20 ? 'var(--orange)' : 'var(--green)'}">Kâr ${L.pct(p.analysis.margin)}</span>${p.active ? '' : '<span class="pill nodot" style="--c:var(--slate)">Pasif</span>'}${p.stock_qty ? `<span class="small muted">Rafta ${p.stock_qty}</span>` : ''}${p.sold_qty ? `<span class="small muted">${p.sold_qty} satıldı</span>` : ''}</div></div>`,
       empty: 'Henüz ürün yok. "Yeni ürün" ile ekleyin.',
       columns: [
-        { key: 'name', label: 'Ürün', render: (p) => `<div class="row">${p.image ? `<img class="thumb" src="${L.imgUrl(p.image)}">` : `<span class="thumb">${L.initial(p.name)}</span>`}<div><b>${L.esc(p.name)}</b>${p.active ? '' : ' <span class="pill nodot" style="--c:var(--slate)">Pasif</span>'}<div class="muted small">${L.esc(p.code)}${p.sku ? ' · ' + L.esc(p.sku) : ''}${p.separate ? ` · dosyada ${L.plateItems(p).length} ürün` : p.variants.length ? ` · ${p.variants.length} varyasyon` : ''}</div></div></div>` },
+        { key: 'name', label: 'Ürün', render: (p) => `<div class="row">${p.image ? `<img class="thumb" src="${L.imgUrl(p.image)}">` : `<span class="thumb">${L.initial(p.name)}</span>`}<div><b>${L.esc(p.name)}</b>${p.active ? '' : ' <span class="pill nodot" style="--c:var(--slate)">Pasif</span>'}<div class="muted small">${L.esc(p.code)}${p.sku ? ' · ' + L.esc(p.sku) : ''}${p.separate ? ` · dosyada ${L.plateItems(p).length} ürün` : p.variants.length ? ` · ${p.variants.length} varyasyon` : ''}</div>${p.barcode ? `<div class="code-line"><span>${L.esc(p.barcode)}</span>${L.barcode.copyButton(p.barcode)}</div>` : ''}</div></div>` },
         { key: 'category_name', label: 'Kategori', render: (p) => L.esc(p.category_name || '—') },
         { key: 'weight_g', label: 'Gramaj', cls: 'n', render: (p) => of(p, (v) => v.weight_g, p.weight_g + p.support_g + p.waste_g, (x) => `${L.num(x, 1)} g`) },
         { key: 'print_minutes', label: 'Baskı', cls: 'n', render: (p) => of(p, (v) => v.print_minutes, p.print_minutes, L.minutes) },
@@ -44,6 +44,7 @@ L.pages.urunler = async (view, params) => {
   L.$('#newP', view).onclick = () => L.editProduct(null, load);
   L.$('#cats', view).onclick = () => L.manageCategories(() => L.render());
   L.$('#quote', view).onclick = () => L.quoteDialog();
+  L.barcode.bind(L.$('#pt', view));
   show(first);
   if (params[0] === 'yeni') { history.replaceState(null, '', '#/urunler'); L.editProduct(null, load); }
 };
@@ -221,6 +222,9 @@ L.editProduct = async (id, after) => {
           <div class="c9"><div class="form-grid">
             ${L.fieldHtml({ name: 'name', label: 'Ürün adı', value: p.name, required: true, col: 'c8' })}
             ${L.fieldHtml({ name: 'sku', label: 'Stok kodu (SKU)', value: p.sku || '', placeholder: 'Otomatik verilir', col: 'c4' })}
+            <div class="field c12"><span>Barkod</span>
+              <div class="code-box">${L.barcode.input('name="barcode" aria-label="Barkod"', p.barcode, 'Kopyala')}${id ? `<button type="button" class="btn sm" id="codeLabel" title="Barkod etiketi yazdır">${L.icon('printer')} Etiket</button>` : ''}</div>
+              <div class="code-parts" id="codeParts"></div><small id="codeHelp"></small></div>
             ${L.fieldHtml({ name: 'category_id', label: 'Kategori', type: 'select', options: [['', '—'], ...categories.filter((c) => c.active || c.id === p.category_id).map((c) => [c.id, c.name])], value: p.category_id || '', col: 'c4' })}
             ${L.fieldHtml({ name: 'price_kurus', label: 'Satış fiyatı', type: 'money', value: p.price_kurus, col: 'c4', required: true })}
             <div class="c4" style="display:flex;flex-direction:column;gap:6px;justify-content:flex-end">${L.fieldHtml({ name: 'active', label: 'Satışta (aktif)', type: 'check', value: p.active })}${L.fieldHtml({ name: 'personalized', label: 'Kişiye özel ürün', type: 'check', value: p.personalized })}</div>
@@ -280,11 +284,15 @@ L.editProduct = async (id, after) => {
         const genel = L.$('[data-tab=genel]', root);
         if (stlSec.busy() && !(await L.confirm('Dosya hâlâ okunuyor. Beklemeden kaydedilsin mi?', { ok: 'Beklemeden kaydet', detail: 'Okunması bitmeyen dosya ürüne eklenmez.' }))) return false;
         try { filApi.check(); } catch (e) { if (genel) genel.click(); filApi.check(); } // başka sekmedeyse önce formu göster
+        const data = collect(root);
+        // Pazar yerleri ürünü barkoduyla tanır: verilmiş barkod sorulmadan değişmez
+        const lost = [[p.barcode, data.barcode], ...p.variants.map((v) => [v.barcode, (data.variants.find((x) => x.id === v.id) || {}).barcode])].filter(([a, b]) => id && a && b !== undefined && a !== b.trim());
+        if (lost.length && !(await L.confirm(lost.length > 1 ? `${lost.length} barkod değişecek. Kaydedilsin mi?` : 'Barkod değişecek. Kaydedilsin mi?', { ok: 'Değiştir ve kaydet', detail: `Eski barkod: ${lost.map(([a]) => a).join(', ')}. Bu kodu Trendyol'a veya başka bir siteye verdiyseniz oradaki ürünle eşleşmez.` }))) return false;
         const waiting = calc.pending();
-        const kept = await L.call('products.save', collect(root));
+        const kept = await L.call('products.save', data);
         stored = true;
         await calc.saved(kept);
-        L.toast(waiting ? 'Ürün kaydedildi. Bambu Studio hesabı arka planda sürüyor; bitince gram ve süre ürüne yazılacak.' : 'Ürün kaydedildi.', 'success', waiting ? 6000 : 3800);
+        L.toast(waiting ? 'Ürün kaydedildi. Bambu Studio hesabı arka planda sürüyor; bitince gram ve süre ürüne yazılacak.' : id ? 'Ürün kaydedildi.' : `Ürün kaydedildi. Barkodu: ${kept.barcode}`, 'success', waiting || !id ? 6000 : 3800);
       } },
     ],
   });
@@ -309,7 +317,7 @@ L.editProduct = async (id, after) => {
     out.variants = L.$$('[data-vrow]', r).map((row) => {
       const price = L.parseMoney(L.$('[data-vf=price]', row).value);
       if (Number.isNaN(price)) throw new Error('Varyasyon fiyatı geçersiz.');
-      return { id: row.dataset.vid ? Number(row.dataset.vid) : null, name: L.$('[data-vf=name]', row).value, price_kurus: price, filament_id: L.$('[data-vf=fil]', row).value ? Number(L.$('[data-vf=fil]', row).value) : null, materials: vMats(row), plate: Number(row.dataset.plate) || null };
+      return { id: row.dataset.vid ? Number(row.dataset.vid) : null, name: L.$('[data-vf=name]', row).value, price_kurus: price, filament_id: L.$('[data-vf=fil]', row).value ? Number(L.$('[data-vf=fil]', row).value) : null, materials: vMats(row), plate: Number(row.dataset.plate) || null, barcode: L.$('[data-vf=barcode]', row).value };
     }).filter((x) => x.name.trim());
     return out;
   };
@@ -730,6 +738,24 @@ L.editProduct = async (id, after) => {
   L.$('[name=category_id]', root).addEventListener('change', suggestSku);
   if (!skuEl.value.trim()) suggestSku();
 
+  // Barkod: programın verdiği kodun parçaları açıklanır
+  const codeEl = L.$('[name=barcode]', root);
+  const drawCode = () => {
+    const c = codeEl.value.trim();
+    L.$('#codeParts', root).innerHTML = L.barcode.chain(c);
+    L.$('#codeHelp', root).textContent = !c ? (p.barcode ? 'Boş kaydederseniz güncel bilgilerle yeni barkod verilir.' : 'Firma, ürün, stok kodu, varyasyon, renk ve giriş tarihinden oluşur. Kendi barkodunuz varsa buraya yazın.')
+      : isSep() ? 'Her satır ayrı ürün olduğu için sitelere aşağıda kendi satırındaki barkodu verin. Bu kod dosyanın tamamı içindir.'
+        : `Trendyol ve diğer sitelere bu kodu verin. Ad veya renk değişse de barkod aynı kalır.${variants.some(visible) ? ' Varyasyonların kendi barkodu satırlarındadır; bu kodu "Model Kodu" olarak kullanabilirsiniz.' : ''}`;
+  };
+  codeEl.addEventListener('input', drawCode);
+  L.barcode.bind(root);
+  if (id) L.$('#codeLabel', root).onclick = () => {
+    const now = [codeEl, ...L.$$('[data-vf=barcode]', root)].map((x) => x.value.trim()).filter(Boolean);
+    const kept = new Set([p.barcode, ...p.variants.map((v) => v.barcode)]);
+    if (now.some((x) => !kept.has(x))) { L.toast('Barkodu değiştirdiniz. Önce ürünü kaydedin; etikete kayıtlı barkod basılır.', 'error'); return; }
+    L.barcode.labels(id);
+  };
+
   // varyasyonlar (çok renkli üründe her ek rengin filamenti varyasyona göre değişebilir)
   const vMats = (row) => { const sels = L.$$('[data-vm]', row); const arr = sels.map((s2) => (s2.value ? Number(s2.value) : null)); return arr.some(Boolean) ? arr : null; };
   const extraFor = () => mats.filter((x) => x.filament_id && Number(L.parseNum(String(x.grams))) > 0);
@@ -737,6 +763,7 @@ L.editProduct = async (id, after) => {
   const filBox = (v) => `<select data-vf="fil" aria-label="Filament" style="flex:2;min-width:150px">${filOpts.map(([val, lab]) => `<option value="${val}" ${String(val) === String(v.filament_id || '') ? 'selected' : ''}>${L.esc(val ? lab : 'Ürünün filamenti')}</option>`).join('')}</select>`;
   // use: tablanın kullandığı filamentler; tablada olmayan renk gösterilmez (sırası korunur)
   const colorBox = (v, ex, use = null) => (ex.length ? `<div class="row wrap small" style="margin:4px 0 0;gap:6px">${ex.map((x, k) => { const f0 = filaments.find((f) => f.id === x.filament_id); const cur = (v.materials || [])[k] || ''; return `<label class="row" style="gap:4px" ${use && !use.has(x.filament_id) ? 'hidden' : ''}><span class="muted">${x.role === 'destek' ? 'Destek' : 'Renk'} ${k + 1}:</span><select data-vm="${k}" style="width:auto;max-width:220px"><option value="">Aynı (${L.esc(f0 ? (f0.color || f0.name) : '?')})</option>${matOpts.map((f) => `<option value="${f.id}" ${String(f.id) === String(cur) ? 'selected' : ''}>${L.esc(L.filamentLabel(f))}</option>`).join('')}</select></label>`; }).join('')}</div>` : '');
+  const codeBox = (v) => `<div class="code-box small"><span class="muted">Barkod</span>${L.barcode.input('data-vf="barcode" aria-label="Varyasyonun barkodu"', v.barcode)}</div>`;
   const visible = (v) => !v.plate || isSep(); // tablalar tek ürün sayılırken tabla satırları gizli bekler, kayıtta düşer
   const plateInfo = (pl) => {
     const q = pl.qty || 1;
@@ -751,7 +778,7 @@ L.editProduct = async (id, after) => {
       <div class="pp-main"><div class="row wrap"><input type="text" data-vf="name" aria-label="Ürün adı" value="${L.esc(v.name || '')}" placeholder="Ürün adı" style="flex:2;min-width:150px">${priceBox(v, 'Ürün fiyatı')}${filBox(v)}
         <button type="button" class="btn ghost icon" data-vcopy="${i}" title="Aynı tablaya başka renk seçeneği ekle" aria-label="Renk seçeneği ekle">${L.icon('copy')}</button><button type="button" class="btn ghost icon" data-vrm="${i}" title="Kaldır" aria-label="Kaldır">${L.icon('x')}</button></div>
       <div class="muted small"><span data-pinfo>${plateInfo(pl)}</span><span data-pcost></span></div>
-      ${colorBox(v, ex, use)}</div></div>`;
+      ${colorBox(v, ex, use)}${codeBox(v)}</div></div>`;
   };
   const drawVars = () => {
     const ex = extraFor();
@@ -762,8 +789,8 @@ L.editProduct = async (id, after) => {
     L.$('#addVar', root).hidden = sep;
     L.$('#varList', root).innerHTML = variants.map((v, i) => (!visible(v) ? '' : v.plate ? plateRow(v, i, ex) : `<div data-vrow data-vid="${v.id || ''}" style="margin-bottom:8px"><div class="row">
       <input type="text" data-vf="name" aria-label="Varyasyon adı" value="${L.esc(v.name || '')}" placeholder="Örn. Kırmızı / Büyük boy" style="flex:2">${priceBox(v, 'Fiyat (ops.)')}${filBox(v)}
-      <button type="button" class="btn ghost icon" data-vrm="${i}" title="Kaldır" aria-label="Kaldır">${L.icon('x')}</button></div>${sep ? '<div class="muted small">Dosyanın tamamı</div>' : ''}${colorBox(v, ex)}</div>`)).join('') || '<div class="muted small">Varyasyon yok.</div>';
-    L.$$('[data-vcopy]', root).forEach((b) => { b.onclick = () => { syncVars(); const i = Number(b.dataset.vcopy); variants.splice(i + 1, 0, { ...variants[i], id: null, name: `${variants[i].name} (renk 2)` }); drawVars(); L.$(`[data-vcopy="${i + 1}"]`, root).closest('[data-vrow]').querySelector('[data-vf=name]').select(); preview(); }; });
+      <button type="button" class="btn ghost icon" data-vrm="${i}" title="Kaldır" aria-label="Kaldır">${L.icon('x')}</button></div>${sep ? '<div class="muted small">Dosyanın tamamı</div>' : ''}${colorBox(v, ex)}${codeBox(v)}</div>`)).join('') || '<div class="muted small">Varyasyon yok.</div>';
+    L.$$('[data-vcopy]', root).forEach((b) => { b.onclick = () => { syncVars(); const i = Number(b.dataset.vcopy); variants.splice(i + 1, 0, { ...variants[i], id: null, barcode: '', name: `${variants[i].name} (renk 2)` }); drawVars(); L.$(`[data-vcopy="${i + 1}"]`, root).closest('[data-vrow]').querySelector('[data-vf=name]').select(); preview(); }; });
     L.$$('[data-vrm]', root).forEach((b) => { b.onclick = () => {
       syncVars();
       const [gone] = variants.splice(Number(b.dataset.vrm), 1);
@@ -775,9 +802,10 @@ L.editProduct = async (id, after) => {
       } else drawVars();
       preview();
     }; });
+    drawCode(); // açıklama, varyasyon olup olmamasına göre değişir
   };
   const syncVars = () => {
-    const rows = L.$$('[data-vrow]', root).map((row) => ({ id: row.dataset.vid ? Number(row.dataset.vid) : null, name: L.$('[data-vf=name]', row).value, price_kurus: L.parseMoney(L.$('[data-vf=price]', row).value), filament_id: L.$('[data-vf=fil]', row).value || null, materials: vMats(row), plate: Number(row.dataset.plate) || null }));
+    const rows = L.$$('[data-vrow]', root).map((row) => ({ id: row.dataset.vid ? Number(row.dataset.vid) : null, name: L.$('[data-vf=name]', row).value, price_kurus: L.parseMoney(L.$('[data-vf=price]', row).value), filament_id: L.$('[data-vf=fil]', row).value || null, materials: vMats(row), plate: Number(row.dataset.plate) || null, barcode: L.$('[data-vf=barcode]', row).value }));
     variants = varsReady ? variants.map((v) => (visible(v) ? rows.shift() : v)) : variants;
   };
   L.$('#addVar', root).onclick = () => { syncVars(); variants.push({ name: '' }); drawVars(); L.$$('[data-vf=name]', root).pop().focus(); };

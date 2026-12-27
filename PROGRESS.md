@@ -1,5 +1,20 @@
 # İlerleme raporu
 
+## Sürüm 0.31.0 — Ürün barkodu (27.12.2026)
+- **Her ürüne ve varyasyona barkod** (`src/main/barcode.js`): ürün formunda stok kodunun altında. Firma, ürün, stok kodu, varyasyon, renk, giriş tarihi ve rastgele ekten oluşur, ör. `LUME-DALGALIVAZ-00007-V01-SIY-271226-K7Q`. Parçaların anlamı kutunun altında yazar.
+- **Trendyol kuralı:** en fazla 40 karakter, özel karakter olarak yalnız nokta, tire ve alt çizgi (developers.trendyol.com, ürün aktarma v2, 27.12.2026'da bakıldı). Onaylanmış ürünün barkodu orada değiştirilemediği için programda da sabittir: ad, renk, stok kodu değişse de aynı kalır; değiştirmeden önce sorulur.
+- **Eski ürünler** ilk açılışta barkod alır; öncesinde kayıtların yedeği alınır.
+- **Kopyala** düğmesi listede, formda ve varyasyon satırlarında. Kendi barkodu (GS1 veya sitede kayıtlı) olan elle yazabilir; aynı barkod iki kayıtta kullanılamaz.
+- **Etiket:** karekod + çizgi barkod, A4'e yan yana veya 100 × 50 mm etikete.
+- **Okuyucu:** yeni siparişte aramaya okutulan varyasyon doğrudan sepete girer. Ürün araması barkodu da bulur.
+- Ürün listesi raporuna **Stok Kodu** ve **Barkod** sütunları eklendi; varyasyonların barkodu adının yanında.
+- **Ayarlar → İşletme → Barkoddaki firma adı:** boşsa işletme adının ilk kelimesi.
+- **Düzeltme:** yeni siparişte "I" harfi geçen stok kodu (ör. KIS-0001) aranınca bulunmuyordu.
+- Veritabanı şeması v21.
+- Denenenler: 0.30.0 kaydının yükseltilmesi, form, vazgeçme, elle barkod, boşaltıp yenileme, kullanılan barkod hatası, tek dosyadan ayrı satılan ürünler, etiketin A4 ve 100 × 50 mm PDF'i, okuyucu benzetimi, koyu tema, telefon genişliği.
+- Sınırlar: kod GS1 (EAN-13) numarası değildir. Trendyol'a gerçek ürün yüklenerek denenmedi. Etiket gerçek yazıcı ve okuyucuyla denenmedi; çizgiler sınamada geri okunarak doğrulandı. 40 karakterlik kodun çizgileri incedir (yaklaşık 0,19 mm), düşük çözünürlüklü etiket yazıcısında karekodu okutun.
+- Testler: `tests/barcode.test.js` (17). Toplam 360/360.
+
 ## Sürüm 0.30.0 — Dosyayı Bambu Studio'da açma ve değişikliği geri alma (25.12.2026)
 - **Bambu'da aç** (`src/main/slicerview.js`, `src/renderer/js/bambu.js`): ürün formunda her dosyanın yanında, üretim hattında bekleyen ürünün ve yazıcıdaki işin kartında. Dosyayı indirmeden Bambu Studio'da açar. Ayrı satılan tablada yalnız o tablanın dosyası, montaj ürününde modellerin hepsi tek pencerede açılır; birden çok proje varsa sorulur. Bambu Studio kurulu değilse ve telefonda düğme çıkmaz.
 - **Değişikliği geri alma:** açılan 3MF değiştirilip kaydedilirse programa dönünce sorulur. Evet: ürün yeni dosyayı kullanır, gram ve süre yeniden hesaplanır; fiyat, adet, tabla adı, filament seçimi ve varyasyonlar korunur. Hayır: ürün değişmez. Tabla eklenmiş, silinmiş veya taşınmışsa ürün formu açılır. STL'den başlanıp kopyanın yanına kaydedilen proje de sorulur.

@@ -600,3 +600,15 @@ table.sl-table tfoot td{position:sticky;bottom:0}
 .mk-mini[hidden] { display: none; }
 .mk-mini-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .mk-mini b { margin-left: auto; font-variant-numeric: tabular-nums; }
+/* Ürün barkodu (0.31.0) */
+.code-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.code-box input[data-barcode] { flex: 1 1 250px; min-width: 0; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.code-box.small { margin-top: 6px; }
+.code-box.small input[data-barcode] { padding: 5px 10px; font-size: 12.5px; }
+.code-parts { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 12px; color: var(--muted); }
+.code-parts:empty { display: none; }
+.code-parts b { color: var(--text); font-weight: 600; }
+.code-line { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11.5px; }
+.code-line span { overflow-wrap: anywhere; }
+.code-line .btn { padding: 2px 5px; border-color: transparent; background: none; box-shadow: none; color: inherit; }
+.code-line .btn:hover, .code-line .btn:focus-visible { color: var(--accent); background: var(--accent-soft); }

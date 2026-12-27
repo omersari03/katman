@@ -32,7 +32,7 @@ async function cartPage(view, cart, edit) {
   <div class="pos-layout">
     <div>
       <div class="card" style="padding:14px;margin-bottom:14px">
-        <div class="row wrap"><input type="search" id="pSearch" placeholder="Ürün adı veya kodu ile ara…" style="max-width:320px">
+        <div class="row wrap"><input type="search" id="pSearch" placeholder="Ürün adı, kodu veya barkod…" style="max-width:320px">
         <div class="chips" id="catChips"></div></div>
       </div>
       <div class="prod-grid" id="prodGrid"></div>
@@ -86,7 +86,8 @@ async function cartPage(view, cart, edit) {
   const grid = L.$('#prodGrid', view);
   const drawGrid = () => {
     const ql = q.toLocaleLowerCase('tr-TR');
-    const list = products.filter((p) => (!cat || p.category_id === cat) && (!ql || p.name.toLocaleLowerCase('tr-TR').includes(ql) || p.code.toLowerCase().includes(ql) || (p.sku || '').toLowerCase().includes(ql)));
+    const qk = L.barcode.key(q); // kodlarda I/ı/i ayrımı yok ("KIS-0001")
+    const list = products.filter((p) => (!cat || p.category_id === cat) && (!ql || p.name.toLocaleLowerCase('tr-TR').includes(ql) || (qk && [p.code, p.sku].some((c) => L.barcode.key(c).includes(qk))) || L.barcode.has(p, q)));
     grid.innerHTML = list.length ? list.map((p) => `<div class="prod-card" data-p="${p.id}">
       <div class="img">${p.image ? `<img src="${L.imgUrl(p.image)}" alt="">` : L.initial(p.name)}</div>
       <div class="body"><div class="name">${L.esc(p.name)}</div><div class="muted small">${L.esc(p.code)}${p.category_name ? ' · ' + L.esc(p.category_name) : ''}</div>
@@ -96,6 +97,14 @@ async function cartPage(view, cart, edit) {
     L.$$('.prod-card', grid).forEach((c) => { c.onclick = () => addProduct(products.find((p) => p.id === Number(c.dataset.p))); });
   };
   L.$('#pSearch', view).oninput = (e) => { q = e.target.value; drawGrid(); };
+  // Barkod okuyucu kodu yazıp Enter'a basar: varyasyonun barkoduysa doğrudan sepete girer
+  L.$('#pSearch', view).onkeydown = (e) => {
+    const hit = e.key === 'Enter' && L.barcode.find(products, e.target.value);
+    if (!hit) return;
+    e.preventDefault();
+    e.target.value = ''; q = ''; drawGrid();
+    if (hit.v) addLine(variantLine(hit.p, hit.v)); else addProduct(hit.p);
+  };
 
   const addLine = (line, quiet = false) => {
     const same = cart.items.find((i) => i.product_id && i.product_id === line.product_id && i.variant_id === line.variant_id && i.unit_price_kurus === line.unit_price_kurus && !i.note);
@@ -103,9 +112,10 @@ async function cartPage(view, cart, edit) {
     drawCart();
     if (!quiet) L.toast(`${line.name}${line.variant_name ? ' (' + line.variant_name + ')' : ''} sepete eklendi.`, 'success', 1600);
   };
+  const baseLine = (p) => ({ key: L.uuid(), product_id: p.id, name: p.name, qty: 1, discount_kurus: 0, note: '', unit_cost_kurus: p.unit_cost_kurus, weight_g: p.weight_g + p.support_g + p.waste_g, print_minutes: p.print_minutes });
+  const variantLine = (p, v, qty = 1, note = '') => ({ ...baseLine(p), variant_id: v.id, variant_name: v.name, unit_price_kurus: v.price_kurus ?? p.price_kurus, qty, note, ...(v.plate ? { weight_g: v.weight_g, print_minutes: v.print_minutes, unit_cost_kurus: v.unit_cost_kurus } : {}) });
   const addProduct = (p) => {
-    const base = { key: L.uuid(), product_id: p.id, name: p.name, qty: 1, discount_kurus: 0, note: '', unit_cost_kurus: p.unit_cost_kurus, weight_g: p.weight_g + p.support_g + p.waste_g, print_minutes: p.print_minutes };
-    if (!p.variants.length) { addLine({ ...base, variant_id: null, variant_name: null, unit_price_kurus: p.price_kurus }); return; }
+    if (!p.variants.length) { addLine({ ...baseLine(p), variant_id: null, variant_name: null, unit_price_kurus: p.price_kurus }); return; }
     // Dosyadaki her ürün ayrı: istenenler adetleriyle birlikte tek seferde eklenir
     if (p.separate) {
       const items = p.variants;
@@ -121,7 +131,7 @@ async function cartPage(view, cart, edit) {
           if (!picks.length) { L.toast('En az bir ürün seçin.', 'error'); return false; }
           for (const x of picks) {
             const v = items.find((y) => y.id === x.id);
-            addLine({ ...base, key: L.uuid(), variant_id: v.id, variant_name: v.name, unit_price_kurus: v.price_kurus ?? p.price_kurus, qty: x.qty, note: L.$('#vnote', root).value.trim(), ...(v.plate ? { weight_g: v.weight_g, print_minutes: v.print_minutes, unit_cost_kurus: v.unit_cost_kurus } : {}) }, picks.length > 1);
+            addLine(variantLine(p, v, x.qty, L.$('#vnote', root).value.trim()), picks.length > 1);
           }
           if (picks.length > 1) L.toast(`${picks.length} ürün sepete eklendi.`, 'success', 1600);
           return true;
@@ -138,7 +148,7 @@ async function cartPage(view, cart, edit) {
       actions: [{ label: 'Vazgeç' }, { label: 'Sepete ekle', cls: 'primary', onClick: (root) => {
         const qty = parseInt(L.$('#vqty', root).value, 10);
         if (!(qty > 0)) { L.toast('Adet geçersiz.', 'error'); return false; }
-        addLine({ ...base, variant_id: chosen.id, variant_name: chosen.name, unit_price_kurus: chosen.price_kurus ?? p.price_kurus, qty, note: L.$('#vnote', root).value.trim() });
+        addLine(variantLine(p, chosen, qty, L.$('#vnote', root).value.trim()));
         return true;
       } }],
     });

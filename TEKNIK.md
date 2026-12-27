@@ -134,6 +134,14 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 - Dosya geçici adla yazılır, özeti doğrulanınca yerine alınır. Hiçbir şey silinmez: değişen dosyanın eskisi "Eski sürümler"e gider. Kullanıcının o klasöre koyduğu dosyaların üstüne yazılmaz.
 - Klasör yoksa (Drive kapalı, disk takılı değil) 5 dakikada bir yeniden denenir; ayrıca 6 saatte bir tam denetim yapılır.
 
+## Ürün barkodu (`src/main/barcode.js`)
+- Şema v21: `products.barcode`, `product_variants.barcode` (`COLLATE NOCASE`, boş olmayanlarda benzersiz dizin). İki tablo arasındaki benzersizliği `services.js` (`barcodeHolder`) sağlar.
+- Biçim: `FİRMA-ÜRÜN-STOKKODU-Vnn-RNK-GGAAYY-XXX`, en fazla 40 karakter (Trendyol `barcode` alanının sınırı; özel karakter olarak yalnız `.` `-` `_`). Ürün adı kalan yere sığdığı kadar yazılır; son üç karakter `crypto.randomInt` ile seçilir.
+- Barkod kaydedildikten sonra kendiliğinden değişmez: Trendyol'da onaylanmış ürünün barkodu güncellenemez. `products.save` içinde alan hiç gönderilmezse kayıttaki kalır (eski telefon ekranları), boş gönderilirse yenisi üretilir. Değişiklik `audit_logs` tablosuna eski ve yeni değeriyle yazılır (`barkod_degistir`).
+- Barkodu olmayan kayıtlara program açılırken `products.barcodeFill` verir; tekrar çalışması bir şey değiştirmez. Kaldırılmış (pasif) varyasyona barkod verilmez, eski barkodu yeniden kullanılabilir.
+- Etiket: `products.labels` çizgi barkodu (Code 128 B) ve karekodu SVG olarak döndürür, `L.print.barcodeLabels` belgeyi kurar.
+- Arama: bütün barkodlar firma adıyla başladığı için kısa metin barkodun parçasıyla eşleşmez (en az 8 karakter ve bir rakam, ya da barkodun tamamı).
+
 ## Bambu Studio'da açma (`src/main/slicerview.js`)
 - Saklanan dosya hiç açılmaz: kendi adıyla bir kopyası program ayar klasöründe `bambu/<kimlik>/<ad>` olarak hazırlanır, Bambu Studio ayrı süreç olarak başlatılır (`sys.bambuOpen`). Değişmemiş kopya yeniden kullanılır. 30 günden eski ve değişmemiş kopyalar silinir; kullanıcının kaydettiği dosya silinmez.
 - `acilanlar.json` her kopya için ürünün bildiği sürümleri ve son görülen içeriği tutar. Pencere öne gelince ve program açılınca `sys.bambuChanges` boyutu veya tarihi değişen `.3mf` dosyalarının özetini alır; yarım yazılan dosya bir sonraki bakışa kalır. Yanıt `sys.bambuSettle` ile saklanır, aynı kayıt bir daha sorulmaz. Yanıtlanmadan kapatılan soru program yeniden açılınca gelir.
@@ -159,7 +167,7 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 
 ## Dosya yapısı
 ```
-src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, slicer.js (dilimleme), slicerview.js (Bambu Studio'da açma), cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
+src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, slicer.js (dilimleme), slicerview.js (Bambu Studio'da açma), barcode.js (ürün barkodu), cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
 src/renderer/  index.html, app.css, js/core.js (yardımcılar, modal, tablo, router), js/app.js, js/charts.js, js/print.js, js/stlview.js, js/pages/*.js
 src/kopru/     Cloudflare'e kurulan aracı sunucu (worker.mjs)
 src/phone/     telefon: link.js (şifreli konuşma), phone.js (köprü), phone.css (düzen), giris.* (QR sayfası), sw.js (iPhone'da ekranları saklanan kopyadan açar)
