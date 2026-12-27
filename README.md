@@ -279,6 +279,12 @@ Varsayılan veri klasörü: `Belgeler\Katman Veri` (veritabanı `lume.db`, görs
 
 Programın yeni bir sürümü veritabanı yapısını güncellediğinde, güncellemeden önce eski verinin yedeği otomatik alınır (`lume-…-surum-1-guncelleme-oncesi`). STL dosyaları yedek klasöründeki ortak `modeller-arsivi` klasörüne bir kez kopyalanır; her yedekte tekrar kopyalanmaz.
 
+## Program açılmıyorsa veya ekran beyazsa
+- **Ekran beyaz kaldı veya kapandı:** 0.31.1 ve sonrası ekranı kendiliğinden yeniden açar. Olay sık yaşanıyorsa bilgisayarın belleği doluyordur: Görev Yöneticisi'nde (Ctrl+Shift+Esc) en çok bellek kullanan programı kaydedip kapatın. Bambu Studio büyük modellerde belleği doldurabilir; dilimlemeden önce modele sağ tıklayıp **Modeli Basitleştir** deyin.
+- **"Kayıt dosyası açılamadı":** bulut eşitlemesi sürüyorsa biraz bekleyip **Yeniden dene** deyin. Düzelmezse **Yedekten aç** son sağlam yedeğe döner; açılamayan dosya silinmez.
+- **"Kayıt dosyasına yazılamadı":** işlem kaydedilmemiştir. Diskte yer olduğuna bakıp yeniden deneyin.
+- Ayrıntılar program ayar klasöründeki `hata-kaydi.log` dosyasına yazılır.
+
 ## Geliştirici notları
 
 Gereken: [Node.js](https://nodejs.org/) 20 veya üstü, Windows.

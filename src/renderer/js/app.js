@@ -128,7 +128,12 @@ L.boot = async (reloadOnly = false) => {
     });
   }
   await L.render();
-  if (!reloadOnly) { setTimeout(() => L.checkUpdate(false), 2500); L.bambu.check(); }
+  if (!reloadOnly) {
+    setTimeout(() => L.checkUpdate(false), 2500); L.bambu.check();
+    // Ekran süreci kapanıp yeniden açıldıysa (main.js → windowguard.js)
+    const again = new URLSearchParams(location.search).get('yeniden');
+    if (again) L.toast(`Programın ekranı kapandığı için yeniden açıldı. Kaydettikleriniz duruyor; yarım kalan form varsa yeniden girin.${again === 'bellek' ? ' Bilgisayarın belleği dolmak üzere: çok bellek kullanan programları (ör. Bambu Studio) kapatın.' : ''}`, 'warn', 15000);
+  }
 };
 
 // Güncelleme: İndirilenler / Masaüstü / seçilen klasörde daha yeni kurulum dosyası varsa üst çubukta düğme çıkar
@@ -155,4 +160,12 @@ L.checkUpdate = async (manual) => {
   return r;
 };
 
-L.boot();
+// İlk bilgiler alınamazsa sayfa boş kalmasın (telefonun kendi açıklaması vardır: phone.js)
+const start = () => L.boot().catch((e) => {
+  if (L.phone) throw e;
+  console.error(e);
+  const view = document.getElementById('view');
+  view.innerHTML = L.emptyState('Program açılamadı', e.message || String(e), '<button type="button" class="btn primary" id="bootAgain">Yeniden dene</button>', 'alert');
+  document.getElementById('bootAgain').onclick = () => { view.innerHTML = '<div class="loading">Yükleniyor…</div>'; start(); };
+});
+start();

@@ -134,6 +134,12 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 - Dosya geçici adla yazılır, özeti doğrulanınca yerine alınır. Hiçbir şey silinmez: değişen dosyanın eskisi "Eski sürümler"e gider. Kullanıcının o klasöre koyduğu dosyaların üstüne yazılmaz.
 - Klasör yoksa (Drive kapalı, disk takılı değil) 5 dakikada bir yeniden denenir; ayrıca 6 saatte bir tam denetim yapılır.
 
+## Ekranın geri getirilmesi (`src/main/windowguard.js`)
+- `render-process-gone` ve `did-fail-load` olaylarında pencere 0,3 / 2 / 6 sn aralıklarla yeniden yüklenir; iki dakika içinde dördüncü kapanışta `askReload` Windows penceresiyle sorar. Pencere saatin yanına gizliyse soru sorulmaz, açılınca (`showWindow`) yeniden yüklenir.
+- Yeniden yüklenen sayfa `?yeniden=1` (bellek azsa `bellek`) ile açılır; `app.js` açıklamayı gösterir. İlk kapanışta kalınan sayfaya, sonrakilerde ana sayfaya dönülür.
+- `Database.save` dosyaya yazamazsa son yazılan hâle döner (`revert`) ve hatayı `unsaved` işaretiyle atar. sql.js verilen Buffer'ı kopyalamadan kullandığı için veritabanına her zaman kopya verilir (`load`).
+- `openData` yeni kaydı sorunsuz açmadan eskisini kapatmaz. Açılışta kayıt okunamazsa `startData` yeniden denemeyi veya son sağlam yedeği önerir.
+
 ## Ürün barkodu (`src/main/barcode.js`)
 - Şema v21: `products.barcode`, `product_variants.barcode` (`COLLATE NOCASE`, boş olmayanlarda benzersiz dizin). İki tablo arasındaki benzersizliği `services.js` (`barcodeHolder`) sağlar.
 - Biçim: `FİRMA-ÜRÜN-STOKKODU-Vnn-RNK-GGAAYY-XXX`, en fazla 40 karakter (Trendyol `barcode` alanının sınırı; özel karakter olarak yalnız `.` `-` `_`). Ürün adı kalan yere sığdığı kadar yazılır; son üç karakter `crypto.randomInt` ile seçilir.
@@ -167,7 +173,7 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 
 ## Dosya yapısı
 ```
-src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, slicer.js (dilimleme), slicerview.js (Bambu Studio'da açma), barcode.js (ürün barkodu), cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
+src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, slicer.js (dilimleme), slicerview.js (Bambu Studio'da açma), barcode.js (ürün barkodu), windowguard.js (ekranı geri getirme), cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
 src/renderer/  index.html, app.css, js/core.js (yardımcılar, modal, tablo, router), js/app.js, js/charts.js, js/print.js, js/stlview.js, js/pages/*.js
 src/kopru/     Cloudflare'e kurulan aracı sunucu (worker.mjs)
 src/phone/     telefon: link.js (şifreli konuşma), phone.js (köprü), phone.css (düzen), giris.* (QR sayfası), sw.js (iPhone'da ekranları saklanan kopyadan açar)

@@ -1,5 +1,19 @@
 # İlerleme raporu
 
+## Sürüm 0.31.1 — Beyaz ekran ve kayıt güvenliği (27.12.2026)
+- **Beyaz ekran:** pencerenin ekranı ayrı bir süreçtir. Bilgisayarın belleği bitince Windows'ta kapandı, ana program arka planda çalışmayı sürdürdü ve pencere bembeyaz kaldı; yeniden tıklamak aynı ölü pencereyi gösteriyordu. Artık ekran kendiliğinden, kalınan sayfada yeniden açılır (`src/main/windowguard.js`). Art arda kapanırsa program bir Windows penceresiyle nedenini söyler: **Yeniden dene / Programı kapat**.
+- **Neden:** Bambu Studio çok ayrıntılı bir modelde (1 milyonun üstünde üçgen) belleği bitirebiliyor; Windows o sırada programın ekran sürecini 0xE0000008 (bellek ayrılamadı) ile kapatıyor.
+- **Ağır model uyarısı:** 50 MB'tan büyük STL Bambu Studio'da açılırken modeli basitleştirme önerilir.
+- **Yanıt vermeyen ekran:** **Bekle / Ekranı yeniden aç** sorulur; ekran kendine gelirse soru kapanır.
+- **Düzeltme (çift kayıt):** kayıt dosyasına yazılamayınca program "kaydedilmedi" diyordu ama kayıt bellekte kalıyor, yeniden denenince iki kez oluşuyordu.
+- **Düzeltme:** kayıt dosyası dışarıdan değişip o an okunamazsa (eşitleme sürüyorsa) program kapanıp açılana kadar çalışmıyordu. Artık eldeki kayıtla sürer, birkaç saniye sonra yeniden bakar.
+- **Düzeltme:** kayıt dosyası açılamazsa program yalnız hata verip kapanıyordu. Artık yeniden denenebilir veya son sağlam yedekten açılabilir; açılamayan dosya silinmez.
+- **Düzeltme:** veri klasörü değiştirilince otomatik yedek, yedek klasörü oluşana kadar "başarısız" yazılıyordu.
+- Hata kaydına ekran ve yardımcı süreç kapanmaları, boş bellekle birlikte yazılır.
+- Denenenler (gerçek programda, örnek veriyle): 0.31.0'da ekranı çökertip beyaz kalması; yeni sürümde tek ve art arda çökme, açılırken çökme, donan ekran, diske yazamama, bozuk kayıt dosyası, belge hazırlarken çökme. 13 sayfa 13 kez gezildi: sayfa hatası yok, bellek 1,3 MB'tan 2,2 MB'a çıktı.
+- Sınırlar: bellek bittiğinde Windows ana programı da kapatabilir; o zaman yeniden açmak gerekir. Kaydedilmemiş form geri gelmez. Belleğin gerçekten dolduğu durum yeniden oluşturulmadı, ekran süreci elle çökertildi.
+- Testler: `tests/recovery.test.js` (7). Toplam 367/367.
+
 ## Sürüm 0.31.0 — Ürün barkodu (27.12.2026)
 - **Her ürüne ve varyasyona barkod** (`src/main/barcode.js`): ürün formunda stok kodunun altında. Firma, ürün, stok kodu, varyasyon, renk, giriş tarihi ve rastgele ekten oluşur, ör. `LUME-DALGALIVAZ-00007-V01-SIY-271226-K7Q`. Parçaların anlamı kutunun altında yazar.
 - **Trendyol kuralı:** en fazla 40 karakter, özel karakter olarak yalnız nokta, tire ve alt çizgi (developers.trendyol.com, ürün aktarma v2, 27.12.2026'da bakıldı). Onaylanmış ürünün barkodu orada değiştirilemediği için programda da sabittir: ad, renk, stok kodu değişse de aynı kalır; değiştirmeden önce sorulur.

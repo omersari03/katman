@@ -13,6 +13,7 @@ const { safeName } = require('./stlstore');
 const { readZip, plateList } = require('./threemf');
 
 const KEEP_MS = 30 * 24 * 3600 * 1000;
+const HEAVY_STL = 50e6; // bayt; STL'de üçgen başına 50 bayt, yani 1 milyon üçgen. Bambu Studio böyle modelde gigabaytlarca bellek kullanabiliyor
 const MAX_FILES = 60;
 const isProject = (name) => /\.3mf$/i.test(name) && !/\.gcode\.3mf$/i.test(name);
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -94,11 +95,12 @@ function createSlicerView({ dir, locate, exe = findExe, run = launch, log = () =
     const app = exe();
     if (!app) throw new UserError('Bu bilgisayarda Bambu Studio bulunamadı. Kurduktan sonra programı yeniden açıp deneyin.');
     clean();
-    const paths = [];
+    const paths = []; let heavy = 0;
     for (const f of files) paths.push(await copyFor({ file: String((f && f.file) || ''), name: f && f.name }, Number.isInteger(productId) ? productId : null));
+    for (const p of paths) if (/\.stl$/i.test(p)) heavy = Math.max(heavy, fs.statSync(p).size);
     store();
     try { await run(app, paths); } catch (e) { log('Bambu Studio açılamadı', e.message); throw new UserError('Bambu Studio açılamadı: ' + e.message); }
-    return { count: paths.length };
+    return { count: paths.length, heavy_mb: heavy >= HEAVY_STL ? Math.round(heavy / 1e6) : null };
   }
 
   const keep = (e, name, { size, mtime, hash }) => { e.seen[name] = { size, mtime, hash }; known.delete(`${e.id}|${name}`); store(); };

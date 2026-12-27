@@ -52,7 +52,7 @@ const save = (p, buf) => { fs.writeFileSync(p, buf); const s = fs.statSync(p); f
 test('açma: programdaki dosya değil, kendi adıyla bir kopyası açılır; birden çok model tek pencereye gider', async (t) => {
   const { put, runs, make, modelsDir } = setup(t);
   const a = put(Buffer.from('küp'), 'stl'); const b = put(Buffer.from('kapak'), 'stl');
-  assert.deepEqual(await make().open({ files: [{ file: a, name: 'Küp: Kırmızı.stl' }, { file: b, name: 'Kapak.STL' }], product_id: 3 }), { count: 2 });
+  assert.deepEqual(await make().open({ files: [{ file: a, name: 'Küp: Kırmızı.stl' }, { file: b, name: 'Kapak.STL' }], product_id: 3 }), { count: 2, heavy_mb: null });
   assert.equal(runs.length, 1);
   assert.deepEqual(runs[0].files.map((f) => path.basename(f)), ['Küp- Kırmızı.stl', 'Kapak.STL']);
   assert.ok(runs[0].files.every((f) => !f.startsWith(modelsDir)));

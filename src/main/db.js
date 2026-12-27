@@ -8,6 +8,8 @@ const initSqlJs = require('sql.js');
 const { migrations } = require('./schema');
 
 let SQL = null;
+// sql.js verilen Buffer'ı kopyalamaz, veritabanı değiştikçe onun içine yazar (Buffer.slice aynı belleği gösterir); hep kopyası verilir
+const load = (bytes) => new SQL.Database(new Uint8Array(bytes));
 
 async function loadSql() {
   if (SQL) return SQL;
@@ -21,27 +23,24 @@ class Database {
     this.db = sqlDb;
     this.filePath = filePath; // null => yalnızca bellekte (testler)
     this.inTx = false;
+    this.saved = null; // dosyaya son yazılan hâl; yazma başarısız olursa buna dönülür
     this.db.run('PRAGMA foreign_keys = ON;');
   }
 
   // beforeMigrate(fromVersion, bytes): mevcut bir dosyada şema güncellenecekse, değişiklikten önce çağrılır (yedek için).
   static async open(filePath, { beforeMigrate } = {}) {
     const S = await loadSql();
-    let sqlDb;
-    if (filePath && fs.existsSync(filePath)) {
-      sqlDb = new S.Database(fs.readFileSync(filePath));
-    } else {
-      sqlDb = new S.Database();
-    }
-    const d = new Database(sqlDb, filePath || null);
+    const bytes = filePath && fs.existsSync(filePath) ? fs.readFileSync(filePath) : null;
+    const d = new Database(bytes ? load(bytes) : new S.Database(), filePath || null);
+    d.saved = bytes;
     d.beforeMigrate = beforeMigrate || null;
     d.migrate();
     return d;
   }
 
   static async openBytes(bytes) {
-    const S = await loadSql();
-    return new Database(new S.Database(bytes), null);
+    await loadSql();
+    return new Database(load(bytes), null);
   }
 
   all(sql, params = []) {
@@ -96,14 +95,28 @@ class Database {
     if (!this.filePath) return;
     const data = Buffer.from(this.db.export());
     const tmp = this.filePath + '.tmp';
-    fs.writeFileSync(tmp, data);
     try {
-      fs.renameSync(tmp, this.filePath);
-    } catch (_) {
-      // Bulut klasörlerinde dosya kilitliyse kopyalayarak yaz
-      fs.copyFileSync(tmp, this.filePath);
-      fs.unlinkSync(tmp);
+      fs.writeFileSync(tmp, data);
+      try {
+        fs.renameSync(tmp, this.filePath);
+      } catch (_) {
+        // Bulut klasörlerinde dosya kilitliyse kopyalayarak yaz
+        fs.copyFileSync(tmp, this.filePath);
+        fs.unlinkSync(tmp);
+      }
+    } catch (err) {
+      this.revert();
+      throw Object.assign(err, { unsaved: true });
     }
+    this.saved = data;
+  }
+
+  // Dosyaya yazılamayan kayıt bellekte de kalmaz: kullanıcıya "kaydedilmedi" denir, yeniden denediğinde kayıt iki kez oluşmasın
+  revert() {
+    if (!this.saved) return;
+    this.db.close();
+    this.db = load(this.saved);
+    this.db.run('PRAGMA foreign_keys = ON;');
   }
 
   exportBytes() {

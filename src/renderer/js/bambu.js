@@ -9,8 +9,9 @@ L.bambu = (() => {
   const open = async (files, { productId = null, button: b = null } = {}) => {
     if (b) b.disabled = true;
     try {
-      await L.sys('sys.bambuOpen', { files: files.map(({ file, name }) => ({ file, name })), product_id: productId });
+      const r = await L.sys('sys.bambuOpen', { files: files.map(({ file, name }) => ({ file, name })), product_id: productId });
       L.toast(`Bambu Studio açılıyor: ${files.length > 1 ? `${files.length} dosya` : files[0].name}. Pencerenin gelmesi yarım dakikayı bulabilir.`, 'success', 6000);
+      if (r.heavy_mb) L.toast(`Bu model çok ayrıntılı (${r.heavy_mb} MB). Bambu Studio belleği doldurup bilgisayarı yavaşlatabilir: dilimlemeden önce modele sağ tıklayıp "Modeli Basitleştir" deyin.`, 'warn', 15000);
       if (b) await new Promise((r) => { setTimeout(r, 4000); }); // çift tıklama ikinci pencere açmasın
     } finally { if (b) b.disabled = false; }
   };

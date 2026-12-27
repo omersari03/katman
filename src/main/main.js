@@ -19,6 +19,7 @@ const { createBridge, HOST } = require('./bridge');
 const { install: installRelay, TOKEN_URL } = require('./cloudflare');
 const { createMirror, findDrive, inDrive } = require('./drive');
 const { setupVersion } = require('./update');
+const { createWindowGuard } = require('./windowguard');
 
 const DB_FILE = 'lume.db';
 const IMAGES = 'gorseller';
@@ -46,6 +47,8 @@ let mirror = null; // ürün dosyalarının Drive yedeği
 let tray = null;
 let awake = null;
 let quitting = false;
+let guard = null;   // ekran süreci kapanırsa pencereyi yeniden açar
+let wanted = false; // pencere kullanıcının önünde olmalı mı (saatin yanına gizlenmişse hayır)
 const phoneActor = new AsyncLocalStorage(); // işlemi yapan telefon (bilgisayardan yapılıyorsa boş)
 // Her kayıttan sonra: telefonlara haber gider; kaydı telefon yaptıysa bilgisayardaki ekran da yenilenir
 let tellWindow = null;
@@ -87,12 +90,23 @@ function log(...args) {
     fs.appendFileSync(path.join(app.getPath('userData'), 'hata-kaydi.log'), line);
   } catch (_) { /* yoksay */ }
 }
+process.on('uncaughtExceptionMonitor', (e) => log('beklenmeyen hata', e)); // yalnız kayda geçer; Electron'un hata penceresi yine çıkar
+process.on('unhandledRejection', (e) => log('yakalanmamış hata', e));
+// Windows'ta ayrılabilir bellek (RAM + sayfalama dosyası). Bitince programlar tek tek kapanmaya başlar
+const freeGb = () => { try { const m = process.getSystemMemoryInfo(); return (process.platform === 'win32' ? m.swapFree : m.free) / 1048576; } catch (_) { return null; } };
+const LOW_GB = 2;
 
 // ---------------------------------------------------------------- veritabanı
+// Eldeki kayıt, yenisi sorunsuz açılmadan kapatılmaz: açılamazsa program eskisiyle çalışmayı sürdürür
 async function openData(dir) {
+  const before = dataDir;
   dataDir = dir;
+  try { await openDb(); } catch (e) { dataDir = before; throw e; }
+}
+async function openDb() {
   fs.mkdirSync(imagesDir(), { recursive: true });
   fs.mkdirSync(modelsDir(), { recursive: true });
+  const old = db;
   db = await Database.open(dbPath(), {
     // Program güncellemesi veritabanı şemasını değiştirecekse önce eski hâlinin yedeğini al
     beforeMigrate: (from, bytes) => {
@@ -103,26 +117,40 @@ async function openData(dir) {
       log('Şema güncellemesi öncesi yedek:', folder);
     },
   });
+  if (old) old.close();
   if (!db.integrityOk()) {
     dialog.showErrorBox('Veritabanı hatası', 'Veritabanı bütünlük kontrolünden geçemedi. Ayarlar > Yedekleme bölümünden bir yedeği geri yükleyin.');
   }
   api = createServices(db);
-  api['products.barcodeFill'](); // 0.31.0'dan önce eklenmiş ürünlere de barkod
+  // 0.31.0'dan önce eklenmiş ürünlere de barkod. Yazılamazsa program yine açılır, bir sonraki açılışta verilir
+  try { api['products.barcodeFill'](); } catch (e) { log('barkodlar verilemedi', e); }
   const origSave = db.save.bind(db);
-  db.save = () => { origSave(); try { lastMtime = fs.statSync(dbPath()).mtimeMs; } catch (_) { /* */ } dataChanged(); };
+  db.save = () => {
+    origSave();
+    try { lastMtime = fs.statSync(dbPath()).mtimeMs; } catch (_) { /* */ }
+    try { dataChanged(); } catch (e) { log('değişiklik haberi verilemedi', e); } // kayıt yazıldı; haber verilemedi diye "kaydedilmedi" denmez
+  };
   lastMtime = fs.existsSync(dbPath()) ? fs.statSync(dbPath()).mtimeMs : 0;
   if (!fs.existsSync(dbPath())) db.save();
   dataChanged();
 }
 
 // Bulut klasöründen (OneDrive vb.) başka bir bilgisayarın yaptığı değişikliği algıla
-async function reloadIfChangedOnDisk() {
+let reloading = null;
+const reloadIfChangedOnDisk = () => reloading || (reloading = reloadNow().finally(() => { reloading = null; }));
+async function reloadNow() {
   if (!db || db.inTx || !fs.existsSync(dbPath())) return false;
   const m = fs.statSync(dbPath()).mtimeMs;
   if (Math.abs(m - lastMtime) < 1) return false;
-  db.close();
   await openData(dataDir);
   return true;
+}
+// Eşitleme sürüyorsa dosya o an okunamayabilir: eldeki kayıtla devam edilir, birkaç saniye sonra yeniden bakılır
+async function followDisk(tries = 5) {
+  try { if (await reloadIfChangedOnDisk()) win.webContents.send('data-reloaded'); } catch (e) {
+    log('değişen kayıt dosyası okunamadı', e);
+    if (tries > 1) setTimeout(() => followDisk(tries - 1), 3000);
+  }
 }
 
 function checkLock() {
@@ -194,7 +222,7 @@ async function makeBackup(kind) {
 async function autoBackup() {
   try {
     const has = db.value(`SELECT COUNT(*) FROM backup_history WHERE kind='otomatik' AND ok=1 AND substr(created_at,1,10)=?`, [today()]);
-    if (!has) await makeBackup('otomatik');
+    if (!has || !fs.existsSync(backupsDir())) await makeBackup('otomatik'); // veri klasörü bugün değiştiyse yeni klasörde henüz yedek yoktur
     // Son 30 otomatik yedeği tut
     const dir = backupsDir();
     const autos = fs.readdirSync(dir).filter((n) => /^lume-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(n)).sort();
@@ -205,10 +233,46 @@ async function autoBackup() {
   }
 }
 
+// Program açılırken kayıt dosyası okunamıyorsa: yeniden deneme veya son sağlam yedekten açma. Okunamayan dosya silinmez.
+async function lastBackup(dir) {
+  const extra = readConfig().backupDir;
+  for (const root of [...new Set([extra, path.join(dir, BACKUPS)].filter((d) => d && fs.existsSync(d)))]) {
+    for (const n of fs.readdirSync(root).filter((x) => /^lume-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}/.test(x)).sort().reverse().slice(0, 10)) {
+      const folder = path.join(root, n);
+      const v = await verifyBackup(folder).catch(() => ({ ok: false }));
+      const t = /^lume-(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})/.exec(n);
+      if (v.ok) return { folder, note: v.note, when: `${t[3]}.${t[2]}.${t[1]} ${t[4]}:${t[5]}` };
+    }
+  }
+  return null;
+}
+async function startData(dir) {
+  for (;;) {
+    try { await openData(dir); return true; } catch (e) {
+      log('Veritabanı açılamadı', e);
+      const file = path.join(dir, DB_FILE);
+      const b = fs.existsSync(file) ? await lastBackup(dir) : null;
+      const buttons = ['Yeniden dene', ...(b ? [`Yedekten aç (${b.when})`] : []), 'Kapat'];
+      const r = dialog.showMessageBoxSync({
+        type: 'error', title: 'Veriler açılamadı', message: 'Kayıt dosyası açılamadı.', buttons, defaultId: 0, cancelId: buttons.length - 1,
+        detail: `${e.message}\n\nVeri klasörü: ${dir}\n\nBulut eşitlemesi sürüyorsa biraz bekleyip yeniden deneyin.${b ? `\n\nYedekten açarsanız ${b.when} tarihindeki kayıtlara dönülür (${b.note}); sonrasında girdikleriniz yedekte yoktur. Açılamayan dosya silinmez, aynı klasörde saklanır.` : ''}`,
+      });
+      if (r === buttons.length - 1) return false;
+      if (r === 1) {
+        try {
+          fs.copyFileSync(file, path.join(dir, `lume-acilamayan-${stamp()}.db`));
+          fs.copyFileSync(path.join(b.folder, DB_FILE), file);
+          copyDir(path.join(b.folder, IMAGES), path.join(dir, IMAGES), true);
+        } catch (x) { log('Yedekten açılamadı', x); dialog.showErrorBox('Yedekten açılamadı', x.message); }
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------- arka planda çalışma (0.27.0)
 // Açıkken: program Windows ile gizli başlar, pencere kapatılınca saatin yanında çalışmayı sürdürür, bilgisayar uykuya geçmez.
 const HIDDEN = '--arka-planda';
-function showWindow() { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function showWindow() { if (!win || win.isDestroyed()) return; wanted = true; guard.wake(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 function applyBackground() {
   const on = !!readConfig().background;
   // Deneme penceresi gerçek programın açılış ayarına dokunmaz
@@ -232,7 +296,37 @@ function createWindow() {
     backgroundColor: '#F6F5FB', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
-  win.loadFile(path.join(__dirname, '../renderer/index.html'));
+  const hidden = process.argv.includes(HIDDEN) && !!readConfig().background;
+  wanted = !hidden;
+  const wc = win.webContents;
+  // home değilse kullanıcının kaldığı sayfaya dönülür. "yeniden" ekranda kısa bir açıklama gösterir (app.js)
+  const load = (again = null) => {
+    const hash = again && !again.home ? (/#(.*)$/.exec(wc.getURL()) || [])[1] : '';
+    const low = again && freeGb() !== null && freeGb() < LOW_GB;
+    win.loadFile(path.join(__dirname, '../renderer/index.html'), again ? { query: { yeniden: low ? 'bellek' : '1' }, hash: hash || undefined } : {}).catch(() => { /* did-fail-load kayda geçirir */ });
+  };
+  guard = createWindowGuard({ wanted: () => wanted, reload: load, ask: askReload });
+  wc.on('render-process-gone', (_e, d) => {
+    if (quitting || d.reason === 'clean-exit') return;
+    log('ekran süreci kapandı:', d.reason, 'kod', d.exitCode, '· boş bellek GB', (freeGb() || 0).toFixed(1));
+    guard.gone();
+  });
+  wc.on('did-fail-load', (_e, code, text, _url, main) => { if (!main || code === -3 || quitting) return; log('ekran yüklenemedi:', code, text); guard.gone(); });
+  wc.on('did-finish-load', () => guard.loaded());
+  let waiting = null; // "yanıt vermiyor" sorusu; ekran kendine gelirse kendiliğinden kapanır
+  win.on('unresponsive', async () => {
+    if (waiting || quitting || !wanted) return;
+    log('ekran yanıt vermiyor · boş bellek GB', (freeGb() || 0).toFixed(1));
+    waiting = new AbortController();
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning', title: 'Ekran yanıt vermiyor', buttons: ['Bekle', 'Ekranı yeniden aç'], defaultId: 0, cancelId: 0, signal: waiting.signal,
+      message: 'Programın ekranı yanıt vermiyor.', detail: 'Büyük bir model hesaplanıyorsa beklemek yeterlidir. Ekran yeniden açılırsa kaydettikleriniz durur, açık formda kaydedilmemiş bilgi silinir.',
+    });
+    waiting = null;
+    if (response === 1 && !win.isDestroyed()) wc.forcefullyCrashRenderer(); // render-process-gone ekranı yeniden açar
+  });
+  win.on('responsive', () => { if (waiting) waiting.abort(); });
+  load();
   if (process.env.LUME_DATA_DIR) {
     // Deneme modunda gerçek programla karıştırılmasın diye belirgin uyarı
     win.on('page-title-updated', (e) => { e.preventDefault(); win.setTitle('Katman — DENEME MODU (gerçek veriler değil)'); });
@@ -240,22 +334,32 @@ function createWindow() {
       win.webContents.executeJavaScript(`{const b=document.createElement('div'); b.textContent='DENEME MODU — örnek veriler, gerçek kayıtlarınız değil'; b.style.cssText='position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:99999;background:#b3261e;color:#fff;padding:6px 14px;border-radius:999px;font:600 12px system-ui;pointer-events:none;opacity:.92'; document.body.appendChild(b);}`).catch(() => {});
     });
   }
-  const hidden = process.argv.includes(HIDDEN) && !!readConfig().background;
   win.once('ready-to-show', () => { if (hidden) return; win.maximize(); win.show(); if (process.env.LUME_SHOTS) require('./devshots')(win, process.env.LUME_SHOTS); });
   if (hidden) win.once('show', () => win.maximize());
   win.on('query-session-end', () => { quitting = true; });
   win.on('close', (e) => {
     if (quitting || !tray) return;
     e.preventDefault();
+    wanted = false;
     win.hide();
     const c = readConfig();
     if (!c.trayTold) { writeConfig({ ...c, trayTold: true }); tray.displayBalloon({ iconType: 'info', title: 'Program arka planda çalışıyor', content: 'Telefonunuz bağlı kalsın diye kapanmadı. Açmak veya tamamen kapatmak için saatin yanındaki simgeyi kullanın.' }); }
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.on('focus', async () => {
-    try { if (await reloadIfChangedOnDisk()) win.webContents.send('data-reloaded'); } catch (e) { log(e); }
+  win.on('focus', () => followDisk());
+}
+// Ekran art arda kapandı: pencerenin içi çizilemediği için soru Windows penceresiyle sorulur
+async function askReload() {
+  const gb = freeGb();
+  const { response } = await dialog.showMessageBox({
+    type: 'error', title: app.getName(), buttons: ['Yeniden dene', 'Programı kapat'], defaultId: 0, cancelId: 0,
+    message: 'Programın ekranı açılamıyor.',
+    detail: `${gb !== null && gb < LOW_GB ? `Bilgisayarın belleği dolmuş (${gb.toFixed(1).replace('.', ',')} GB boş). Çok bellek kullanan programları (ör. Bambu Studio) işinizi kaydedip kapatın, sonra yeniden deneyin.` : 'Yeniden denemek işe yaramazsa programı kapatıp açın.'}\n\nKaydettiğiniz bilgiler duruyor.`,
   });
+  if (response === 0) return true;
+  app.quit();
+  return false;
 }
 
 // Telefondan gelen belge: görsel adresleri bu bilgisayardaki dosyalara çevrilir; belge yalnız metin ve görsel gösterebilir
@@ -268,9 +372,11 @@ async function renderHidden(html, fn) {
   const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
   const tmp = path.join(app.getPath('temp'), `lume-${crypto.randomUUID()}.html`);
   fs.writeFileSync(tmp, html, 'utf8');
+  // Belgeyi hazırlayan süreç de bellek yetmeyince kapanabilir
+  const broken = (...why) => { log('belge hazırlanamadı:', ...why); return new UserError('Belge hazırlanamadı. Bilgisayarın belleği dolmuş olabilir; açık programları kapatıp yeniden deneyin.'); };
+  const gone = new Promise((_ok, fail) => { w.webContents.once('render-process-gone', (_e, d) => fail(broken(d.reason, d.exitCode))); });
   try {
-    await w.loadFile(tmp);
-    return await fn(w);
+    return await Promise.race([w.loadFile(tmp).catch((e) => { throw broken(e); }).then(() => fn(w)), gone]);
   } finally {
     setTimeout(() => { try { w.destroy(); fs.unlinkSync(tmp); } catch (_) { /* */ } }, 1500);
   }
@@ -292,6 +398,7 @@ async function guarded(channel, fn, args, io) {
   } catch (err) {
     if (err instanceof UserError) return { ok: false, error: err.message };
     log(channel, err);
+    if (err && err.unsaved) return { ok: false, error: 'Kayıt dosyasına yazılamadı, işlem kaydedilmedi. Disk dolu olabilir veya dosya başka bir programda açık olabilir; yeniden deneyin.' };
     return { ok: false, error: 'Beklenmeyen bir hata oluştu. İşlem kaydedilmedi. Ayrıntı hata kaydına yazıldı.' };
   }
 }
@@ -562,7 +669,6 @@ function registerIpc() {
     });
     if (c !== 0) return null;
     await makeBackup('geri-yukleme-oncesi');
-    db.close();
     fs.copyFileSync(path.join(folder, DB_FILE), dbPath());
     copyDir(path.join(folder, IMAGES), imagesDir());
     copyDir(path.join(path.dirname(folder), MODEL_ARCHIVE), modelsDir(), true);
@@ -591,9 +697,8 @@ function registerIpc() {
       copyDir(modelsDir(), path.join(target, MODELS), true);
     }
     releaseLock();
-    db.close();
+    try { await openData(target); } catch (e) { checkLock(); throw e; } // yeni klasör açılamadı: eskisiyle devam
     writeConfig({ ...readConfig(), dataDir: target });
-    await openData(target);
     checkLock();
     return dataDir;
   });
@@ -718,6 +823,7 @@ else {
   const legacy = path.join(app.getPath('appData'), 'Lumé Studio Sipariş');
   if (fs.existsSync(legacy)) app.setPath('userData', legacy);
 }
+app.on('child-process-gone', (_e, d) => { if (!quitting && d.reason !== 'clean-exit' && d.reason !== 'killed') log('yardımcı süreç kapandı:', d.type, d.name || '', d.reason, d.exitCode); });
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -732,14 +838,7 @@ if (!app.requestSingleInstanceLock()) {
     if (cfg.dataDir && !fs.existsSync(cfg.dataDir)) {
       dialog.showMessageBoxSync({ type: 'warning', title: 'Veri klasörü bulunamadı', message: `Ayarlanan veri klasörüne ulaşılamıyor:\n${cfg.dataDir}`, detail: `Geçici olarak varsayılan klasör kullanılacak:\n${dir}\nBulut klasörünüz senkronize olduktan sonra programı yeniden açın.` });
     }
-    try {
-      await openData(dir);
-    } catch (e) {
-      log('Veritabanı açılamadı', e);
-      dialog.showErrorBox('Veriler açılamadı', `Veritabanı açılamadı:\n${e.message}\n\nVeri klasörü: ${dir}`);
-      app.exit(1);
-      return;
-    }
+    if (!(await startData(dir))) { app.exit(1); return; }
     if (!checkLock()) return;
     registerIpc();
     startPhone();
