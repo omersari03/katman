@@ -36,6 +36,8 @@ function fitCheck(dims, bed) {
   return { status: 'sigmaz', message: `Ürün (${f(w)} × ${f(d)} × ${f(h)} mm) bu yazıcının baskı alanına (${f(x)} × ${f(y)} × ${f(z)} mm) sığmıyor.` };
 }
 
+const { keyOf, matsOf, mainOf, repaint } = require('./jobcolors');
+
 function createProduction(db, ctx) {
   const { fail, str, optStr, num, nowTs, audit, settingsRaw, moveFilament, produceInTx, consumeMaterials, splitGrams, materialSplit, extraMaterialsOf, autoStatus, parseJson, stockMoveInTx, unitOf, gramsOf, isSeparate, itemSetPlates, plateViews } = ctx;
   const workshop = createWorkshop(db, ctx);
@@ -199,6 +201,7 @@ function createProduction(db, ctx) {
     return {
       ...p,
       current: jobs.find((j) => j.status === 'basiyor') || null,
+      running: jobs.filter((j) => j.status === 'basiyor'), // tablada birlikte basılan işlerin hepsi
       queue: jobs.filter((j) => j.status === 'sirada').sort((a, b) => a.position - b.position || a.id - b.id),
       history: jobs.filter((j) => j.status === 'bitti' || j.status === 'iptal').sort((a, b) => (b.finished_at || b.updated_at).localeCompare(a.finished_at || a.updated_at)).slice(0, 200),
       fires,
@@ -246,10 +249,51 @@ function createProduction(db, ctx) {
     const s = platesOf(it.product_id, it.variant_id, it.filament_id, parseJson(it.plates || 'null', null));
     if (!s) return null;
     const fils = filamentMap();
-    return s.list.map((p) => ({ ...p, label: plateLabel(p), need: Math.ceil(it.qty / s.per), colors: p.materials.map((m) => colorOf(m, fils)) }));
+    return s.list.map((p) => ({ ...p, label: plateLabel(p), need: Math.ceil(it.qty / s.per), colors: p.materials.map((m) => colorOf(m, fils, it.filament_id)) }));
   }
   const filamentMap = () => new Map(db.all('SELECT * FROM filaments').map((f) => [f.id, f]));
-  const colorOf = (m, fils) => { const f = fils.get(m.filament_id); return { filament_id: m.filament_id, role: m.role, grams: m.grams, name: f ? [f.color, f.material].filter(Boolean).join(' ') || f.name : 'Filament seçilmedi', color_hex: f ? f.color_hex : null }; };
+  const colorName = (f) => [f.color, f.material].filter(Boolean).join(' ') || f.name;
+  // own: ana rengin tanımlı filamenti. own_name yalnız işin rengi tanımlı renkten farklıysa dolar ("ürünün rengi: …").
+  const colorOf = (m, fils, own = null) => {
+    const f = fils.get(m.filament_id);
+    const o = fils.get(m.role === 'ana' ? own : m.own);
+    return { key: keyOf(m), filament_id: m.filament_id || null, role: m.role, grams: m.grams, name: f ? colorName(f) : 'Filament seçilmedi', color_hex: f ? f.color_hex : null, own_id: (m.role === 'ana' ? own : m.own || m.filament_id) || null, own_name: o && o !== f ? colorName(o) : null };
+  };
+  // Renk seçim listesinin satırları: aynı renk tek satır; total verilirse gramlar o toplama göre
+  function colorRows(mats, fils, own = null, total = null) {
+    const by = new Map();
+    for (const m of mats) by.set(keyOf(m), { ...m, grams: r2((by.has(keyOf(m)) ? by.get(keyOf(m)).grams : 0) + (Number(m.grams) || 0)) });
+    let list = [...by.values()];
+    if (list.some((m) => m.grams > 0)) list = list.filter((m) => m.grams > 0);
+    const sum = list.reduce((a, m) => a + m.grams, 0);
+    const k = total === null ? 1 : sum > 0 ? total / sum : 0;
+    return list.map((m) => colorOf({ ...m, grams: sum > 0 ? r2(m.grams * k) : total || 0 }, fils, own));
+  }
+  // Seçilen renkleri kayda uygular; filamentler var olmalı, anahtarlar kaydın kendi renklerinden olmalı
+  function painted(t, colors, opts) {
+    if (!Array.isArray(colors) || !colors.length) return t;
+    for (const c of colors) db.get('SELECT id FROM filaments WHERE id=?', [Number(c.filament_id) || 0]) || fail('Filament bulunamadı.');
+    return repaint(t, colors, opts) || fail('Renk listesi değişmiş. Pencereyi kapatıp yeniden açın.');
+  }
+  function paintJob(j, colors, opts) {
+    const x = painted(j, colors, opts);
+    if (x !== j) db.run('UPDATE print_jobs SET filament_id=?, materials=?, plates=? WHERE id=?', [x.filament_id, x.materials, x.plates, j.id]);
+    return x;
+  }
+  // Sipariş satırı: adet başına renkler
+  const itemColors = (it, fils = filamentMap()) => colorRows(matsOf(it), fils, it.filament_id, it.weight_g);
+  // Elle eklenen iş: ürünün kendisinin ve varyasyonlarının adet başına renkleri
+  function productColors({ product_id }) {
+    const p = db.get('SELECT * FROM products WHERE id=?', [product_id]) || fail('Ürün bulunamadı.');
+    const fils = filamentMap();
+    const one = (v) => {
+      const own = (v && v.filament_id) || p.filament_id;
+      const u = unitOf(p, v);
+      const split = materialSplit(u.p, own, u.v);
+      return { variant_id: v ? v.id : null, title: v ? v.name : p.name, colors: colorRows(matsOf({ filament_id: own, materials: split && JSON.stringify(split) }), fils, own, gramsOf(u.p)) };
+    };
+    return [...(isSeparate(p) ? [] : [one(null)]), ...db.all('SELECT * FROM product_variants WHERE product_id=? AND active=1 ORDER BY id', [p.id]).map(one)];
+  }
 
   // Ürünle saklanan dosya var mı (kartta "Bambu Studio'da aç" düğmesi)
   const hasFiles = (t) => `(${t}.stl_file IS NOT NULL OR INSTR(COALESCE(${t}.sliced,''), '"files":[{') > 0)`;
@@ -257,6 +301,7 @@ function createProduction(db, ctx) {
     const look = { fils: filamentMap(), track: settingsRaw().stock_tracking === '1', views: plateViews() };
     return db.all(`SELECT j.*, pr.name AS printer_name, pr.bed_x_mm, pr.bed_y_mm, pr.bed_z_mm, pr.filament_id AS printer_filament_id, pr.status AS printer_status,
         f.name AS filament_name, f.material AS filament_material,
+        CASE WHEN oi.id IS NOT NULL THEN oi.filament_id ELSE COALESCE((SELECT v.filament_id FROM product_variants v WHERE v.id=j.variant_id), pd.filament_id) END AS own_filament_id,
         oi.order_id, oi.variant_name, oi.qty AS item_qty, oi.produced_qty AS item_produced, o.order_no, o.ship_name, o.due_date, o.priority, o.status AS order_status,
         COALESCE(oi.product_id, j.product_id) AS dims_product_id, pd.width_mm, pd.depth_mm, pd.height_mm, pd.image AS product_image, pd.print_recipe, ${hasFiles('pd')} AS has_files,
         (SELECT COALESCE(SUM(-m.grams),0) FROM filament_movements m WHERE m.job_id=j.id AND m.kind='fire') AS fire_grams
@@ -281,7 +326,7 @@ function createProduction(db, ctx) {
     if (track && ACTIVE.includes(j.status)) {
       const need = new Map();
       for (const m of plan ? planMaterials(plan) : splitGrams(j.materials, j.filament_id, left.grams)) {
-        const id = (m.role === 'ana' && j.filament_id) || m.filament_id;
+        const id = m.filament_id || (m.role === 'ana' && j.filament_id);
         if (id) need.set(id, (need.get(id) || 0) + m.grams);
       }
       const g1 = (x) => String(Math.round(x * 10) / 10).replace('.', ',');
@@ -295,8 +340,11 @@ function createProduction(db, ctx) {
     const view = plan && {
       per: plan.per, current: plan.current, next: next && next.index, done: planDone(plan), total: plan.list.reduce((a, p) => a + p.need, 0),
       list: plan.list.map((p) => ({ index: p.index, label: plateLabel(p), image: p.image, minutes: p.minutes, grams: p.grams, need: p.need, done: p.log.length,
-        actual_grams: r2(p.log.reduce((a, l) => a + l.g, 0)), actual_minutes: p.log.reduce((a, l) => a + l.m, 0), colors: p.materials.map((m) => colorOf(m, fils)) })),
+        actual_grams: r2(p.log.reduce((a, l) => a + l.g, 0)), actual_minutes: p.log.reduce((a, l) => a + l.m, 0), colors: p.materials.map((m) => colorOf(m, fils, j.own_filament_id)) })),
     };
+    // Renk seçim listesi (0.32.0): çok tablalı işte kalan tablaların toplamı
+    const colors = plan ? colorRows(plan.list.flatMap((p) => p.materials.map((m) => ({ ...m, grams: (p.need - p.log.length) * m.grams }))).filter((m) => m.grams > 0), fils, j.own_filament_id)
+      : colorRows(matsOf(j), fils, j.own_filament_id, left.grams);
     // Ürünün baskı tarifi (0.17.0): okunur satırlar; iş farklı yazıcı/filamentle basılacaksa not düşülür
     // Başlamış işte başladığı andaki kopya gösterilir (0.18.0); sonradan değişen tarif eski işi değiştirmez
     const r = parseJson((j.status === 'sirada' ? j.print_recipe : j.recipe_snapshot) || 'null', null);
@@ -308,7 +356,7 @@ function createProduction(db, ctx) {
     const known = r && ACTIVE.includes(j.status) ? workshop.recipeOutcome({ product_id: j.dims_product_id, printer_id: j.printer_id, filament_id: j.filament_id }) : null;
     const shown = known ? { ...r, ...known } : r;
     const rv = r ? { summary: recipe.summary(r), lines: recipe.lines(r, rPrinter), result: shown.result, result_text: recipe.resultText(shown), notes } : null;
-    return { ...j, plates: undefined, plan: view, left_grams: left.grams, left_minutes: left.minutes, print_recipe: undefined, recipe_snapshot: undefined, recipe: rv, result_label: RESULTS[j.result] || null, reason_label: reasonLabel(j.defect_reason), filament_name: materialsLabel(j.materials, j.filament_name), multi: !!j.materials, kind_label: JOB_KINDS[j.kind], fit, warnings, est_grams: Math.round((total ? total.grams : j.grams_per * j.qty) * 10) / 10, est_minutes: total ? total.minutes : j.minutes_per * j.qty };
+    return { ...j, plates: undefined, plan: view, colors, left_grams: left.grams, left_minutes: left.minutes, print_recipe: undefined, recipe_snapshot: undefined, recipe: rv, result_label: RESULTS[j.result] || null, reason_label: reasonLabel(j.defect_reason), filament_name: materialsLabel(j.materials, j.filament_name), multi: !!j.materials, kind_label: JOB_KINDS[j.kind], fit, warnings, est_grams: Math.round((total ? total.grams : j.grams_per * j.qty) * 10) / 10, est_minutes: total ? total.minutes : j.minutes_per * j.qty };
   }
   const jobGet = (id) => jobsQuery('j.id=?', [id])[0] || fail('İş bulunamadı.');
   const nextPos = (printerId) => db.value(`SELECT COALESCE(MAX(position),0)+1 FROM print_jobs WHERE printer_id=? AND status='sirada'`, [printerId]);
@@ -322,6 +370,7 @@ function createProduction(db, ctx) {
   // Atanmayı bekleyen sipariş ürünleri: adet − üretilen − hattaki
   function pendingItems() {
     const views = plateViews();
+    const fils = filamentMap();
     return db.all(`SELECT oi.id AS item_id, oi.order_id, oi.name, oi.variant_name, oi.qty, oi.produced_qty, oi.weight_g, oi.print_minutes, oi.filament_id, oi.materials, oi.note, oi.product_id, oi.variant_id, oi.plates,
         f.name AS filament_name, o.order_no, o.ship_name, o.due_date, o.priority, o.status AS order_status, o.order_date,
         p.width_mm, p.depth_mm, p.height_mm, p.image AS product_image, ${hasFiles('p')} AS has_files,
@@ -329,7 +378,7 @@ function createProduction(db, ctx) {
       FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN products p ON p.id=oi.product_id LEFT JOIN filaments f ON f.id=oi.filament_id
       WHERE o.status NOT IN (${CLOSED_ORDER.map(() => '?').join(',')}) AND o.archived=0
       ORDER BY CASE WHEN o.priority='acil' THEN 0 ELSE 1 END, COALESCE(o.due_date,'9999-12-31'), o.id, oi.id`, CLOSED_ORDER)
-      .map((r) => ({ ...r, filament_name: materialsLabel(r.materials, r.filament_name), multi: !!r.materials, remaining: r.qty - r.produced_qty - r.line_qty }))
+      .map((r) => ({ ...r, filament_name: materialsLabel(r.materials, r.filament_name), multi: !!r.materials, colors: itemColors(r, fils), remaining: r.qty - r.produced_qty - r.line_qty }))
       .filter((r) => r.remaining > 0)
       .map((r) => ({ ...withPlateView(r, views), plates: undefined, plate_count: (platesOf(r.product_id, r.variant_id, r.filament_id, parseJson(r.plates || 'null', null)) || { list: [] }).list.length }));
   }
@@ -340,17 +389,18 @@ function createProduction(db, ctx) {
     if (!all) return null;
     const only = parseJson(it.plates || 'null', null);
     const p = db.get('SELECT sliced FROM products WHERE id=?', [it.product_id]);
-    return { ...plateChoice(all), separate: isSeparate(p), chosen: only || null, locked: remainingFor(it) !== it.qty };
+    return { ...plateChoice(all, it.filament_id), separate: isSeparate(p), chosen: only || null, locked: remainingFor(it) !== it.qty };
   }
-  function plateChoice(s) {
+  function plateChoice(s, own) {
     const fils = filamentMap();
-    return { per: s.per, list: s.list.map((p) => ({ index: p.index, label: plateLabel(p), image: p.image, grams: p.grams, minutes: p.minutes, colors: p.materials.map((m) => colorOf(m, fils)) })) };
+    return { per: s.per, list: s.list.map((p) => ({ index: p.index, label: plateLabel(p), image: p.image, grams: p.grams, minutes: p.minutes, colors: p.materials.map((m) => colorOf(m, fils, own)) })) };
   }
   // Stok / deneme baskısında ürünün tablaları (ayrı satılan üründe varyasyonlar seçilir, burası boş döner)
   function productPlates({ product_id, variant_id = null }) {
     const p = db.get('SELECT * FROM products WHERE id=?', [product_id]) || fail('Ürün bulunamadı.');
-    const s = isSeparate(p) ? null : platesOf(p.id, variant_id, p.filament_id);
-    return s ? plateChoice(s) : null;
+    const own = (variant_id && db.value('SELECT filament_id FROM product_variants WHERE id=? AND product_id=?', [variant_id, p.id])) || p.filament_id;
+    const s = isSeparate(p) ? null : platesOf(p.id, variant_id, own);
+    return s ? plateChoice(s, own) : null;
   }
   function board() {
     const printers = printersList();
@@ -363,8 +413,8 @@ function createProduction(db, ctx) {
   }
 
   // Sipariş ürününü yazıcıya ata (adet bölünebilir)
-  // plates: yalnız bu tablalar basılacak (tabla no listesi); verilmezse satırdaki seçim geçerlidir
-  function jobAssign({ item_id, printer_id, qty, plates = null }) {
+  // plates: yalnız bu tablalar basılacak (tabla no listesi); verilmezse satırdaki seçim geçerlidir. colors: bu işte değişen renkler
+  function jobAssign({ item_id, printer_id, qty, plates = null, colors = null }) {
     return db.tx(() => {
       let it = db.get('SELECT * FROM order_items WHERE id=?', [item_id]) || fail('Sipariş satırı bulunamadı.');
       const o = db.get('SELECT * FROM orders WHERE id=?', [it.order_id]);
@@ -388,6 +438,7 @@ function createProduction(db, ctx) {
       const id = db.run(`INSERT INTO print_jobs(printer_id, kind, order_item_id, product_id, title, qty, filament_id, grams_per, minutes_per, position, status, created_at, updated_at, materials, variant_id, plates)
         VALUES (?,?,?,?,?,?,?,?,?,?,'sirada',?,?,?,?,?)`,
       [p.id, 'siparis', it.id, it.product_id, it.name + (it.variant_name ? ` (${it.variant_name})` : ''), q, it.filament_id, it.weight_g, it.print_minutes, nextPos(p.id), ts, ts, it.materials || null, it.variant_id || null, planFor(it.product_id, it.variant_id, it.filament_id, q, parseJson(it.plates || 'null', null))]).lastId;
+      paintJob(db.get('SELECT * FROM print_jobs WHERE id=?', [id]), colors, { fresh: true });
       autoStatus(o.id, 'sirada', `Üretim hattına atandı: ${p.name} (otomatik)`);
       audit('is_ata', 'print_jobs', id, { order: o.order_no, item: it.name, qty: q, printer: p.name });
       return jobGet(id);
@@ -398,7 +449,7 @@ function createProduction(db, ctx) {
     if (Array.isArray(a.lines)) {
       const lines = a.lines.filter((l) => l && Number(l.qty) > 0);
       if (!lines.length) fail('Üretilecek en az bir ürün seçin.');
-      return db.tx(() => lines.map((l) => jobManual({ ...a, lines: null, variant_id: l.variant_id, qty: l.qty })));
+      return db.tx(() => lines.map((l) => jobManual({ ...a, lines: null, variant_id: l.variant_id, qty: l.qty, colors: l.colors })));
     }
     return db.tx(() => {
       const p = activePrinter(a.printer_id);
@@ -423,13 +474,14 @@ function createProduction(db, ctx) {
       const grams = empty(a.grams_per) ? (unit ? gramsOf(unit.p) : 0) : num(a.grams_per, 'Tahmini gram');
       const minutes = empty(a.minutes_per) ? (unit ? unit.p.print_minutes : 0) : Math.round(num(a.minutes_per, 'Tahmini süre'));
       const ts = nowTs();
-      // Ürün çok renkliyse ve gram elle değiştirilmediyse ürünün malzeme dağılımı işe kopyalanır
-      const split = product && empty(a.grams_per) ? materialSplit(unit.p, filamentId, unit.v) : null;
+      // Çok renkli ürünün malzeme dağılımı işe kopyalanır; gram elle yazılsa da toplam bu orana göre bölünür (0.32.0)
+      const split = product ? materialSplit(unit.p, filamentId, unit.v) : null;
       const id = db.run(`INSERT INTO print_jobs(printer_id, kind, order_item_id, product_id, title, qty, filament_id, grams_per, minutes_per, position, status, note, created_at, updated_at, materials, variant_id, plates)
         VALUES (?,?,NULL,?,?,?,?,?,?,?,'sirada',?,?,?,?,?,?)`,
       [p.id, kind, product ? product.id : null, title, q, filamentId, grams, minutes, nextPos(p.id), optStr(a.note), ts, ts, split ? JSON.stringify(split) : null, variant ? variant.id : null,
         // gram veya süre elle yazıldıysa ürünün tabla dökümü bu işe uymaz
         product && empty(a.grams_per) && empty(a.minutes_per) ? planFor(product.id, variant && variant.id, filamentId, q, part ? only : null) : null]).lastId;
+      paintJob(db.get('SELECT * FROM print_jobs WHERE id=?', [id]), a.colors, { fresh: true });
       audit('is_elle_ekle', 'print_jobs', id, { kind, title, qty: q, printer: p.name });
       return jobGet(id);
     });
@@ -638,7 +690,9 @@ function createProduction(db, ctx) {
     if (deduct_stock && settingsRaw().stock_tracking === '1') {
       const what = all ? (runs.length > 1 ? `kalan ${runs.length} tabla` : plateLabel(runs[0])) : plateLabel(runs[0]);
       const cancelled = o && ['iptal', 'iade'].includes(o.status) ? ' (iptal edilmiş sipariş)' : '';
-      consumeMaterials(JSON.stringify(all ? planMaterials(plan) : runs[0].materials), j.filament_id, g, 'tuketim', o && o.id, it && it.id,
+      // Her tabla kendi rengiyle basılır; işin ana filamenti yalnız tablada renk yoksa kullanılır
+      const mats = all ? planMaterials(plan) : runs[0].materials;
+      consumeMaterials(JSON.stringify(mats), mats.length ? null : j.filament_id, g, 'tuketim', o && o.id, it && it.id,
         `${o ? o.order_no : JOB_KINDS[j.kind]} — ${j.title}: ${what}${cancelled} (${printer})`, j.id);
     }
     const gs = share(g, runs.map((p) => p.grams), 2);
@@ -658,11 +712,21 @@ function createProduction(db, ctx) {
     finishOne(j, Math.round(logs.reduce((a, l) => a + l.g, 0) * 10) / 10, logs.reduce((a, l) => a + l.m, 0), false, ` (${printer}) — ${logs.length} tabla`, ts,
       [bad ? 'kusurlu' : res[0], bad ? bad.why : null, notes, photo]);
   }
+  // Basılan işin (tablada: birlikte basılan işlerin) renklerini düzeltir
+  function paintRunning(j0, colors, { all = false } = {}) {
+    if (!Array.isArray(colors) || !colors.length) return j0;
+    const jobs = j0.plate_id ? plateMembers(j0.plate_id, ['basiyor']) : [j0];
+    const jobOf = (c) => Number(c.job_id) || j0.id;
+    if (colors.some((c) => !jobs.some((j) => j.id === jobOf(c)))) fail('Renk listesi değişmiş. Pencereyi kapatıp yeniden açın.');
+    for (const j of jobs) paintJob(j, colors.filter((c) => jobOf(c) === j.id), { plate: all ? null : (planOf(j) || {}).current });
+    return runningJob(j0.id);
+  }
   // Bitir: gerçek gram ve süre (tablada toplam; işlere tahmini payına göre bölünür). result: sorunsuz | kusurlu (tablada bütün işlere yazılır)
   // Çok tablalı üründe yalnız basılan tablayı bitirir; all: kalan tablaların hepsini tek kayıtla bitirir.
-  function jobFinish({ id, grams, minutes, deduct_stock = true, result, reason, note, photo, all = false }) {
+  // colors: gerçekte başka renkle basılanlar ([{ job_id, key, filament_id }]; job_id verilmezse bu iş)
+  function jobFinish({ id, grams, minutes, deduct_stock = true, result, reason, note, photo, all = false, colors = null }) {
     return db.tx(() => {
-      const j0 = runningJob(id);
+      const j0 = paintRunning(runningJob(id), colors, { all });
       if (result === 'fire') fail('Fire, "Fire" düğmesiyle kaydedilir.');
       const res = outcome(result, { reason, note, photo });
       const g = num(grams, 'Gerçek filament');
@@ -690,9 +754,9 @@ function createProduction(db, ctx) {
   }
   // Fire: harcanan filament fire olarak bir kez düşer (siparişliyse siparişin gerçek maliyetine yazılır); iş(ler) yeniden basılmak üzere sıraya döner.
   // Başarısız deneme ayrı satır olarak saklanır (status='fire'): o denemenin tarifi, nedeni, notu ve fotoğrafı korunur.
-  function jobWaste({ id, grams, reason, note, photo }) {
+  function jobWaste({ id, grams, reason, note, photo, colors = null }) {
     return db.tx(() => {
-      const j0 = runningJob(id);
+      const j0 = paintRunning(runningJob(id), colors);
       const g = num(grams, 'Fire gramı');
       if (g <= 0) fail('Fire miktarı sıfırdan büyük olmalı.');
       const res = outcome('fire', { reason, note, photo });
@@ -703,11 +767,11 @@ function createProduction(db, ctx) {
       const gs = share(g, jobs.map((j) => j.grams_per * j.qty), 1);
       const ts = nowTs();
       jobs.forEach((j, i) => {
-        let fil = j.filament_id;
         // Çok tablalı işte yalnız basılan tabla fire olur; önceki tablalar durur
         const plan = planOf(j);
         const bad = plan && plan.list.find((p) => p.index === plan.current);
         let mats = bad ? JSON.stringify(bad.materials) : j.materials;
+        let fil = (bad && (mainOf(bad.materials) || {}).filament_id) || j.filament_id;
         const title = j.title + (bad ? ` — ${plateLabel(bad)}` : '');
         let orderId = null; let itemId = null; let prefix = JOB_KINDS[j.kind];
         if (j.order_item_id) {
@@ -763,6 +827,8 @@ function createProduction(db, ctx) {
   return {
     itemAttempt,
     itemPlates,
+    itemColors,
+    painted,
     read: {
       'printerCatalog.list': catalogList,
       'printers.list': printersList,
@@ -772,6 +838,7 @@ function createProduction(db, ctx) {
       'production.pending': pendingItems,
       'production.assignPlates': assignPlates,
       'production.productPlates': productPlates,
+      'production.productColors': productColors,
       'production.defects': () => Object.values(REASON).map(({ key, label }) => ({ key, label })),
       'production.workshop': workshop.record,
       'products.printHistory': workshop.productHistory,

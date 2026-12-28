@@ -490,6 +490,12 @@ table.t tfoot td { font-weight: 700; background: var(--surface-2); border-top: 1
 .pick-main>span:last-child{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .pick-row img,.pick-row .pp-no{width:46px;height:46px}
 .pick-qty{width:92px;flex:none}
+/* Baskı renkleri: satır başına bir renk (Ata, Elle iş ekle, Bitir, Fire, Üretildi) */
+.color-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;gap:2px 12px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.color-row .swatch{width:26px;height:26px}
+.color-row label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
+.color-row select{width:100%}
+.color-row small{color:var(--muted);font-weight:600}
 .sl-mode{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .sl-mode button{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 14px;border:1.5px solid var(--line-strong);border-radius:12px;background:var(--surface);color:inherit;font:inherit;cursor:pointer}
 .sl-mode button span{font-size:12.5px;color:var(--muted)}

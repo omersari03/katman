@@ -103,7 +103,7 @@ L.pages.uretim = async (view) => {
       <p class="muted small" id="asSum" aria-live="polite" style="margin:8px 0 14px"></p>` : '';
     const mf = L.form({
       title: `Yazıcıya ata — ${it.name}`, submit: 'Ata',
-      intro: `${fitMsg}${pick}<p class="muted small" style="margin-top:0">${L.esc(it.order_no)} · ${L.esc(it.ship_name || '')} — kalan ${it.remaining} adet. Adedi bölmek için bir kısmını atayın, kalanı başka yazıcıya verin.</p>`,
+      intro: `${fitMsg}${pick}<p class="muted small" style="margin-top:0">${L.esc(it.order_no)} · ${L.esc(it.ship_name || '')} — kalan ${it.remaining} adet. Adedi bölmek için bir kısmını atayın; kalanını başka yazıcıya veya başka renkle verin.</p>`,
       fields: [
         { name: 'printer_id', label: 'Yazıcı', type: 'select', options: printers.map((p) => [p.id, `${p.name} (${L.PRINTER_LABEL[p.status]})`]), value: printerId || printers[0].id, col: 'c8' },
         { name: 'qty', label: 'Adet', type: 'number', value: it.remaining, col: 'c4' },
@@ -112,15 +112,18 @@ L.pages.uretim = async (view) => {
         if (!Number.isInteger(v.qty) || v.qty <= 0) { L.toast('Adet geçersiz.', 'error'); return false; }
         const plates = pl && !pl.locked ? L.pickRead(root).map((x) => x.id) : null;
         if (plates && !plates.length) { L.toast('Üretilecek en az bir ürün işaretleyin.', 'error'); return false; }
-        const j = await L.call('jobs.assign', { item_id: it.item_id, printer_id: Number(v.printer_id), qty: v.qty, plates });
+        const j = await L.call('jobs.assign', { item_id: it.item_id, printer_id: Number(v.printer_id), qty: v.qty, plates, colors: box.read() });
         L.toast(`${j.title} × ${j.qty} → ${j.printer_name}`, 'success');
         if (j.warnings.length) L.toast(j.warnings[0], 'warn', 6000);
         reload();
       },
     });
+    const box = L.colorBox(mf.root, 'qty', filaments, { title: 'Hangi renkle basılacak?', unit: (g) => `${L.num(g, 1)} g / adet` });
+    if (!pl) box.draw([{ id: 0, title: it.name, colors: it.colors }]);
     if (pl) L.pickBind(mf.root, () => {
       const on = new Set(L.pickRead(mf.root).map((x) => x.id));
       const list = pl.list.filter((x) => on.has(x.index));
+      box.draw([{ id: 0, title: it.name, colors: L.mergeColors(list, pl.per) }]);
       const g = list.reduce((a, x) => a + x.grams, 0); const min = list.reduce((a, x) => a + x.minutes, 0);
       L.$('#asSum', mf.root).textContent = pl.locked ? 'Bu satırın bir kısmı üretildi veya hatta olduğu için seçim değiştirilemez.'
         : !list.length ? 'Üretilecekleri işaretleyin.'
@@ -179,12 +182,7 @@ L.pages.uretim = async (view) => {
     L.toast('Tabla oluşturuldu.', 'success');
     reload();
   };
-  // Tablanın tamamı için tek "iş" (Bitir / Fire formlarında toplam değerler)
-  const plateJob = (pid) => {
-    const list = printers.flatMap((p) => p.jobs).filter((x) => x.plate_id === pid);
-    const first = list[0];
-    return { ...first, title: `Tabla (${list.length} iş: ${list.map((x) => x.title).join(', ')})`, qty: list.reduce((a, x) => a + x.qty, 0), est_grams: Math.round(list.reduce((a, x) => a + x.est_grams, 0) * 10) / 10, est_minutes: list.reduce((a, x) => a + x.est_minutes, 0), filament_id: (list.find((x) => x.filament_id) || {}).filament_id || null, kind: list.some((x) => x.kind === 'siparis') ? 'siparis' : first.kind, plate: true };
-  };
+  const plateJob = (pid) => L.plateJob(printers.flatMap((p) => p.jobs).filter((x) => x.plate_id === pid));
 
   // Ürünün dosyasını Bambu Studio'da aç: bekleyen ürün (data-bitem) ve yazıcıdaki iş (data-bjob)
   L.$$('[data-bitem], [data-bjob]', view).forEach((b) => { b.onclick = (e) => {
@@ -289,8 +287,21 @@ function jobCard(j, inPlate = false) {
     : `<button class="btn sm primary" data-act="start" data-job="${j.id}">${multi ? `Tabla ${j.plan.next} başlat` : 'Başlat'}</button><button class="btn sm ghost icon" data-act="up" data-job="${j.id}" title="Yukarı">↑</button><button class="btn sm ghost icon" data-act="down" data-job="${j.id}" title="Aşağı">↓</button>${j.qty > 1 && !(multi && j.plan.done) ? `<button class="btn sm ghost" data-act="split" data-job="${j.id}" title="Adedi böl">Böl</button>` : ''}<button class="btn sm ghost" data-act="move" data-job="${j.id}" title="Başka yazıcıya taşı">Taşı</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`}${j.has_files ? L.bambu.button(`data-bjob="${j.id}"`, j.title) : ''}</div></div>`;
 }
 
+// Tablanın tamamı için tek "iş" (Bitir / Fire pencerelerinde toplam değerler; members: tabladaki işler)
+L.plateJob = (list) => {
+  const first = list[0];
+  return { ...first, members: list, title: `Tabla (${list.length} iş: ${list.map((x) => x.title).join(', ')})`, qty: list.reduce((a, x) => a + x.qty, 0), est_grams: Math.round(list.reduce((a, x) => a + x.est_grams, 0) * 10) / 10, est_minutes: list.reduce((a, x) => a + x.est_minutes, 0), filament_id: (list.find((x) => x.filament_id) || {}).filament_id || null, kind: list.some((x) => x.kind === 'siparis') ? 'siparis' : first.kind, plate: true };
+};
+// Bitir / Fire penceresinin renk listesi: tabladaki her iş ayrı; çok tablalı üründe yalnız basılan tabla (all: kalanların hepsi)
+const jobColorGroups = (j, all = false) => {
+  const part = L.planCurrent(j);
+  if (part && !all) return [{ id: j.id, title: part.label, colors: part.colors }];
+  return (j.members || [j]).map((x) => ({ id: x.id, title: `${x.title} × ${x.qty}`, colors: x.colors }));
+};
+const jobColorPicks = (box) => box.read().map(({ group, key, filament_id }) => ({ job_id: group, key, filament_id }));
+
 L.jobFinish = async (j, done) => {
-  const defect = await L.defectFields('Kusurun nedeni');
+  const [defect, filaments] = await Promise.all([L.defectFields('Kusurun nedeni'), L.call('filaments.list')]);
   const elapsed = j.started_at ? Math.max(1, Math.round((Date.now() - new Date(j.started_at.replace(' ', 'T')).getTime()) / 60000)) : null;
   // Çok tablalı üründe yalnız basılan tabla biter; istenirse kalanların hepsi tek kayıtla
   const part = L.planCurrent(j);
@@ -298,21 +309,21 @@ L.jobFinish = async (j, done) => {
   const est = part ? { grams: part.grams, minutes: part.minutes } : { grams: j.est_grams, minutes: j.est_minutes };
   const m = L.form({
     title: part ? `Tablayı bitir — ${j.title} · ${part.label}` : `Bitir — ${j.title} × ${j.qty}`, submit: 'Bitti olarak kaydet',
-    intro: part ? `<p class="muted small" style="margin-top:0">${L.esc(part.label)} için yazıcının gösterdiği gerçek değerleri girin; filament bu tablanın kendi renklerinden (${part.colors.map((c) => `${L.esc(c.name)} ${L.num(c.grams, 1)} g`).join(', ')}) bir kez düşer. ${left > 1 ? `Sonra iş sıranın başına döner, geriye ${left - 1} tabla kalır.` : `Bu son tabla: iş biter${j.kind === 'siparis' ? ', siparişte ürün "Üretildi" olur' : j.kind === 'stok' ? ' ve ürün rafa girer' : ''}.`} Tahmin: ${L.num(est.grams, 1)} g · ${L.minutes(est.minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>` : `<p class="muted small" style="margin-top:0">Dilimleyicinin veya yazıcının gösterdiği gerçek değerleri girin. ${j.plate ? 'Tablanın toplam gramını ve süresini girin; işlere tahmini paylarına göre bölünür. Seçtiğiniz sonuç tabladaki bütün işlere yazılır. ' : ''}${j.kind === 'siparis' ? 'Siparişte bu adetler "Üretildi" olarak kaydedilir ve filament' : j.kind === 'stok' ? 'Basılan ürünler rafa (hazır ürün stoğuna) girer ve filament' : 'Filament'} stoktan bir kez düşer. Tahmin: ${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>`,
+    intro: part ? `<p class="muted small" style="margin-top:0">${L.esc(part.label)} için yazıcının gösterdiği gerçek değerleri girin; filament aşağıda seçili renklerden bir kez düşer. ${left > 1 ? `Sonra iş sıranın başına döner, geriye ${left - 1} tabla kalır.` : `Bu son tabla: iş biter${j.kind === 'siparis' ? ', siparişte ürün "Üretildi" olur' : j.kind === 'stok' ? ' ve ürün rafa girer' : ''}.`} Tahmin: ${L.num(est.grams, 1)} g · ${L.minutes(est.minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>` : `<p class="muted small" style="margin-top:0">Dilimleyicinin veya yazıcının gösterdiği gerçek değerleri girin. ${j.plate ? 'Tablanın toplam gramını ve süresini girin; işlere tahmini paylarına göre bölünür. Seçtiğiniz sonuç tabladaki bütün işlere yazılır. ' : ''}${j.kind === 'siparis' ? 'Siparişte bu adetler "Üretildi" olarak kaydedilir ve filament' : j.kind === 'stok' ? 'Basılan ürünler rafa (hazır ürün stoğuna) girer ve filament' : 'Filament'} stoktan bir kez düşer. Tahmin: ${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>`,
     fields: [
       { name: 'grams', label: part ? 'Gerçek filament' : 'Gerçek filament (toplam)', type: 'number', suffix: 'g', placeholder: L.num(est.grams, 1), col: 'c6' },
       { name: 'minutes', label: part ? 'Gerçek baskı süresi' : 'Gerçek baskı süresi (toplam)', type: 'number', suffix: 'dk', placeholder: String(est.minutes), col: 'c6' },
       ...(left > 1 ? [{ name: 'all', label: `Kalan ${left} tablanın hepsi basıldı; toplamlarını tek kayıtla gireceğim`, type: 'check', value: false }] : []),
       L.RESULT_FIELD,
       ...defect,
-      { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!j.filament_id || !!(part && part.colors.some((c) => c.filament_id)) },
+      { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: jobColorGroups(j).some((g) => g.colors.some((c) => c.filament_id)) },
     ],
     onSubmit: async (v) => {
       if (!(v.grams > 0)) { L.toast('Gerçek filament miktarını girin.', 'error'); return false; }
       if (!(v.minutes > 0)) { L.toast('Gerçek baskı süresini girin.', 'error'); return false; }
       if (!v.result) { L.toast('Baskı sonucunu seçin.', 'error'); return false; }
       if (v.result === 'kusurlu' && !v.reason) { L.toast('Kusurun nedenini seçin.', 'error'); return false; }
-      const r = await L.call('jobs.finish', { id: j.id, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, result: v.result, reason: v.reason, note: v.note, photo: v.photo, ...(part ? { all: !!v.all } : {}) });
+      const r = await L.call('jobs.finish', { id: j.id, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, result: v.result, reason: v.reason, note: v.note, photo: v.photo, colors: jobColorPicks(box), ...(part ? { all: !!v.all } : {}) });
       const next = r.plan && r.status !== 'bitti' && r.plan.list.find((p) => p.index === r.plan.next);
       L.toast(next ? `${part.label} bitti. Sırada: ${next.label} (${r.plan.done}/${r.plan.total})` : `Bitti: ${j.title} × ${j.qty}`, 'success');
       done();
@@ -320,14 +331,18 @@ L.jobFinish = async (j, done) => {
   });
   L.bindResultPhoto(m.root);
   L.bindResultReason(m.root);
+  const box = L.colorBox(m.root, 'minutes', filaments, { title: 'Hangi renkle basıldı?', unit: (g) => `≈ ${L.num(g, 1)} g` });
+  box.draw(jobColorGroups(j));
+  L.colorDeduct(box, m.root);
   const all = L.$('[name=all]', m.root);
   if (all) all.addEventListener('change', () => {
+    box.draw(jobColorGroups(j, all.checked));
     L.$('[name=grams]', m.root).placeholder = L.num(all.checked ? j.left_grams : est.grams, 1);
     L.$('[name=minutes]', m.root).placeholder = String(all.checked ? j.left_minutes : est.minutes);
   });
 };
 L.jobWaste = async (j, done) => {
-  const defect = await L.defectFields('Neden');
+  const [defect, filaments] = await Promise.all([L.defectFields('Neden'), L.call('filaments.list')]);
   const part = L.planCurrent(j);
   const m = L.form({
   title: `Fire / başarısız baskı — ${j.title}${part ? ` · ${part.label}` : ''}`, submit: 'Fireyi kaydet',
@@ -339,12 +354,14 @@ L.jobWaste = async (j, done) => {
   onSubmit: async (v) => {
     if (!(v.grams > 0)) { L.toast('Fire gramını girin.', 'error'); return false; }
     if (!v.reason) { L.toast('Fire nedenini seçin.', 'error'); return false; }
-    await L.call('jobs.waste', { id: j.id, grams: v.grams, reason: v.reason, note: v.note, photo: v.photo });
+    await L.call('jobs.waste', { id: j.id, grams: v.grams, reason: v.reason, note: v.note, photo: v.photo, colors: jobColorPicks(box) });
     L.toast('Fire kaydedildi; iş sıraya döndü.', 'success');
     done();
   },
   });
   L.bindResultPhoto(m.root);
+  const box = L.colorBox(m.root, 'grams', filaments, { title: 'Hangi renkle basıldı?', unit: (g) => `≈ ${L.num(g, 1)} g` });
+  box.draw(jobColorGroups(j));
 };
 
 L.manualJob = async (printers, filaments, done) => {
@@ -362,15 +379,16 @@ L.manualJob = async (printers, filaments, done) => {
       { name: 'qty', label: 'Adet', type: 'number', value: 1, col: 'c4' },
       { name: 'grams_per', label: 'Tahmini gram / adet', type: 'number', suffix: 'g', col: 'c4' },
       { name: 'minutes_per', label: 'Tahmini süre / adet', type: 'number', suffix: 'dk', col: 'c4' },
-      { name: 'filament_id', label: 'Filament', type: 'select', options: [['', '— Üründen / yok —'], ...filaments.filter((f) => f.active).sort(L.filamentSort).map((f) => L.filamentOption(f))] },
+      { name: 'filament_id', label: 'Filament', type: 'select', options: [['', '— Seçilmedi —'], ...filaments.filter((f) => f.active).sort(L.filamentSort).map((f) => L.filamentOption(f))] },
       { name: 'note', label: 'Not' },
     ],
     onSubmit: async (v) => {
       if (!Number.isInteger(v.qty) || v.qty <= 0) { L.toast('Adet geçersiz.', 'error'); return false; }
       const picks = kind ? L.pickRead(m.root) : null;
       if (picks && !picks.length) { L.toast('Üretilecek en az bir ürün işaretleyin.', 'error'); return false; }
-      const r = await L.call('jobs.manual', { ...v, printer_id: Number(v.printer_id), product_id: v.product_id ? Number(v.product_id) : null, variant_id: !kind && v.product_id && v.variant_id ? Number(v.variant_id) : null, filament_id: v.filament_id ? Number(v.filament_id) : null,
-        ...(kind === 'urun' ? { lines: picks.map((x) => ({ variant_id: x.id, qty: x.qty })), title: '', grams_per: null, minutes_per: null } : kind === 'tabla' ? { plates: picks.map((x) => x.id) } : {}) });
+      const colors = box.read();
+      const r = await L.call('jobs.manual', { ...v, printer_id: Number(v.printer_id), product_id: v.product_id ? Number(v.product_id) : null, variant_id: !kind && v.product_id && v.variant_id ? Number(v.variant_id) : null, filament_id: !v.product_id && v.filament_id ? Number(v.filament_id) : null, colors: kind === 'urun' ? null : colors,
+        ...(kind === 'urun' ? { lines: picks.map((x) => ({ variant_id: x.id, qty: x.qty, colors: colors.filter((c) => c.group === x.id) })), title: '', grams_per: null, minutes_per: null } : kind === 'tabla' ? { plates: picks.map((x) => x.id) } : {}) });
       const jobs = Array.isArray(r) ? r : [r];
       L.toast(`Sıraya eklendi: ${jobs.map((j) => j.title).join(', ')} → ${jobs[0].printer_name}`, 'success');
       const warn = jobs.find((j) => j.warnings.length);
@@ -387,11 +405,29 @@ L.manualJob = async (printers, filaments, done) => {
   pickBox.className = 'c12';
   vField.after(pickBox);
   const fieldOf = (n) => L.$(`[name=${n}]`, m.root).closest('.field');
-  const fillVariants = () => {
+  // Ürün seçilince filament alanının yerini ürünün renk listesi alır
+  const box = L.colorBox(m.root, 'filament_id', filaments, { title: 'Hangi renkle basılacak?', unit: (g) => `${L.num(g, 1)} g / adet` });
+  let sets = []; // ürünün ve varyasyonlarının renkleri
+  let plates = null; // tek ürünün tablaları
+  const drawColors = () => {
+    const on = new Set([...pickBox.querySelectorAll('[data-pid]:checked')].map((b) => Number(b.dataset.pid)));
+    const vid = Number(vSel.value) || null;
+    box.draw(kind === 'tabla' ? [{ id: vid || 0, title: vid ? vSel.selectedOptions[0].textContent : pSel.selectedOptions[0].textContent, colors: L.mergeColors(plates.list.filter((x) => on.has(x.index)), plates.per) }]
+      : sets.filter((s) => (kind === 'urun' ? on.has(s.variant_id) : s.variant_id === vid)).map((s) => ({ id: s.variant_id || 0, title: s.title, colors: s.colors })));
+  };
+  const fillVariants = async () => {
     const pr = products.find((x) => x.id === Number(pSel.value));
     const vs = pr ? pr.variants || [] : [];
     vSel.innerHTML = `<option value="">— Ana ürün —</option>${vs.map((v) => `<option value="${v.id}">${L.esc(v.name)}</option>`).join('')}`;
+    fieldOf('filament_id').hidden = !!pr;
+    sets = [];
+    box.draw([]);
     fillPlates(pr);
+    if (!pr) return;
+    const got = await L.call('production.productColors', { product_id: pr.id });
+    if (Number(pSel.value) !== pr.id || !pickBox.isConnected) return;
+    sets = got;
+    drawColors();
   };
   const fillPlates = async (pr) => {
     const items = L.plateRows(pr);
@@ -400,15 +436,18 @@ L.manualJob = async (printers, filaments, done) => {
     vField.hidden = !pr || !(pr.variants || []).length || !!kind;
     // Her ürünün adedi, gramı ve süresi kendi satırından gelir
     ['title', 'qty', 'grams_per', 'minutes_per'].forEach((n) => { fieldOf(n).hidden = kind === 'urun'; });
-    if (kind) { L.pickBind(pickBox); return; }
+    if (kind) { L.pickBind(pickBox, drawColors); return; }
     if (!pr || pr.plate_count < 2) return;
     const pl = await L.call('production.productPlates', { product_id: pr.id, variant_id: Number(vSel.value) || null });
     if (!pl || Number(pSel.value) !== pr.id || !pickBox.isConnected) return;
     kind = 'tabla';
+    plates = pl;
     pickBox.innerHTML = `<div class="section-title" style="margin-top:0">Hangi tablalar basılsın?</div>${L.pickList(pl.list.map((x) => ({ id: x.index, no: x.index, image: x.image, title: x.label, sub: `${L.num(x.grams, 1)} g · ${x.minutes ? L.minutes(x.minutes) : 'süre yok'}`, checked: true })))}<p class="muted small" data-part style="margin:6px 0 0" hidden>Ürünün yalnız bir kısmı basılıyor: iş "Deneme baskısı" olarak eklenir, bitince rafa hazır ürün girmez.</p>`;
-    L.pickBind(pickBox, () => { const n = L.pickRead(pickBox).length; L.$('[data-part]', pickBox).hidden = n === 0 || n === pl.list.length; });
+    L.pickBind(pickBox, () => { const n = L.pickRead(pickBox).length; L.$('[data-part]', pickBox).hidden = n === 0 || n === pl.list.length; drawColors(); });
   };
   pSel.addEventListener('change', fillVariants);
+  // Çok tablalı üründe tablaların rengi varyasyona göre değişir
+  vSel.addEventListener('change', () => { const pr = products.find((x) => x.id === Number(pSel.value)); if (kind === 'tabla') fillPlates(pr); else drawColors(); });
   fillVariants();
   return m;
 };
@@ -458,10 +497,11 @@ L.openPrinter = async (id, onChange) => {
     L.$$('[data-st]', root).forEach((b) => { b.onclick = async () => { if (b.dataset.st === p.status) return; await L.call('printers.setStatus', { id: p.id, status: b.dataset.st }); reload(); }; });
     L.$('#editPrinter', root).onclick = () => L.printerForm(p, reload);
     L.$('#delPrinter', root).onclick = () => L.deleteRecord('printers', p.id, { onDone: () => m.close(), alt: p.active ? { label: 'Kullanımdan kaldır', run: async () => { await L.call('printers.save', { ...p, active: 0 }); L.toast('Yazıcı kullanımdan kaldırıldı; üretim hattında görünmez.', 'success'); } } : null });
+    const running = () => (p.running.length > 1 ? L.plateJob(p.running) : p.current);
     const cf = L.$('#curFinish', root);
-    if (cf) cf.onclick = () => L.jobFinish(p.current, reload);
+    if (cf) cf.onclick = () => L.jobFinish(running(), reload);
     const cw = L.$('#curWaste', root);
-    if (cw) cw.onclick = () => L.jobWaste(p.current, reload);
+    if (cw) cw.onclick = () => L.jobWaste(running(), reload);
   };
   draw();
 };

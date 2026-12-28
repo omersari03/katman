@@ -134,6 +134,14 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 - Dosya geçici adla yazılır, özeti doğrulanınca yerine alınır. Hiçbir şey silinmez: değişen dosyanın eskisi "Eski sürümler"e gider. Kullanıcının o klasöre koyduğu dosyaların üstüne yazılmaz.
 - Klasör yoksa (Drive kapalı, disk takılı değil) 5 dakikada bir yeniden denenir; ayrıca 6 saatte bir tam denetim yapılır.
 
+## Baskı renkleri (`src/main/jobcolors.js`)
+- İşin rengi, işin kendi kopyasında değişir: `print_jobs.filament_id`, `materials` ve çok tablalı işte `plates[].materials`. Ürün ve `order_items` satırı değişmez.
+- Değişen ek renk veya destek, üründeki filamentini `own` alanında taşır. Ana rengin tanımlı filamenti sipariş satırından veya üründen okunur (`own_filament_id`).
+- Ekranla konuşma: her renk satırının `key` değeri `rol|üründeki filament|şu anki filament`; `jobs.assign / manual / finish / waste` ve `orders.produce / waste` işlemleri `colors: [{ key, filament_id }]` alır. Tablada birlikte basılan işlerde `job_id` de gönderilir. Bilinmeyen anahtar bütün işlemi geri alır.
+- Çok tablalı işte seçim yalnız basılan tablaya (`all` ile kalan tablalara) yazılır. Bütün tablalarda aynı olan renk işin kendisine de geçer.
+- Ayrılan gram sipariş satırının renginde durur; hattaki iş başka renkteyse o işin gramı seçilen renge taşınır (`filamentsList`).
+- Ekran: `src/renderer/js/jobcolors.js` (`L.colorBox`) bütün pencerelerde ortaktır.
+
 ## Ekranın geri getirilmesi (`src/main/windowguard.js`)
 - `render-process-gone` ve `did-fail-load` olaylarında pencere 0,3 / 2 / 6 sn aralıklarla yeniden yüklenir; iki dakika içinde dördüncü kapanışta `askReload` Windows penceresiyle sorar. Pencere saatin yanına gizliyse soru sorulmaz, açılınca (`showWindow`) yeniden yüklenir.
 - Yeniden yüklenen sayfa `?yeniden=1` (bellek azsa `bellek`) ile açılır; `app.js` açıklamayı gösterir. İlk kapanışta kalınan sayfaya, sonrakilerde ana sayfaya dönülür.
@@ -173,7 +181,7 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 
 ## Dosya yapısı
 ```
-src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, slicer.js (dilimleme), slicerview.js (Bambu Studio'da açma), barcode.js (ürün barkodu), windowguard.js (ekranı geri getirme), cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
+src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, slicer.js (dilimleme), slicerview.js (Bambu Studio'da açma), barcode.js (ürün barkodu), windowguard.js (ekranı geri getirme), jobcolors.js (baskı renkleri), cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
 src/renderer/  index.html, app.css, js/core.js (yardımcılar, modal, tablo, router), js/app.js, js/charts.js, js/print.js, js/stlview.js, js/pages/*.js
 src/kopru/     Cloudflare'e kurulan aracı sunucu (worker.mjs)
 src/phone/     telefon: link.js (şifreli konuşma), phone.js (köprü), phone.css (düzen), giris.* (QR sayfası), sw.js (iPhone'da ekranları saklanan kopyadan açar)

@@ -5,6 +5,7 @@ const { computeUnitCost, priceAnalysis, fixedCosts, overheadHour } = require('./
 const { densityFor } = require('./stl');
 const recipe = require('./recipe');
 const { clean: slicedClean, jobPlates, onePlate, pickedPlates } = require('./sliced');
+const { matsOf } = require('./jobcolors');
 const { reasonLabel } = require('./workshop');
 const market = require('./market');
 const barcode = require('./barcode');
@@ -162,13 +163,24 @@ function createServices(db) {
         if (m && m.filament_id) extra[m.filament_id] = (extra[m.filament_id] || 0) + (it.qty - it.produced_qty) * Number(m.grams || 0);
       }
     }
-    // Çok tablalı işte basılmış tablaların filamenti stoktan düşmüştür; aynı gram rezervde ikinci kez beklemez
-    for (const j of db.all(`SELECT qty, plates FROM print_jobs WHERE plates IS NOT NULL AND order_item_id IS NOT NULL AND status IN ('sirada','basiyor')`)) {
-      const plan = parseJson(j.plates, null) || { per: 1, list: [] };
+    // Üretim hattındaki işler. Rezerv sipariş satırının tanımlı renginde durur: basılmış tablanın gramı stoktan düştüğü için
+    // oradan çıkar; başka renkle basılacak işin gramı tanımlı renkten o renge geçer (0.32.0).
+    const add = (id, g) => { if (id) extra[id] = (extra[id] || 0) + g; };
+    for (const j of db.all(`SELECT j.qty, j.filament_id, j.materials, j.plates, oi.filament_id AS own_id, oi.weight_g FROM print_jobs j JOIN order_items oi ON oi.id=j.order_item_id JOIN orders o ON o.id=oi.order_id
+        WHERE j.status IN ('sirada','basiyor') AND o.status NOT IN ('iptal','iade','teslim','kargoda')`)) {
+      const plan = parseJson(j.plates, null);
+      const move = (m, g) => { const own = m.role === 'ana' ? j.own_id : m.own || m.filament_id; if (own !== m.filament_id) { add(own, -g); add(m.filament_id, g); } };
+      if (!plan) {
+        for (const m of matsOf(j)) move(m, j.qty * (j.materials ? Number(m.grams) || 0 : j.weight_g));
+        continue;
+      }
       for (const p of plan.list) {
-        // Rezerv sipariş adedine göredir; takımdan fazla ürün çıkıyorsa tablanın yalnız bu adede düşen payı azalır
-        const share = p.log.length * (j.qty / (plan.per * p.need));
-        for (const m of p.materials) if (m.filament_id) extra[m.filament_id] = (extra[m.filament_id] || 0) - share * m.grams;
+        // Rezerv sipariş adedine göredir; takımdan fazla ürün çıkıyorsa tablanın yalnız bu adede düşen payı sayılır
+        const share = j.qty / (plan.per * p.need);
+        for (const m of p.materials) {
+          add(m.role === 'ana' ? j.own_id : m.own || m.filament_id, -p.log.length * share * m.grams);
+          move(m, (p.need - p.log.length) * share * m.grams);
+        }
       }
     }
     return rows.map((f) => {
@@ -1093,7 +1105,7 @@ function createServices(db) {
         (SELECT COALESCE(SUM(j.qty),0) FROM print_jobs j WHERE j.order_item_id=oi.id AND j.status IN ('sirada','basiyor')) AS line_qty,
         (SELECT COALESCE(SUM(m.qty),0) FROM product_stock_moves m WHERE m.product_id=oi.product_id AND m.variant_id IS oi.variant_id) AS rack_qty
       FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.id`, [id])
-      .map((i, _, all) => ({ ...i, cost_snapshot: parseJson(i.cost_snapshot, null), plates: production.itemPlates(i), product_image: (all.some((x) => x.variant_id) && (plateViews().get(i.variant_id) || {}).image) || i.product_image }));
+      .map((i, _, all) => ({ ...i, cost_snapshot: parseJson(i.cost_snapshot, null), plates: production.itemPlates(i), colors: production.itemColors(i), product_image: (all.some((x) => x.variant_id) && (plateViews().get(i.variant_id) || {}).image) || i.product_image }));
     const payments = db.all('SELECT p.*, a.name AS account_name FROM payments p JOIN accounts a ON a.id=p.account_id WHERE p.order_id=? ORDER BY p.paid_at, p.id', [id]);
     const history = db.all('SELECT * FROM order_status_history WHERE order_id=? ORDER BY id', [id])
       .map((h) => ({ ...h, from_label: STATUS_LABEL[h.from_status] || null, to_label: STATUS_LABEL[h.to_status] }));
@@ -1468,7 +1480,8 @@ function createServices(db) {
 
   // Kısmi üretim: üretilen adedi ve gerçek filament tüketimini kaydeder.
   // Sipariş ekranından "Üretildi". printer_id verilirse (0.20.0) baskı geçmişine sonucuyla birlikte bitmiş deneme olarak da yazılır.
-  function itemProduce({ item_id, qty, grams, deduct_stock = true, client_ref, printer_id, minutes, result, reason, note, photo }) {
+  // colors: tanımlı renginden başka renkle basıldıysa ([{ key, filament_id }]); sipariş satırı değişmez.
+  function itemProduce({ item_id, qty, grams, deduct_stock = true, client_ref, printer_id, minutes, result, reason, note, photo, colors = null }) {
     return db.tx(() => {
       if (client_ref && db.get('SELECT id FROM audit_logs WHERE action=? AND detail=?', ['uretim', JSON.stringify({ ref: client_ref })])) {
         return orderGet(db.value('SELECT order_id FROM order_items WHERE id=?', [item_id]));
@@ -1481,8 +1494,9 @@ function createServices(db) {
         fail(`Bu ürünün ${inLine} adedi üretim hattında (yazıcı sırasında). Elle en fazla ${Math.max(0, it.qty - it.produced_qty - inLine)} adet kaydedilebilir; hattaki işler "Bitir" ile kaydedilir.`);
       }
       const g0 = grams === undefined || grams === null || grams === '' ? Math.round(it.weight_g * q * 10) / 10 : num(grams, 'Gram');
-      const at = printer_id ? production.itemAttempt(it, { printer_id, qty: q, grams: g0, minutes, result, reason, note, photo }) : null;
-      const g = produceInTx(it, q, g0, { deduct: deduct_stock, jobId: at && at.id, label: at ? ` (${at.printer})` : '' });
+      const used = production.painted({ filament_id: it.filament_id, materials: it.materials }, colors);
+      const at = printer_id ? production.itemAttempt({ ...it, filament_id: used.filament_id, materials: used.materials }, { printer_id, qty: q, grams: g0, minutes, result, reason, note, photo }) : null;
+      const g = produceInTx(it, q, g0, { deduct: deduct_stock, filamentId: used.filament_id, materials: used.materials, jobId: at && at.id, label: at ? ` (${at.printer})` : '' });
       audit('uretim', 'order_items', item_id, client_ref ? { ref: client_ref } : { qty: q, grams: g });
       return orderGet(it.order_id);
     });
@@ -1522,14 +1536,16 @@ function createServices(db) {
   // Başarısız baskı: harcanan filament fire olarak stoktan düşer ve siparişin gerçek maliyetine yazılır.
   // Sipariş ekranından fire. printer_id verilirse (0.20.0) baskı geçmişine fire denemesi olarak da yazılır; neden listedeki anahtarlardan biri olmalıdır.
   // plate: çok tablalı üründe fire olan tabla; filament o tablanın renklerinden düşer (0.21.0).
-  function itemWaste({ item_id, grams, reason, printer_id, note, photo, plate }) {
+  function itemWaste({ item_id, grams, reason, printer_id, note, photo, plate, colors = null }) {
     return db.tx(() => {
-      const it = db.get('SELECT * FROM order_items WHERE id=?', [item_id]) || fail('Sipariş satırı bulunamadı.');
+      let it = db.get('SELECT * FROM order_items WHERE id=?', [item_id]) || fail('Sipariş satırı bulunamadı.');
       const g = num(grams, 'Fire gramı');
       if (g <= 0) fail('Fire miktarı sıfırdan büyük olmalı.');
       if (!str(reason)) fail('Fire nedeni zorunludur.');
       const pl = plate ? (production.itemPlates(it) || []).find((x) => x.index === Number(plate)) || fail('Tabla bulunamadı.') : null;
-      const mats = pl ? JSON.stringify(pl.materials) : it.materials;
+      const used = production.painted({ filament_id: it.filament_id, materials: pl ? JSON.stringify(pl.materials) : it.materials }, colors);
+      const mats = used.materials;
+      it = { ...it, filament_id: used.filament_id, materials: mats };
       if (!splitGrams(mats, it.filament_id, g).length) fail('Bu satıra filament tanımlı değil; fireyi Filament sayfasından kaydedin.');
       const o = db.get('SELECT order_no FROM orders WHERE id=?', [it.order_id]);
       const at = printer_id ? production.itemAttempt(pl ? { ...it, plate_label: pl.label, weight_g: pl.grams, print_minutes: pl.minutes, materials: mats } : it, { printer_id, qty: 1, grams: g, fire: true, reason, note, photo }) : null;

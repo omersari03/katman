@@ -52,6 +52,13 @@ Programı başka bir bilgisayara kurmak için aynı kurulum dosyasını orada da
 5. Yazıcı başlığına tıklayınca o yazıcının şu anki işi, sırası ve geçmişi açılır.
 Bitir, siparişe "Üretildi" yazar ve filamenti stoktan bir kez düşer. Ürün yazıcıya sığmıyorsa kartta kırmızı uyarı çıkar (engellemez).
 
+### Ürünü başka renkle basma
+Ürünün tanımlı rengi dışında bastığınızda rengi iki yerde seçebilirsiniz:
+- **Üretime verirken:** **Ata** veya **Elle iş ekle** penceresindeki "Hangi renkle basılacak?" listesinde. Aynı siparişi iki renge bölmek için önce bir kısmını, sonra kalanını ayrı renkle atayın.
+- **Bitirirken:** **Bitir** veya **Fire** penceresindeki "Hangi renkle basıldı?" listesinde. Birkaç ürün tek tablada basıldıysa her birinin rengi ayrı satırdır.
+
+Filament, seçtiğiniz renkten düşer; siparişin gerçekleşen maliyeti de onun fiyatıyla hesaplanır. Ürünün tanımlı rengi değişmez. Raftaki hazır ürünler renge göre ayrı sayılmaz.
+
 ### Yanlış kaydı silme
 Filament, müşteri, sipariş, ürün, yazıcı ve katalog modelinin penceresinde **Kalıcı sil** vardır. Kayıt hiç kullanılmadıysa onaydan sonra silinir; silmeden önce otomatik yedek alınır. Kullanıldıysa (sipariş, ödeme, stok hareketi, üretim) program silmez, nedenini ve yerine yapılabilecek işlemi (Pasife al, İptal + Arşivle) gösterir. Finans kayıtları silinmez, **İptal** edilir.
 

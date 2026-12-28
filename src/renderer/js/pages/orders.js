@@ -266,7 +266,7 @@ L.openOrder = async (id, onChange) => {
   const historyNote = (pf) => (pf ? 'Kayıt, üretim hattındaki gibi baskı geçmişine yazılır; danışman bundan öğrenir.' : 'Yazıcı eklenmediği için kayıt baskı geçmişine yazılamaz (Üretim → Yazıcılarım).');
   const produce = async (i) => {
     const pf = await printerField(i);
-    const defect = pf ? await L.defectFields('Kusurun nedeni') : [];
+    const [defect, filaments] = await Promise.all([pf ? L.defectFields('Kusurun nedeni') : [], L.call('filaments.list')]);
     const left = i.qty - i.produced_qty;
     const m = L.form({
       title: `Üretildi — ${i.name}`, submit: 'Kaydet',
@@ -277,18 +277,21 @@ L.openOrder = async (id, onChange) => {
         { name: 'grams', label: 'Gerçek filament (toplam)', type: 'number', suffix: 'g', col: 'c4', placeholder: L.num(i.weight_g * left, 1) },
         { name: 'minutes', label: 'Baskı süresi (isteğe bağlı)', type: 'number', suffix: 'dk', col: 'c4' },
         ...(pf ? [L.RESULT_FIELD, ...defect] : []),
-        { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: !!i.filament_id },
+        { name: 'deduct', label: 'Filament stoğundan düş', type: 'check', value: i.colors.some((c) => c.filament_id) },
       ],
       onSubmit: async (v) => {
         if (pf && !v.printer_id) { L.toast('Hangi yazıcıda basıldığını seçin.', 'error'); return false; }
         if (pf && !v.result) { L.toast('Baskı sonucunu seçin.', 'error'); return false; }
         if (v.result === 'kusurlu' && !v.reason) { L.toast('Kusurun nedenini seçin.', 'error'); return false; }
-        await reload(await L.call('orders.produce', { item_id: i.id, qty: v.qty, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, client_ref: L.uuid(),
+        await reload(await L.call('orders.produce', { item_id: i.id, qty: v.qty, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, client_ref: L.uuid(), colors: box.read(),
           ...(pf ? { printer_id: Number(v.printer_id), result: v.result, reason: v.result === 'kusurlu' ? v.reason : null, note: v.note, photo: v.photo } : {}) }));
         L.toast('Üretim kaydedildi.', 'success');
       },
     });
     if (pf) { L.bindResultPhoto(m.root); L.bindResultReason(m.root); }
+    const box = L.colorBox(m.root, 'minutes', filaments, { title: 'Hangi renkle basıldı?', unit: (g) => `${L.num(g, 1)} g / adet` });
+    box.draw([{ id: 0, title: i.name, colors: i.colors }]);
+    L.colorDeduct(box, m.root);
   };
   const fromRack = (i) => {
     const max = Math.min(i.rack_qty, i.qty - i.produced_qty - (i.line_qty || 0));
@@ -305,7 +308,7 @@ L.openOrder = async (id, onChange) => {
   };
   const waste = async (i) => {
     const pf = await printerField(i);
-    const defect = await L.defectFields('Neden');
+    const [defect, filaments] = await Promise.all([L.defectFields('Neden'), L.call('filaments.list')]);
     const m = L.form({
       title: `Fire / başarısız baskı — ${i.name}`, submit: 'Fireyi kaydet',
       intro: `<p class="muted small" style="margin-top:0">Harcanan filament stoktan düşer ve bu siparişin gerçek maliyetine eklenir. Yeniden basılan ürün için ayrıca "Üretildi" kaydı girin. ${historyNote(pf)}</p>`,
@@ -316,11 +319,16 @@ L.openOrder = async (id, onChange) => {
         if (pf && !v.printer_id) { L.toast('Hangi yazıcıda basıldığını seçin.', 'error'); return false; }
         if (!(v.grams > 0)) { L.toast('Fire gramını girin.', 'error'); return false; }
         if (!v.reason) { L.toast('Fire nedenini seçin.', 'error'); return false; }
-        await reload(await L.call('orders.waste', { item_id: i.id, grams: v.grams, reason: v.reason, note: v.note, plate: v.plate ? Number(v.plate) : null, ...(pf ? { printer_id: Number(v.printer_id), photo: v.photo } : {}) }));
+        await reload(await L.call('orders.waste', { item_id: i.id, grams: v.grams, reason: v.reason, note: v.note, plate: v.plate ? Number(v.plate) : null, colors: box.read(), ...(pf ? { printer_id: Number(v.printer_id), photo: v.photo } : {}) }));
         L.toast('Fire kaydedildi.', 'success');
       },
     });
     if (pf) L.bindResultPhoto(m.root);
+    const box = L.colorBox(m.root, 'grams', filaments, { title: 'Hangi renkle basıldı?', unit: (g) => `${L.num(g, 1)} g / adet` });
+    const plate = L.$('[name=plate]', m.root);
+    const draw = () => { const p = plate && i.plates.find((x) => String(x.index) === plate.value); box.draw([{ id: p ? p.index : 0, title: i.name, colors: p ? p.colors : i.colors }]); };
+    if (plate) plate.addEventListener('change', draw);
+    draw();
   };
   const payment = (kind) => L.form({
     title: kind === 'iade' ? 'Müşteriye para iadesi' : 'Tahsilat ekle', submit: 'Kaydet',

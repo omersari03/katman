@@ -93,7 +93,7 @@
   const PART = 512 * 1024; // dosyalar bu boyda parçalarla gönderilir
 
   // Kayıt değiştirmeyen işlemler. Yalnız bunların yanıtı telefonda saklanır veya telefondaki kopyadan verilir.
-  const READS = /^(?:meta\.statuses|dashboard|settings\.(?:get|preview)|categories\.list|accounts\.(?:list|movements)|transactions\.list|reports\.\w+|customers\.(?:list|get|findByPhone)|orders\.(?:list|get|cartTotals)|products\.(?:list|get|printHistory|recipeOutcome|recipeText|costPreview|skuSuggest|stock)|filaments\.(?:list|movements|printStats)|production\.(?:board|pending|productPlates|defects|workshop|fit)|printers\.(?:list|get|statuses)|printerCatalog\.list|market\.(?:meta|config|quote|products)|stl\.(?:params|riskParams)|\w+\.deleteCheck)$/;
+  const READS = /^(?:meta\.statuses|dashboard|settings\.(?:get|preview)|categories\.list|accounts\.(?:list|movements)|transactions\.list|reports\.\w+|customers\.(?:list|get|findByPhone)|orders\.(?:list|get|cartTotals)|products\.(?:list|get|printHistory|recipeOutcome|recipeText|costPreview|skuSuggest|stock)|filaments\.(?:list|movements|printStats)|production\.(?:board|pending|productPlates|productColors|defects|workshop|fit)|printers\.(?:list|get|statuses)|printerCatalog\.list|market\.(?:meta|config|quote|products)|stl\.(?:params|riskParams)|\w+\.deleteCheck)$/;
 
   /**
    * Kayıtlar değişmediği sürece aynı soru bilgisayara ikinci kez sorulmaz.

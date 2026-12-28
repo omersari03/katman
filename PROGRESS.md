@@ -1,5 +1,19 @@
 # İlerleme raporu
 
+## Sürüm 0.32.0 — Baskı rengi üretimde seçilir (28.12.2026)
+- **Eksik:** siparişten üretime verilen işte renk seçilemiyordu; ürün başka renkle basılsa da stok hep ürünün tanımlı renginden düşüyordu. Birden çok ürün tek tablada farklı renklerle basılınca da öyleydi.
+- **Üretime verirken seçim:** **Ata** ve **Elle iş ekle** pencerelerinde "Hangi renkle basılacak?" listesi. Ürünün rengiyle dolu gelir; her ürünün her rengi ayrı değiştirilir.
+- **Bitirirken düzeltme:** aynı liste **Bitir** ve **Fire** pencerelerinde "Hangi renkle basıldı?" olarak çıkar; siparişteki **Üretildi** ve **Fire** pencerelerinde de vardır.
+- Kart, "stok yetersiz" uyarısı, ayrılan gram, stok düşümü, siparişin gerçekleşen filament maliyeti ve baskı geçmişi seçilen renge göre olur. Ürünün ve sipariş satırının tanımlı rengi değişmez.
+- Çok tablalı üründe bitirirken seçilen renk yalnız o tablaya yazılır.
+- **Düzeltme:** Elle iş ekle'de seçilen filament yalnız ana renge ve dosyadaki bütün ürünlere birden uygulanıyordu. Artık her renk ayrı seçilir; gram elle yazılınca ek renklerin payı da korunur.
+- **Düzeltme:** birlikte basılan işler yazıcı penceresinden bitirilirken yalnız ilk işin adı ve gramı görünüyordu.
+- **Düzeltme:** iptal edilmiş siparişin çok tablalı işi, ayrılan gramı eksik gösterebiliyordu.
+- Kod: `src/main/jobcolors.js`, `src/renderer/js/jobcolors.js`. Veritabanı şeması değişmedi (21).
+- Denenenler (gerçek programda, örnek veriyle): Ata, iki işi tek tablada iki ayrı renkle bitirme, çok tablalı işte tabla tabla ve toplu bitirme, fire, yazıcı penceresinden bitirme, elle iş ekleme, siparişten Üretildi.
+- Sınırlar: raftaki hazır ürün renge göre ayrı sayılmaz. Daha önce yanlış renkten düşmüş gramlar kendiliğinden düzelmez; **Filament ve stok** sayfasından düzeltilir. Üretim föyü ürünün tanımlı rengini yazar.
+- Testler: `tests/jobcolors.test.js` (10). Toplam 377/377.
+
 ## Sürüm 0.31.1 — Beyaz ekran ve kayıt güvenliği (27.12.2026)
 - **Beyaz ekran:** pencerenin ekranı ayrı bir süreçtir. Bilgisayarın belleği bitince Windows'ta kapandı, ana program arka planda çalışmayı sürdürdü ve pencere bembeyaz kaldı; yeniden tıklamak aynı ölü pencereyi gösteriyordu. Artık ekran kendiliğinden, kalınan sayfada yeniden açılır (`src/main/windowguard.js`). Art arda kapanırsa program bir Windows penceresiyle nedenini söyler: **Yeniden dene / Programı kapat**.
 - **Neden:** Bambu Studio çok ayrıntılı bir modelde (1 milyonun üstünde üçgen) belleği bitirebiliyor; Windows o sırada programın ekran sürecini 0xE0000008 (bellek ayrılamadı) ile kapatıyor.
