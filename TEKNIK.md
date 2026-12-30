@@ -32,8 +32,8 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 ## Önemli iş kuralları
 1. Sipariş satırı, oluşturulduğu andaki fiyatı, maliyeti ve maliyet parametrelerini saklar. Sonradan yapılan fiyat değişiklikleri eski siparişi etkilemez.
 2. Teslimat adresi siparişe kopyalanır. Müşteri kartı değişse de eski siparişin adresi aynı kalır.
-3. Üretim durumu (satır bazında üretilen adet), ödeme durumu (ödemelerden hesaplanır) ve sipariş durumu birbirinden bağımsızdır.
-4. Geçersiz durum geçişleri engellenir: iptal edilen sipariş yeniden açılamaz, teslim edilen sipariş yalnızca iade edilebilir, teslimden önce iade değil iptal kullanılır.
+3. Ödeme durumu (ödemelerden hesaplanır) sipariş durumundan bağımsızdır. Üretilen adet ile sipariş durumu ise birlikte değişir (bkz. "Sipariş durumu ve üretim hattı").
+4. Geçersiz durum geçişleri engellenir: iptal edilen sipariş yeniden açılamaz, teslim edilen sipariş yalnızca iade edilebilir veya kargoya geri alınabilir, teslimden önce iade değil iptal kullanılır.
 5. Rezerve filament fiziksel stoktan düşülmez; açık siparişlerin üretilmemiş adetlerinden hesaplanır ve iptal edilince kendiliğinden serbest kalır. Gerçek tüketim, "Üretildi" kaydında stoktan bir kez düşer. Tüketilmiş malzeme iptal nedeniyle stoğa geri eklenmez.
 6. Negatif stok engellenir. Stok düzeltmesi ve firede açıklama zorunludur.
 7. Ciro, tahsilat, alacak, gider ve nakit ayrı kavramlardır. Transfer ve sermaye gelir değildir, sahip çekimi gider değildir. Stok ve makine alımları kâr hesabına girmez (tüketim maliyeti ve amortisman ile zaten sayılır).
@@ -91,8 +91,8 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 ## Önemli iş kuralları
 1. Sipariş satırı, oluşturulduğu andaki fiyatı, maliyeti ve maliyet parametrelerini saklar. Sonradan yapılan fiyat değişiklikleri eski siparişi etkilemez.
 2. Teslimat adresi siparişe kopyalanır. Müşteri kartı değişse de eski siparişin adresi aynı kalır.
-3. Üretim durumu (satır bazında üretilen adet), ödeme durumu (ödemelerden hesaplanır) ve sipariş durumu birbirinden bağımsızdır.
-4. Geçersiz durum geçişleri engellenir: iptal edilen sipariş yeniden açılamaz, teslim edilen sipariş yalnızca iade edilebilir, teslimden önce iade değil iptal kullanılır.
+3. Ödeme durumu (ödemelerden hesaplanır) sipariş durumundan bağımsızdır. Üretilen adet ile sipariş durumu ise birlikte değişir (bkz. "Sipariş durumu ve üretim hattı").
+4. Geçersiz durum geçişleri engellenir: iptal edilen sipariş yeniden açılamaz, teslim edilen sipariş yalnızca iade edilebilir veya kargoya geri alınabilir, teslimden önce iade değil iptal kullanılır.
 5. Rezerve filament fiziksel stoktan düşülmez; açık siparişlerin üretilmemiş adetlerinden hesaplanır ve iptal edilince kendiliğinden serbest kalır. Gerçek tüketim, "Üretildi" kaydında stoktan bir kez düşer. Tüketilmiş malzeme iptal nedeniyle stoğa geri eklenmez.
 6. Negatif stok engellenir. Stok düzeltmesi ve firede açıklama zorunludur.
 7. Ciro, tahsilat, alacak, gider ve nakit ayrı kavramlardır. Transfer ve sermaye gelir değildir, sahip çekimi gider değildir. Stok ve makine alımları kâr hesabına girmez (tüketim maliyeti ve amortisman ile zaten sayılır).
@@ -133,6 +133,14 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 - `src/main/drive.js`: seçilen klasöre `Kategori/Ürün/özgün dosya adı` düzeninde tek yönlü kopya. Google hesabı veya API'si kullanılmaz; klasörü buluta Masaüstü için Google Drive gönderir. Hangi dosyanın nereye yazıldığı veri klasöründeki `drive-yedegi.json` dosyasındadır, ad veya kategori değişince klasör taşınır.
 - Dosya geçici adla yazılır, özeti doğrulanınca yerine alınır. Hiçbir şey silinmez: değişen dosyanın eskisi "Eski sürümler"e gider. Kullanıcının o klasöre koyduğu dosyaların üstüne yazılmaz.
 - Klasör yoksa (Drive kapalı, disk takılı değil) 5 dakikada bir yeniden denenir; ayrıca 6 saatte bir tam denetim yapılır.
+
+## Sipariş durumu ve üretim hattı (`src/main/orderflow.js`)
+- Kural: `OPEN` (alindi, tasarim, sirada, uretimde) durumundaki siparişin üretilecek adedi vardır; `DONE` (uretildi … teslim) durumundaki siparişin bütün adetleri üretilmiştir ve hatta işi yoktur. `beklemede` ikisiyle de çelişmez; iptal ve iade ayrı işlenir.
+- Durumu değiştiren her yol (`orders.setStatus`, `orders.ship`, Pano) `apply`'dan geçer; üretim hattındaki her işlem `syncProduced` / `syncLine` ile durumu günceller. Yeni bir durum yolu eklenirse `apply` atlanmamalıdır.
+- `orders.flowPlan` yalnız okur: seçilen durumda ne olacağını (yeniden üretilecekler, üretilmiş sayılacaklar, raf, basan işler) döndürür; pencere bunu gösterir (`src/renderer/js/orderflow.js`). Telefonda da okuma işlemidir (`link.js` `READS`).
+- `orders.reopen` `mode: 'geri_al'` tüketimi ters hareketle (`tuketim`, artı gram) geri yazar; `'yeniden'` aynı gramı fireye çevirir. `orders.settle` eksik adetleri üretilmiş sayar.
+- Kapanmış (iptal, iade, kargoda, teslim) siparişin sıradaki işi `syncOrders` içinde hattan kalkar; basılmış tablası veya hareketi olan iş silinmez, `iptal` olur.
+- `tests/consistency.test.js` rastgele işlemlerle programı kullanır ve her adımdan sonra bütün toplamları yeniden hesaplayıp karşılaştırır. Daha uzun deneme: `TUTARLILIK_TUR=40`.
 
 ## Baskı renkleri (`src/main/jobcolors.js`)
 - İşin rengi, işin kendi kopyasında değişir: `print_jobs.filament_id`, `materials` ve çok tablalı işte `plates[].materials`. Ürün ve `order_items` satırı değişmez.
@@ -181,7 +189,7 @@ Taslakta önerilen Python/FastAPI + React mimarisi yerine bu sade yapı seçildi
 
 ## Dosya yapısı
 ```
-src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, slicer.js (dilimleme), slicerview.js (Bambu Studio'da açma), barcode.js (ürün barkodu), windowguard.js (ekranı geri getirme), jobcolors.js (baskı renkleri), cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
+src/main/      main.js (pencere, IPC, yedek, veri klasörü), db.js, schema.js, services.js, production.js (yazıcı ve üretim hattı), deletion.js (kalıcı silme kuralları), catalog.js (katalog CSV okuma), stlstore.js, slicer.js (dilimleme), slicerview.js (Bambu Studio'da açma), barcode.js (ürün barkodu), windowguard.js (ekranı geri getirme), jobcolors.js (baskı renkleri), orderflow.js (sipariş durumu ↔ üretim hattı), cost.js, stl.js, exporter.js, preload.js, devshots.js (yalnızca geliştirme)
 src/renderer/  index.html, app.css, js/core.js (yardımcılar, modal, tablo, router), js/app.js, js/charts.js, js/print.js, js/stlview.js, js/pages/*.js
 src/kopru/     Cloudflare'e kurulan aracı sunucu (worker.mjs)
 src/phone/     telefon: link.js (şifreli konuşma), phone.js (köprü), phone.css (düzen), giris.* (QR sayfası), sw.js (iPhone'da ekranları saklanan kopyadan açar)

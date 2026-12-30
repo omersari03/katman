@@ -5,7 +5,7 @@ const KANBAN_KEYS = ['alindi', 'tasarim', 'sirada', 'uretimde', 'uretildi', 'son
 L.pages.siparisler = async (view, params) => {
   const mode = params[0] === 'kanban' ? 'kanban' : 'liste';
   const f = L.state.orderFilters || (L.state.orderFilters = { search: '', status: 'acik', payment: '', from: '', to: '', late: false, includeArchived: false });
-  if (params[0] === 'odeme-acik') { f.payment = 'acik'; f.status = ''; }
+  if (params[0] === 'odeme-acik') Object.assign(f, { search: '', status: '', payment: 'acik', from: '', to: '', late: false, includeArchived: true });
   view.innerHTML = `
   <div class="page-head"><div><h1>Siparişler</h1><div class="sub">Tüm siparişleriniz, durumları ve ödemeleri</div></div>
     <div class="actions"><div class="seg"><button data-m="liste" class="${mode === 'liste' ? 'on' : ''}">${L.icon('list')} Liste</button><button data-m="kanban" class="${mode === 'kanban' ? 'on' : ''}">${L.icon('board')} Pano</button></div>
@@ -88,16 +88,8 @@ async function drawKanban(body) {
       const o = rows.find((x) => x.id === dragId);
       const to = col.dataset.col;
       if (!o || o.status === to) return;
-      // Kargoya verirken kargo bilgisi sorulur; vazgeçilirse kart yerinde kalır
-      if (to === 'kargoda') {
-        L.shipOrder(o, { note: 'Panodan taşındı', onDone: () => drawKanban(body) });
-        return;
-      }
-      if (to === 'teslim' && !(await L.confirm(`${o.order_no} (${o.ship_name}) siparişi "Teslim edildi" olarak işaretlensin mi? Teslim edilen sipariş yalnızca "İade edildi" durumuna geçebilir.`))) return;
-      try {
-        await L.call('orders.setStatus', { id: o.id, status: to, note: 'Panodan taşındı' });
-        L.toast(`${o.order_no}: ${L.statusLabel(to)}`, 'success', 1800);
-      } finally { drawKanban(body); }
+      // Kargo bilgisi veya üretim kaydı sorulacaksa pencere açılır; vazgeçilirse kart yerinde kalır
+      await L.orderStatus(o, to, { note: 'Panodan taşındı', quick: true, onDone: () => drawKanban(body) });
     };
   });
 }
@@ -105,10 +97,12 @@ async function drawKanban(body) {
 // Kargoya verme penceresi (sipariş detayı ve pano ortak kullanır).
 // Kargo bilgisi, kargoya ödenen tutar ve ödendiği kasa/banka ile durum tek işlemde kaydedilir.
 L.shipOrder = async (o, { note = '', onDone } = {}) => {
-  const accounts = (await L.call('accounts.list')).filter((a) => a.active);
-  L.form({
+  const [part, all] = await Promise.all([L.flowAsk(o, 'kargoda'), L.call('accounts.list')]);
+  if (!part) return;
+  const accounts = all.filter((a) => a.active || a.id === o.shipping_account_id);
+  const m = L.form({
     title: `${o.order_no} — Kargoya ver`, submit: 'Kargoya verildi olarak kaydet',
-    intro: '<p class="muted small" style="margin-top:0">Kargoya ödediğiniz tutar seçtiğiniz kasa/bankadan düşer ve bu siparişin kârından bir kez düşülür. Aynı tutarı ayrıca gider olarak girmeyin.</p>',
+    intro: `${part.html}<p class="muted small" style="margin-top:0">Kargoya ödediğiniz tutar seçtiğiniz kasa/bankadan düşer ve bu siparişin kârından bir kez düşülür. Aynı tutarı ayrıca gider olarak girmeyin.</p>`,
     fields: [
       { name: 'cargo_company', label: 'Kargo firması', type: 'select', options: ['', ...L.state.settings.cargo_companies], value: o.cargo_company || '', col: 'c6' },
       { name: 'tracking_no', label: 'Takip numarası', value: o.tracking_no || '', col: 'c6' },
@@ -116,14 +110,15 @@ L.shipOrder = async (o, { note = '', onDone } = {}) => {
       { name: 'shipping_account_id', label: 'Ödendiği kasa / banka', type: 'select', options: [['', '— Seçin —'], ...accounts.map((a) => [a.id, a.name])], value: o.shipping_account_id || '', col: 'c6' },
       { name: 'note', label: 'Açıklama (isteğe bağlı)', value: note },
     ],
-    onSubmit: async (v) => {
+    onSubmit: async (v, root) => {
       if (v.shipping_cost_kurus > 0 && !v.shipping_account_id) { L.toast('Kargo ücretini ödediğiniz kasa/banka hesabını seçin.', 'error'); return false; }
-      const res = await L.call('orders.ship', { id: o.id, cargo_company: v.cargo_company, tracking_no: v.tracking_no, shipping_cost_kurus: v.shipping_cost_kurus || 0, shipping_account_id: v.shipping_account_id ? Number(v.shipping_account_id) : null, note: v.note });
+      const res = await L.call('orders.ship', { id: o.id, cargo_company: v.cargo_company, tracking_no: v.tracking_no, shipping_cost_kurus: v.shipping_cost_kurus || 0, shipping_account_id: v.shipping_account_id ? Number(v.shipping_account_id) : null, note: v.note, ...part.read(root) });
       L.toast(`${o.order_no}: Kargoya verildi`, 'success');
       if (onDone) onDone(res);
       return true;
     },
   });
+  part.bind(m.root);
 };
 
 // ---------------------------------------------------------------- sipariş detayı
@@ -137,27 +132,42 @@ L.orderMessage = (o) => {
 };
 const contact = (o) => L.contactHtml({ phone: o.ship_phone, instagram: o.instagram, address: [o.ship_address, o.ship_district, o.ship_city].filter(Boolean).length > 1 ? [o.ship_address, o.ship_district, o.ship_city].filter(Boolean).join(', ') : '', text: L.orderMessage(o) });
 L.openOrder = async (id, onChange) => {
-  const after = onChange || (() => { if (/^#\/?(siparisler|panel|$)/.test(location.hash) || !location.hash) L.render(); });
+  const after = onChange || (() => { if (/^#\/?(siparisler|panel|uretim|$)/.test(location.hash) || !location.hash) L.render(); });
   let [o, accounts] = await Promise.all([L.call('orders.get', id), L.call('accounts.list')]); // eslint-disable-line prefer-const
   const m = L.modal({ title: o.order_no, size: 'xwide', body: '<div id="od"></div>', onClose: after });
   const root = m.root;
   const reload = async (fresh) => { o = fresh || (await L.call('orders.get', id)); draw(); };
 
+  // Ürün satırının altındaki düğmeler: yalnız o an yapılabilecek işler
+  const acts = (i) => {
+    const lost = ['iptal', 'iade'].includes(o.status);
+    const gone = lost || ['kargoda', 'teslim'].includes(o.status);
+    const left = i.qty - i.produced_qty - (i.line_qty || 0);
+    return [
+      left > 0 && !lost && `<button class="btn sm" data-prod="${i.id}">Üretildi</button>`,
+      left > 0 && !gone && i.product_id && i.rack_qty > 0 && `<button class="btn sm" data-rack="${i.id}" title="Raftaki hazır üründen karşıla">Raftan ver (${i.rack_qty})</button>`,
+      !lost && i.filament_id && `<button class="btn sm ghost" data-waste="${i.id}" title="Başarısız baskı / fire">Fire</button>`,
+      !gone && i.produced_qty > 0 && `<button class="btn sm ghost" data-reopen="${i.id}" title="Yanlış &quot;Üretildi&quot; kaydını geri al ya da ürünü yeniden bas">Geri al</button>`,
+    ].filter(Boolean).join('');
+  };
   const draw = () => {
     root.querySelector('.modal-head h2').innerHTML = `${L.esc(o.order_no)} <span style="font-size:14px">${L.statusPill(o.status)} ${L.payPill(o.payment_status)}${o.priority === 'acil' ? ' <span class="pill nodot" style="--c:var(--red)">ACİL</span>' : ''}</span>`;
     const p = o.profit;
     L.$('#od', root).innerHTML = `
-    <div class="status-steps">${L.state.statuses.map((s) => `<button style="--c:${L.STATUS_COLOR[s.key]}" class="${s.key === o.status ? 'cur' : ''}" data-st="${s.key}" ${o.status === 'iptal' || o.status === 'iade' || (o.status === 'teslim' && s.key !== 'iade' && s.key !== 'teslim') ? 'disabled' : ''}>${L.esc(s.label)}</button>`).join('')}</div>
+    <div class="status-steps">${L.state.statuses.map((s) => `<button style="--c:${L.STATUS_COLOR[s.key]}" class="${s.key === o.status ? 'cur' : ''}" data-st="${s.key}" ${o.status === 'iptal' || o.status === 'iade' || (o.status === 'teslim' && !['kargoda', 'iade', 'teslim'].includes(s.key)) ? 'disabled' : ''}>${L.esc(s.label)}</button>`).join('')}</div>
+    ${o.flow_mismatch ? `<div class="note-box mt-s">${o.flow_mismatch === 'uretilmis'
+    ? `Bu sipariş "${L.esc(L.statusLabel(o.status))}" durumunda ama bütün ürünleri üretilmiş kayıtlı; bu yüzden üretim hattında görünmüyor.<div class="flow-actions"><button class="btn sm primary" data-fix="reopen">${L.icon('refresh')} Yeniden üretime al</button><button class="btn sm" data-fix="done">Üretim tamamlandı yap</button></div>`
+    : `Bu sipariş "${L.esc(L.statusLabel(o.status))}" durumunda ama ${o.items.reduce((a, i) => a + i.qty - i.produced_qty, 0)} adedi üretilmemiş görünüyor; filamenti stoktan düşmemiş.<div class="flow-actions"><button class="btn sm primary" data-fix="settle">${L.icon('check')} Üretildi say</button></div>`}</div>` : ''}
     ${L.phone ? contact(o) : ''}
     <div class="grid g-2-1 mt">
       <div>
         <div class="card" style="padding:14px"><h3>Ürünler <small>Üretim: ${o.items.reduce((a, i) => a + i.produced_qty, 0)} / ${o.items.reduce((a, i) => a + i.qty, 0)} adet</small>${o.editable_items ? ` <button class="btn ghost sm" id="editItems" title="Üretime başlanmadığı için ürün, adet ve fiyat değiştirilebilir">${L.icon('edit')} Ürünleri düzenle</button>` : ''}</h3>
-          <div class="table-wrap"><table class="t"><thead><tr><th>Ürün</th><th class="n">Adet</th><th class="n">Birim</th><th class="n">Tutar</th><th class="n">Birim maliyet</th><th>Üretim</th><th></th></tr></thead><tbody>
-          ${o.items.map((i) => `<tr><td><div class="order-prods">${L.prodImg(i.product_image, 'lg')}<div class="prod-cell"><b>${L.esc(i.name)}</b>${i.variant_name ? ` <span class="muted">· ${L.esc(i.variant_name)}</span>` : ''}${i.note ? `<div class="small muted">${L.esc(i.note)}</div>` : ''}</div></div></td>
+          <div class="table-wrap"><table class="t"><thead><tr><th>Ürün</th><th class="n">Adet</th><th class="n">Birim</th><th class="n">Tutar</th><th class="n">Birim maliyet</th><th>Üretim</th></tr></thead><tbody>
+          ${o.items.map((i) => `<tr class="${acts(i) ? 'has-acts' : ''}"><td><div class="order-prods">${L.prodImg(i.product_image, 'lg')}<div class="prod-cell"><b>${L.esc(i.name)}</b>${i.variant_name ? ` <span class="muted">· ${L.esc(i.variant_name)}</span>` : ''}${i.note ? `<div class="small muted">${L.esc(i.note)}</div>` : ''}</div></div></td>
             <td class="n">${i.qty}</td><td class="n">${L.money(i.unit_price_kurus)}</td><td class="n">${L.money(i.line_total_kurus)}${i.discount_kurus ? `<div class="small muted">-${L.money(i.discount_kurus)} ind.</div>` : ''}</td>
             <td class="n">${L.money(i.unit_cost_kurus)}</td>
             <td><div class="meter" title="${i.produced_qty}/${i.qty}"><i style="width:${(i.produced_qty / i.qty) * 100}%;background:${i.produced_qty >= i.qty ? 'var(--green)' : 'var(--orange)'}"></i></div><span class="small muted">${i.produced_qty}/${i.qty}</span>${i.from_stock_qty ? `<div class="small" style="color:var(--teal)">Raftan: ${i.from_stock_qty}</div>` : ''}${i.line_qty ? `<div class="small" style="color:var(--blue)" title="Üretim hattında yazıcı sırasında">Hatta: ${i.line_qty}</div>` : ''}</td>
-            <td class="nowrap">${i.produced_qty < i.qty && !['iptal', 'iade'].includes(o.status) ? `<button class="btn sm" data-prod="${i.id}">Üretildi</button>` : ''}${i.product_id && i.rack_qty > 0 && i.produced_qty + (i.line_qty || 0) < i.qty && !['iptal', 'iade', 'kargoda', 'teslim'].includes(o.status) ? ` <button class="btn sm" data-rack="${i.id}" title="Raftaki hazır üründen karşıla">Raftan ver (${i.rack_qty})</button>` : ''} ${i.filament_id && !['iptal', 'iade'].includes(o.status) ? `<button class="btn sm ghost" data-waste="${i.id}" title="Başarısız baskı / fire">Fire</button>` : ''}</td></tr>`).join('')}
+            </tr>${acts(i) ? `<tr class="acts"><td colspan="6"><div class="item-acts">${acts(i)}</div></td></tr>` : ''}`).join('')}
           </tbody></table></div>
           <div class="grid g2 mt">
             <div><div class="sum-row"><span class="muted">Ara toplam</span><span>${L.money(o.items_subtotal_kurus)}</span></div>
@@ -202,7 +212,7 @@ L.openOrder = async (id, onChange) => {
           <button class="btn sm" data-print="summary">${L.icon('printer')} Sipariş özeti</button><button class="btn sm" data-print="summary-pdf">${L.icon('file')} Özet PDF</button>
           <button class="btn sm" data-print="label">${L.icon('truck')} Kargo etiketi</button><button class="btn sm" data-print="prod">${L.icon('layers')} Üretim föyü</button></div></div>
         <div class="card mt" style="padding:14px"><h3>Zaman çizelgesi</h3><div class="timeline">${o.history.slice().reverse().map((h) => `<div class="tl-item" style="--c:${L.STATUS_COLOR[h.to_status]}"><b>${h.from_status === h.to_status ? 'Düzenleme' : L.esc(h.to_label)}</b>${h.from_label && h.from_status !== h.to_status ? ` <span class="muted small">← ${L.esc(h.from_label)}</span>` : ''}<div class="when">${L.dateTime(h.created_at)}${h.note ? ' · ' + L.esc(h.note) : ''}</div></div>`).join('')}</div></div>
-        <div class="row wrap mt"><button class="btn sm ghost" id="copyOrder">${L.icon('copy')} Siparişi kopyala</button><button class="btn sm ghost" id="archiveOrder">${L.icon('archive')} ${o.archived ? 'Arşivden çıkar' : 'Arşivle'}</button><button class="btn sm ghost danger" id="deleteOrder" title="Yanlışlıkla açılan, ödemesi ve üretimi olmayan siparişi kalıcı siler">${L.icon('trash')} Kalıcı sil</button></div>
+        <div class="row wrap mt"><button class="btn sm ghost" id="copyOrder">${L.icon('copy')} Siparişi kopyala</button>${o.archived || ['teslim', 'iptal', 'iade'].includes(o.status) ? `<button class="btn sm ghost" id="archiveOrder">${L.icon('archive')} ${o.archived ? 'Arşivden çıkar' : 'Arşivle'}</button>` : ''}<button class="btn sm ghost danger" id="deleteOrder" title="Yanlışlıkla açılan, ödemesi ve üretimi olmayan siparişi kalıcı siler">${L.icon('trash')} Kalıcı sil</button></div>
       </div>
     </div>`;
     wire();
@@ -210,7 +220,13 @@ L.openOrder = async (id, onChange) => {
 
   const wire = () => {
     L.contactBind(root);
-    L.$$('[data-st]', root).forEach((b) => { b.onclick = () => changeStatus(b.dataset.st); });
+    L.$$('[data-st]', root).forEach((b) => { b.onclick = () => { if (b.dataset.st !== o.status) L.orderStatus(o, b.dataset.st, { onDone: reload }); }; });
+    L.$$('[data-fix]', root).forEach((b) => { b.onclick = () => {
+      if (b.dataset.fix === 'done') L.orderStatus(o, 'uretildi', { quick: true, onDone: reload });
+      if (b.dataset.fix === 'reopen') L.orderReopen(o, o.items, reload);
+      if (b.dataset.fix === 'settle') L.orderSettle(o, reload);
+    }; });
+    L.$$('[data-reopen]', root).forEach((b) => { b.onclick = () => L.orderReopen(o, o.items.filter((i) => i.id === Number(b.dataset.reopen)), reload); });
     L.$$('[data-prod]', root).forEach((b) => { b.onclick = () => produce(o.items.find((i) => i.id === Number(b.dataset.prod))); });
     L.$$('[data-rack]', root).forEach((b) => { b.onclick = () => fromRack(o.items.find((i) => i.id === Number(b.dataset.rack))); });
     L.$$('[data-waste]', root).forEach((b) => { b.onclick = () => waste(o.items.find((i) => i.id === Number(b.dataset.waste))); });
@@ -228,31 +244,17 @@ L.openOrder = async (id, onChange) => {
     L.$('#editInfo', root).onclick = editInfo;
     const ei = L.$('#editItems', root);
     if (ei) ei.onclick = () => { L.state.editCart = L.cartFromOrder(o); m.close(); L.go('#/siparis-duzenle'); };
-    L.$('#archiveOrder', root).onclick = async () => reload(await L.call('orders.archive', { id: o.id, archived: !o.archived }));
+    const ar = L.$('#archiveOrder', root);
+    if (ar) ar.onclick = async () => reload(await L.call('orders.archive', { id: o.id, archived: !o.archived }));
     L.$('#deleteOrder', root).onclick = () => L.deleteRecord('orders', o.id, { onDone: () => m.close() });
     L.$('#copyOrder', root).onclick = () => {
       L.state.cart = { client_ref: L.uuid(), items: o.items.map((i) => ({ key: L.uuid(), product_id: i.product_id, variant_id: i.variant_id, name: i.name, variant_name: i.variant_name, qty: i.qty, unit_price_kurus: i.unit_price_kurus, unit_cost_kurus: i.unit_cost_kurus, discount_kurus: i.discount_kurus, note: i.note || '', weight_g: i.weight_g, print_minutes: i.print_minutes })),
         customer: { first_name: o.first_name || o.ship_name, last_name: o.last_name || '', phone: o.ship_phone || '', instagram: o.instagram ? '@' + o.instagram : '', city: o.ship_city || '', district: o.ship_district || '', address: o.ship_address || '' },
-        customer_id: o.customer_id, extras: { order_discount_kurus: o.order_discount_kurus, shipping_kurus: o.shipping_kurus, extra_kurus: o.extra_kurus, extra_label: o.extra_label || '' }, due_date: '', priority: o.priority, note: o.note || '', status: 'alindi', pay: { amount_kurus: 0, method: 'Havale/EFT', account_id: null } };
+        customer_id: o.customer_id, extras: { order_discount_kurus: o.order_discount_kurus, shipping_kurus: o.shipping_kurus, extra_kurus: o.extra_kurus, extra_label: o.extra_label || '' }, due_date: '', channel: o.channel || '', priority: o.priority, note: o.note || '', status: 'alindi', pay: { amount_kurus: 0, method: 'Havale/EFT', account_id: null } };
       m.close();
       L.go('#/yeni-siparis');
       L.toast('Sipariş sepete kopyalandı. Kontrol edip oluşturun.', 'success');
     };
-  };
-
-  const changeStatus = (st) => {
-    if (st === o.status) return;
-    if (st === 'kargoda') { L.shipOrder(o, { onDone: (fresh) => reload(fresh) }); return; }
-    const extra = [];
-    const warn = st === 'teslim' ? '<div class="note-box" style="margin-bottom:12px">Teslim edilen sipariş yalnızca "İade edildi" durumuna geçebilir. Emin misiniz?</div>' : st === 'iptal' ? '<div class="note-box" style="margin-bottom:12px">İptal edilen sipariş ciroya dahil edilmez ve yeniden açılamaz. Kargoya ödenen tutar ve üretimde harcanan filament raporda "İade/iptal zararı" olarak görünür. Rezerve filament serbest kalır; üretimde harcanmış filament stoğa geri eklenmez. Alınan ödeme varsa "Para iadesi" ile ayrıca kaydedin.</div>' : '';
-    L.form({
-      title: `Durum: ${L.statusLabel(st)}`, submit: 'Durumu değiştir', intro: warn,
-      fields: [...extra, { name: 'note', label: 'Açıklama (isteğe bağlı)' }],
-      onSubmit: async (v) => {
-        await reload(await L.call('orders.setStatus', { id: o.id, status: st, note: v.note }));
-        L.toast(`Durum güncellendi: ${L.statusLabel(st)}`, 'success');
-      },
-    });
   };
 
   // Üretildi ve Fire, üretim hattındaki Bitir / Fire ile aynı alanları kullanır ve yazıcı seçilince baskı geçmişine yazılır (0.20.0).
@@ -267,10 +269,10 @@ L.openOrder = async (id, onChange) => {
   const produce = async (i) => {
     const pf = await printerField(i);
     const [defect, filaments] = await Promise.all([pf ? L.defectFields('Kusurun nedeni') : [], L.call('filaments.list')]);
-    const left = i.qty - i.produced_qty;
+    const left = i.qty - i.produced_qty - (i.line_qty || 0);
     const m = L.form({
       title: `Üretildi — ${i.name}`, submit: 'Kaydet',
-      intro: `<p class="muted small" style="margin-top:0">Kalan: ${left} adet. Gerçek filament tüketimini girin; boş bırakırsanız tahmini değer (${L.num(i.weight_g, 1)} g/adet) kullanılır. ${historyNote(pf)}</p>`,
+      intro: `<p class="muted small" style="margin-top:0">Kalan: ${left} adet${i.line_qty ? ` (hattaki ${i.line_qty} adet "Bitir" ile kaydedilir)` : ''}. Gerçek filament tüketimini girin; boş bırakırsanız tahmini değer (${L.num(i.weight_g, 1)} g/adet) kullanılır. ${historyNote(pf)}</p>`,
       fields: [
         ...(pf ? [pf] : []),
         { name: 'qty', label: 'Üretilen sağlam adet', type: 'number', value: left, col: 'c4' },

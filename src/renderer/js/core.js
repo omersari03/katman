@@ -271,11 +271,11 @@ L.fieldHtml = (f) => {
   }
   return `<label class="field ${col}"><span>${L.esc(f.label)}${req}</span>${input}${f.help ? `<small>${L.esc(f.help)}</small>` : ''}</label>`;
 };
-// Görselli seçim listesi: dosyadaki ürünlerden / tablalardan hangileri. rows: [{ id, no, image, title, sub, right, checked }]
+// Görselli seçim listesi: dosyadaki ürünlerden / tablalardan hangileri. rows: [{ id, no, image, title, sub, right, qty, checked }]
 L.pickList = (rows, { qty = false, locked = false } = {}) => `<div class="pick-list" data-picklist>
   ${rows.length > 1 ? `<label class="check pick-all"><input type="checkbox" data-pall ${rows.every((r) => r.checked) ? 'checked' : ''} ${locked ? 'disabled' : ''}> Hepsini seç</label>` : ''}
-  ${rows.map((r) => `<div class="pick-row"><label class="pick-main"><input type="checkbox" data-pid="${r.id}" ${r.checked ? 'checked' : ''} ${locked ? 'disabled' : ''}>${r.image ? `<img src="${L.imgUrl(r.image)}" alt="">` : `<span class="pp-no">${L.esc(r.no ?? '')}</span>`}
-    <span><b>${L.esc(r.title)}</b><span class="muted small">${r.sub || ''}</span></span></label>${r.right ? `<b class="nowrap">${r.right}</b>` : ''}${qty ? `<div class="input-suffix pick-qty"><input type="text" inputmode="numeric" data-pqty="${r.id}" value="1" aria-label="${L.esc(r.title)} adedi"><em>ad.</em></div>` : ''}</div>`).join('')}</div>`;
+  ${rows.map((r) => `<div class="pick-row"><label class="pick-main"><input type="checkbox" data-pid="${r.id}" ${r.checked ? 'checked' : ''} ${locked ? 'disabled' : ''}>${r.image ? `<img src="${L.imgUrl(r.image)}" alt="">` : `<span class="pp-no">${r.no === undefined ? L.icon('box') : L.esc(r.no ?? '')}</span>`}
+    <span><b>${L.esc(r.title)}</b><span class="muted small">${r.sub || ''}</span></span></label>${r.right ? `<b class="nowrap">${r.right}</b>` : ''}${qty ? `<div class="input-suffix pick-qty"><input type="text" inputmode="numeric" data-pqty="${r.id}" value="${r.qty || 1}" aria-label="${L.esc(r.title)} adedi"><em>ad.</em></div>` : ''}</div>`).join('')}</div>`;
 L.pickBind = (root, onChange = () => {}) => {
   const all = root.querySelector('[data-pall]');
   const boxes = [...root.querySelectorAll('[data-pid]')];

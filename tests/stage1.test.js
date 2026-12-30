@@ -221,5 +221,5 @@ test('6 — Kargoya verme bilgi ister ve tek işlemde kaydedilir; geçersiz geç
   const g = api['orders.ship']({ id: o2.id, cargo_company: 'Elden Teslim', shipping_cost_kurus: 0, note: 'Panodan taşındı' });
   assert.equal(g.status, 'kargoda');
   assert.equal(g.cargo_company, 'Elden Teslim');
-  assert.equal(g.history[g.history.length - 1].note, 'Panodan taşındı');
+  assert.equal(g.history[g.history.length - 1].note, 'Panodan taşındı · 1 adet üretilmiş sayıldı');
 });

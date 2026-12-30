@@ -16,6 +16,7 @@ const numFmt = (n, d = 0) => new Intl.NumberFormat('tr-TR', { maximumFractionDig
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function display(v, type) {
+  if (v === '') return ''; // boş bırakılan tutar 0 değildir
   if (type === 'money') return money(v);
   if (type === 'int') return numFmt(v, 0);
   if (type === 'pct') return '%' + numFmt(v, 1);
@@ -27,8 +28,10 @@ const isNumeric = (t) => ['money', 'int', 'pct'].includes(t);
 function totalsRow(table, cols) {
   if (table.noTotals || cols.some((c) => c.type === 'row')) return null;
   const sums = cols.map((c, ci) => (c.type === 'money' || (c.type === 'int' && !/stok|min/i.test(c.label)) ? table.rows.reduce((a, r) => a + (Number(r[ci]) || 0), 0) : null));
+  for (const [ci, v] of Object.entries(table.totals || {})) if (ci !== 'label') sums[ci] = v; // satırların düz toplamı olmayan sütun
   return sums.some((x) => x !== null) && table.rows.length > 1 ? sums : null;
 }
+const totalLabel = (table) => (table.totals && table.totals.label) || 'TOPLAM';
 
 async function buildXlsx(table, meta, file) {
   const cols = parseColumns(table);
@@ -49,6 +52,7 @@ async function buildXlsx(table, meta, file) {
   table.rows.forEach((r, ri) => {
     const row = ws.addRow(r.map((v, ci) => {
       const t = cellType(table, cols, ri, ci);
+      if (v === '') return null;
       if (t === 'money') return (Number(v) || 0) / 100;
       if (t === 'pct') return (Number(v) || 0) / 100;
       if (t === 'date' && v) return new Date(Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10)));
@@ -64,7 +68,7 @@ async function buildXlsx(table, meta, file) {
   });
   const tot = totalsRow(table, cols);
   if (tot) {
-    const row = ws.addRow(tot.map((v, ci) => (ci === 0 ? 'TOPLAM' : v === null ? '' : cols[ci].type === 'money' ? v / 100 : v)));
+    const row = ws.addRow(tot.map((v, ci) => (ci === 0 ? totalLabel(table) : v === null ? '' : cols[ci].type === 'money' ? v / 100 : v)));
     row.font = { bold: true };
     row.eachCell((cell, colNo) => { if (cols[colNo - 1].type === 'money') cell.numFmt = '#,##0.00 "₺"'; });
   }
@@ -81,6 +85,7 @@ function buildCsv(table, meta) {
   const cols = parseColumns(table);
   const q = (v) => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const csvVal = (v, t) => {
+    if (v === '') return '';
     if (t === 'money') return numFmt((Number(v) || 0) / 100, 2);
     if (t === 'pct') return numFmt(v, 1);
     if (t === 'int') return numFmt(v, 0).replace(/\./g, '');
@@ -121,7 +126,7 @@ function buildReportHtml(table, meta) {
 <div class="meta">Tarih aralığı: ${trDate(meta.from)} – ${trDate(meta.to)} · Oluşturma: ${trDate(meta.created.slice(0, 10))} ${meta.created.slice(11, 16)}</div></div></header>
 <table><thead><tr>${cols.map((c) => `<th class="${isNumeric(c.type) ? 'n' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead>
 <tbody>${table.rows.length ? table.rows.map((r, ri) => `<tr>${r.map((v, ci) => { const t = cellType(table, cols, ri, ci); return `<td class="${isNumeric(t) ? 'n' : ''}">${esc(display(v, t))}</td>`; }).join('')}</tr>`).join('') : `<tr><td class="empty" colspan="${cols.length}">Seçilen tarih aralığında kayıt yok.</td></tr>`}</tbody>
-${tot ? `<tfoot><tr>${tot.map((v, ci) => `<td class="${ci ? 'n' : ''}">${ci === 0 ? 'TOPLAM' : v === null ? '' : esc(display(v, cols[ci].type))}</td>`).join('')}</tr></tfoot>` : ''}
+${tot ? `<tfoot><tr>${tot.map((v, ci) => `<td class="${ci ? 'n' : ''}">${ci === 0 ? esc(totalLabel(table)) : v === null ? '' : esc(display(v, cols[ci].type))}</td>`).join('')}</tr></tfoot>` : ''}
 </table>
 <p class="meta" style="margin-top:14px">Bu rapor işletme içi takip amaçlıdır; resmî muhasebe kaydı veya fatura yerine geçmez.</p>
 </body></html>`;

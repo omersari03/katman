@@ -1,5 +1,27 @@
 # İlerleme raporu
 
+## Sürüm 0.33.0 — Sipariş durumu ile üretim hattı birlikte yürür (29.12.2026)
+- **Hata:** basılıp "Bitti" denen sipariş, Siparişler'de yeniden **Sipariş alındı** veya **Baskıda** yapılınca Üretim hattında görünmüyordu. Durum düğmesi yalnız yazıyı değiştiriyor, üretim kaydı "üretildi" olarak kalıyordu. Tersi de vardı: üretilmeden **Teslim edildi** yapılan siparişin filamenti stoktan hiç düşmüyordu.
+- **Geriye alma:** üretilmiş sipariş **Sipariş alındı … Baskıda** durumlarından birine alınınca hangi ürünlerin yeniden üretileceği sorulur. "Yanlış işaretlendi, basılmadı" filamenti stoğa, raftan verileni rafa döndürür; "Basıldı ama yeniden basılacak" harcananı fireye yazar. Ürün **Atanmayı bekleyenler** listesine döner.
+- **İleri alma:** üretilmemiş ürün varken **Üretim tamamlandı … Teslim edildi** seçilince o adetler üretilmiş sayılır; filament stoktan veya raftan düşer, hattaki işleri kapanır.
+- Siparişte ürün satırına **Geri al**, basan işe **Başlatmayı geri al** eklendi. Yanlışlıkla **Teslim edildi** yapılan sipariş **Kargoya verildi**ye dönebilir.
+- **Eski kayıtlar:** çelişkili siparişler Üretim hattında ve siparişin içinde bildirilir, tek düğmeyle düzelir. Program bunları kendiliğinden değiştirmez.
+- **Bulunan diğer mantık hataları:**
+  - Sipariş indirimi ürün raporlarına yansımıyordu; ürün cirosu ve kârı olduğundan yüksek çıkıyordu.
+  - İptal edilen siparişin işi, fire yazılınca veya çok tablalı üründe bir tablası bitince hatta geri dönüyordu.
+  - Para iadesi yapılmış tahsilat iptal edilebiliyor, ödenen tutar eksiye düşüyordu.
+  - Kullanımdan kaldırılan hesap içinde para varken panel toplamından düşüyor, Finans'ta da görünmüyordu.
+  - "Gelir - gider" raporu girişi, çıkışı ve transferi tek sütunda topluyordu; artık üç sütun. Sipariş listesinin toplamı iptal ve iadeyi saymaz.
+  - Panelde gecikmiş sipariş sayısı en çok 10 görünüyordu; kargodaki sipariş "yaklaşan teslimat" sayılıyordu; **Bekleyen tahsilat** kartı açılan listeyle tutmuyordu.
+  - Raftaki tek ürün, aynı üründen iki satırı olan siparişte ikisine de sayılıyordu.
+  - Sırasında iş olan yazıcı kullanımdan kaldırılınca işleri görünmez oluyordu; artık önce işlerin taşınması istenir. Birlikte basılan işlerin sırası ↑/↓ ile bozulmaz.
+  - Aynı adda hesap veya kategori ve başka müşterinin telefonu girilince anlaşılmaz hata çıkıyordu.
+  - Siparişte ürün satırının düğmeleri tablonun sağında kesiliyordu; artık ürünün altında.
+- Kod: `src/main/orderflow.js`, `src/renderer/js/orderflow.js`. Veritabanı şeması değişmedi (21).
+- Testler: `tests/orderflow.test.js` (22), `tests/consistency.test.js` (rastgele kullanımda her adımdan sonra durum, hat, stok, raf, yazıcı, ödeme, kasa ve rapor tutarlılığı). Toplam 410/410.
+- Denenenler (gerçek programda, örnek veriyle): bildirilen hata, iki yönde durum değişimi, Pano'da sürükleme, eski çelişkilerin düzeltilmesi, baskıdayken iptal, fire, kargoya verme, raftan verme ve geri alma, sipariş düzenleme, pasif yazıcı, bütün sayfalar açık / koyu / dar ekranda, telefon ekranı.
+- Sınırlar: çok tablalı ürünün geri alınan üretimi bütün tablalarıyla yeniden hatta girer. Gerçek telefonda denenmedi.
+
 ## Sürüm 0.32.0 — Baskı rengi üretimde seçilir (28.12.2026)
 - **Eksik:** siparişten üretime verilen işte renk seçilemiyordu; ürün başka renkle basılsa da stok hep ürünün tanımlı renginden düşüyordu. Birden çok ürün tek tablada farklı renklerle basılınca da öyleydi.
 - **Üretime verirken seçim:** **Ata** ve **Elle iş ekle** pencerelerinde "Hangi renkle basılacak?" listesi. Ürünün rengiyle dolu gelir; her ürünün her rengi ayrı değiştirilir.

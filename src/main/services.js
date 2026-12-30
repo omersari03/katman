@@ -9,6 +9,7 @@ const { matsOf } = require('./jobcolors');
 const { reasonLabel } = require('./workshop');
 const market = require('./market');
 const barcode = require('./barcode');
+const { createOrderFlow, DONE } = require('./orderflow');
 
 // ---------------------------------------------------------------- yardımcılar
 class UserError extends Error {}
@@ -69,17 +70,9 @@ function checkTransition(from, to) {
   if (from === to) fail('Sipariş zaten bu durumda.');
   if (from === 'iptal') fail('İptal edilmiş sipariş yeniden açılamaz. Gerekirse siparişi kopyalayın.');
   if (from === 'iade') fail('İade edilmiş siparişin durumu değiştirilemez.');
-  if (from === 'teslim' && to !== 'iade') fail('Teslim edilmiş sipariş yalnızca "İade edildi" durumuna geçebilir.');
+  if (from === 'teslim' && !['iade', 'kargoda'].includes(to)) fail('Teslim edilmiş sipariş yalnızca "İade edildi" durumuna geçebilir; yanlış işaretlendiyse önce "Kargoya verildi" durumuna geri alın.');
   if (to === 'iade' && !['teslim', 'kargoda'].includes(from)) fail('Yalnızca kargoya verilmiş veya teslim edilmiş sipariş iade edilebilir. Teslim öncesi için "İptal" kullanın.');
 }
-
-// Üretim hattı siparişin durumunu kendiliğinden ilerletir; yalnızca bu durumlardan (geri gitmez,
-// "Beklemede", kargo, teslim, iptal gibi elle seçilmiş durumlara dokunmaz).
-const AUTO_STATUS_FROM = {
-  sirada: ['alindi', 'tasarim'],
-  uretimde: ['alindi', 'tasarim', 'sirada'],
-  uretildi: ['alindi', 'tasarim', 'sirada', 'uretimde'],
-};
 
 // ---------------------------------------------------------------- servis fabrikası
 function createServices(db) {
@@ -137,11 +130,9 @@ function createServices(db) {
   function categorySave(c) {
     return db.tx(() => {
       const name = str(c.name) || fail('Kategori adı zorunludur.');
+      if (db.get('SELECT id FROM categories WHERE name = ? AND id IS NOT ?', [name, c.id || null])) fail('Bu kategori zaten var.');
       if (c.id) db.run('UPDATE categories SET name=?, active=? WHERE id=?', [name, c.active === 0 ? 0 : 1, c.id]);
-      else {
-        if (db.get('SELECT id FROM categories WHERE name = ?', [name])) fail('Bu kategori zaten var.');
-        db.run('INSERT INTO categories(name, created_at) VALUES (?, ?)', [name, nowTs()]);
-      }
+      else db.run('INSERT INTO categories(name, created_at) VALUES (?, ?)', [name, nowTs()]);
       return categoriesList();
     });
   }
@@ -904,12 +895,15 @@ function createServices(db) {
       const left = it.qty - it.produced_qty - lineQty(it.id);
       if (!Number.isInteger(q) || q <= 0) fail('Adet geçersiz.');
       if (q > left) fail(`Bu satırda en fazla ${left} adet raftan karşılanabilir (kalanı üretildi veya üretim hattında).`);
-      stockMoveInTx(it.product_id, it.variant_id, 'satis', -q, { order_id: o.id, order_item_id: it.id }, `${o.order_no} — raftan karşılandı`);
-      db.run('UPDATE order_items SET produced_qty = produced_qty + ?, from_stock_qty = from_stock_qty + ? WHERE id=?', [q, q, it.id]);
-      audit('raftan_karsila', 'order_items', it.id, { qty: q });
-      syncProducedStatus(o.id);
+      rackToItem(o, it, q);
+      flow.syncProduced(o.id);
       return orderGet(o.id);
     });
+  }
+  function rackToItem(o, it, q) {
+    stockMoveInTx(it.product_id, it.variant_id, 'satis', -q, { order_id: o.id, order_item_id: it.id }, `${o.order_no} — raftan karşılandı`);
+    db.run('UPDATE order_items SET produced_qty = produced_qty + ?, from_stock_qty = from_stock_qty + ? WHERE id=?', [q, q, it.id]);
+    audit('raftan_karsila', 'order_items', it.id, { qty: q });
   }
   function productDuplicate(id) {
     const p = productGet(id);
@@ -989,8 +983,9 @@ function createServices(db) {
   }
   function customerSave(c) {
     return db.tx(() => {
-      if (!c.id && c.phone && normPhone(c.phone)) {
-        const dup = db.get('SELECT id, first_name, last_name FROM customers WHERE phone_norm=?', [normPhone(c.phone)]);
+      const phone = normPhone(c.phone);
+      if (phone && phone !== (c.id && db.value('SELECT phone_norm FROM customers WHERE id=?', [c.id]))) {
+        const dup = db.get('SELECT id, first_name, last_name FROM customers WHERE phone_norm=? AND id IS NOT ?', [phone, c.id || null]);
         if (dup) fail(`Bu telefon numarası zaten kayıtlı: ${dup.first_name} ${dup.last_name || ''}`.trim());
       }
       const id = customerUpsertInTx(c);
@@ -1032,6 +1027,7 @@ function createServices(db) {
       const name = str(a.name) || fail('Hesap adı zorunludur.');
       const opening = Number(a.opening_kurus || 0);
       if (!Number.isInteger(opening)) fail('Açılış bakiyesi geçersiz.');
+      if (db.get('SELECT id FROM accounts WHERE name=? AND id IS NOT ?', [name, a.id || null])) fail('Bu adda bir hesap zaten var.');
       if (a.id) db.run('UPDATE accounts SET name=?, type=?, opening_kurus=?, active=? WHERE id=?', [name, str(a.type) || 'nakit', opening, a.active === 0 ? 0 : 1, a.id]);
       else db.run('INSERT INTO accounts(name, type, opening_kurus, created_at) VALUES (?,?,?,?)', [name, str(a.type) || 'nakit', opening, nowTs()]);
       return accountsList();
@@ -1071,6 +1067,7 @@ function createServices(db) {
     const params = [];
     if (!includeArchived) where.push('o.archived = 0');
     if (status === 'acik') where.push(`o.status NOT IN ('teslim','iptal','iade')`);
+    else if (status === 'gonderilecek') where.push(`o.status NOT IN ('kargoda','teslim','iptal','iade')`);
     // Pano: bütün açık siparişler + son 14 günde teslim edilenler
     else if (status === 'pano') { where.push(`o.status NOT IN ('iptal','iade') AND (o.status <> 'teslim' OR substr(COALESCE(o.delivered_at, o.order_date),1,10) >= ?)`); params.push(addDays(today(), -14)); } else if (status) { where.push('o.status = ?'); params.push(status); }
     if (isDate(due_from)) { where.push('o.due_date >= ?'); params.push(due_from); }
@@ -1120,6 +1117,7 @@ function createServices(db) {
       shipping_account_id: shippingTx ? shippingTx.account_id : null,
       shipping_account_name: shippingTx ? shippingTx.account_name : null,
       editable_items: itemsEditable(o, items),
+      flow_mismatch: flow.mismatch(o, items),
       profit: {
         revenue_kurus: pr.revenue,
         estimated_cost_kurus: pr.lost ? 0 : o.cost_total_kurus,
@@ -1152,7 +1150,8 @@ function createServices(db) {
     if (!EDITABLE_STATUSES.includes(o.status)) return false;
     if ((items || db.all('SELECT produced_qty FROM order_items WHERE order_id=?', [o.id])).some((i) => i.produced_qty > 0)) return false;
     if (db.get(`SELECT j.id FROM print_jobs j JOIN order_items oi ON oi.id=j.order_item_id WHERE oi.order_id=? AND j.status<>'iptal' LIMIT 1`, [o.id])) return false;
-    return !db.get('SELECT id FROM filament_movements WHERE order_id=? LIMIT 1', [o.id]);
+    // Geri alınmış üretimin hareketleri birbirini götürür; fire ve basılmış tabla engeldir
+    return !db.get("SELECT filament_id FROM filament_movements WHERE order_id=? GROUP BY filament_id HAVING ABS(SUM(grams)) > 0.05 OR SUM(kind='fire') > 0 LIMIT 1", [o.id]);
   }
 
   function buildItems(items, s) {
@@ -1304,7 +1303,10 @@ function createServices(db) {
       if (!shipName) fail('Alıcı adı zorunludur.');
       const orderDate = isDate(args.order_date) ? args.order_date : today();
       if (args.due_date && !isDate(args.due_date)) fail('Teslim tarihi geçersiz.');
-      const status = STATUS_LABEL[args.status] ? args.status : 'alindi';
+      const start = STATUS_LABEL[args.status] ? args.status : 'alindi';
+      if (NOT_REVENUE.includes(start)) fail('İptal veya iade başlangıç durumu olamaz.');
+      // Üretimi bitmiş durumla açılan siparişin üretim kaydı da tutulur
+      const status = DONE.includes(start) ? 'alindi' : start;
       const orderNo = nextNumber('order', s.order_prefix || 'SP');
       const ts = nowTs();
       const id = db.run(`INSERT INTO orders(order_no, client_ref, customer_id, status, priority, channel, order_date, due_date,
@@ -1322,6 +1324,7 @@ function createServices(db) {
         paymentAddInTx({ ...args.initial_payment, order_id: id, kind: 'tahsilat', client_ref: args.client_ref ? args.client_ref + ':pay' : null });
       }
       audit('siparis_olustur', 'orders', id, { order_no: orderNo, total: totals.total_kurus });
+      if (start !== status) orderSetStatus({ id, status: start });
       return { id, order_no: orderNo, duplicate: false };
     });
   }
@@ -1381,6 +1384,8 @@ function createServices(db) {
       };
       const totals = totalsFrom(built, extras, o.commission_rate, o.channel, o.sale_fee_kurus);
       const ts = nowTs();
+      // Geri alınmış üretimin kayıtları durur, yalnız silinen satıra bağları kalkar
+      for (const t of ['print_jobs', 'filament_movements', 'product_stock_moves']) db.run(`UPDATE ${t} SET order_item_id=NULL WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id=?)`, [o.id]);
       db.run('DELETE FROM order_items WHERE order_id=?', [o.id]);
       insertItems(o.id, totals.items, ts);
       db.run(`UPDATE orders SET items_subtotal_kurus=?, order_discount_kurus=?, shipping_kurus=?, extra_kurus=?, extra_label=?, total_kurus=?, cost_total_kurus=?,
@@ -1442,11 +1447,13 @@ function createServices(db) {
       checkTransition(o.status, 'kargoda');
       db.run('UPDATE orders SET cargo_company=?, tracking_no=?, updated_at=? WHERE id=?', [optStr(args.cargo_company), optStr(args.tracking_no), nowTs(), o.id]);
       setShippingCost(o, args.shipping_cost_kurus, args.shipping_account_id, optStr(args.cargo_company));
-      return orderSetStatus({ id: o.id, status: 'kargoda', note: args.note });
+      return orderSetStatus({ id: o.id, status: 'kargoda', note: args.note, deduct: args.deduct, from_rack: args.from_rack });
     });
   }
 
-  function orderSetStatus({ id, status, note, release_unused = true }) {
+  // Durum değişince üretim kaydı da buna uyar (orderflow.js): reopen { items: [{ id, qty }], mode: 'geri_al'|'yeniden', reason } ürünü
+  // üretime döndürürken; deduct / from_rack üretilmemiş ürünü tamamlarken; to_rack iptal ve iadede ürünü rafa alırken kullanılır.
+  function orderSetStatus({ id, status, note, reopen, deduct, from_rack, to_rack }) {
     return db.tx(() => {
       const o = db.get('SELECT * FROM orders WHERE id=?', [id]) || fail('Sipariş bulunamadı.');
       checkTransition(o.status, status);
@@ -1454,25 +1461,25 @@ function createServices(db) {
       const extra = {};
       if (status === 'kargoda' && !o.shipped_at) extra.shipped_at = ts;
       if (status === 'teslim') extra.delivered_at = ts;
-      if (status === 'iptal') {
-        extra.cancelled_at = ts;
-        // Raftan karşılanmış ürünler gönderilmediği için rafa geri döner
-        for (const it of db.all('SELECT * FROM order_items WHERE order_id=? AND from_stock_qty > 0 AND product_id IS NOT NULL', [id])) {
-          stockMoveInTx(it.product_id, it.variant_id, 'iade', it.from_stock_qty, { order_id: id, order_item_id: it.id }, `${o.order_no} iptal edildi — rafa geri döndü`);
-        }
-      }
+      if (status === 'iptal') extra.cancelled_at = ts;
+      // Yanlış işaretlenen kargo ve teslim geri alınınca tarihi de kalkar
+      if (o.status === 'teslim' && status === 'kargoda') extra.delivered_at = null;
+      if (o.status === 'kargoda' && !['teslim', 'iptal', 'iade'].includes(status)) extra.shipped_at = null;
       const sets = ['status=?', 'updated_at=?', ...Object.keys(extra).map((k) => k + '=?')];
       db.run(`UPDATE orders SET ${sets.join(', ')} WHERE id=?`, [status, ts, ...Object.values(extra), id]);
-      db.run('INSERT INTO order_status_history(order_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)', [id, o.status, status, optStr(note), ts]);
+      const hid = db.run('INSERT INTO order_status_history(order_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)', [id, o.status, status, optStr(note), ts]).lastId;
       audit('siparis_durum', 'orders', id, { from: o.status, to: status });
-      // Not: tüketilmiş filament iptal nedeniyle stoğa geri eklenmez (fiziksel olarak harcandı).
-      void release_unused;
+      const done = flow.apply(o, status, { reopen, deduct, from_rack, to_rack });
+      if (done) db.run('UPDATE order_status_history SET note=? WHERE id=?', [[optStr(note), done].filter(Boolean).join(' · '), hid]);
       return orderGet(id);
     });
   }
 
   function orderArchive({ id, archived }) {
     return db.tx(() => {
+      const o = db.get('SELECT status FROM orders WHERE id=?', [id]) || fail('Sipariş bulunamadı.');
+      // Arşivdeki açık sipariş üretim hattında görünmez ama filamenti ayrılmış kalırdı
+      if (archived && !CLOSED.includes(o.status)) fail('Açık sipariş arşive kaldırılamaz. Önce teslim edildi, iptal veya iade durumuna alın.');
       db.run('UPDATE orders SET archived=?, updated_at=? WHERE id=?', [archived ? 1 : 0, nowTs(), id]);
       return orderGet(id);
     });
@@ -1515,23 +1522,8 @@ function createServices(db) {
       // Çok renkli üründe gerçek gram, ürünün renk/destek dağılımına göre her filamentten düşer
       consumeMaterials(materials === undefined ? it.materials : materials, fil, g, 'tuketim', o.id, it.id, `${o.order_no} — ${it.name} x${q}${label}`, jobId);
     }
-    syncProducedStatus(o.id);
+    flow.syncProduced(o.id);
     return g;
-  }
-  // Üretim hattından gelen otomatik durum değişikliği (yalnızca ileri; elle seçilmiş durumlara dokunmaz)
-  function autoStatus(orderId, to, note) {
-    const o = db.get('SELECT id, status FROM orders WHERE id=?', [orderId]);
-    if (!o || !(AUTO_STATUS_FROM[to] || []).includes(o.status)) return false;
-    const ts = nowTs();
-    db.run('UPDATE orders SET status=?, updated_at=? WHERE id=?', [to, ts, o.id]);
-    db.run('INSERT INTO order_status_history(order_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)', [o.id, o.status, to, note, ts]);
-    audit('siparis_durum_otomatik', 'orders', o.id, { from: o.status, to });
-    return true;
-  }
-  // Siparişin bütün ürünleri üretildiyse "Üretim tamamlandı"ya geçer
-  function syncProducedStatus(orderId) {
-    const left = db.value('SELECT COUNT(*) FROM order_items WHERE order_id=? AND produced_qty < qty', [orderId]);
-    if (left === 0) autoStatus(orderId, 'uretildi', 'Tüm ürünlerin üretimi bitti (otomatik)');
   }
   // Başarısız baskı: harcanan filament fire olarak stoktan düşer ve siparişin gerçek maliyetine yazılır.
   // Sipariş ekranından fire. printer_id verilirse (0.20.0) baskı geçmişine fire denemesi olarak da yazılır; neden listedeki anahtarlardan biri olmalıdır.
@@ -1582,6 +1574,10 @@ function createServices(db) {
       const p = db.get('SELECT * FROM payments WHERE id=?', [id]) || fail('Ödeme bulunamadı.');
       if (p.reversed_by) fail('Bu ödeme zaten iptal edilmiş.');
       if (!str(reason)) fail('İptal nedeni zorunludur.');
+      if (p.kind === 'tahsilat') {
+        const { paid_kurus: paid } = orderMoney(db.get('SELECT * FROM orders WHERE id=?', [p.order_id]));
+        if (paid < p.amount_kurus) fail('Bu tahsilatın parası müşteriye iade edilmiş görünüyor. Önce para iadesi kaydını iptal edin.');
+      }
       db.run('UPDATE payments SET reversed_by=1, note=COALESCE(note,\'\') || ? WHERE id=?', [` [İPTAL: ${str(reason)}]`, id]);
       audit('odeme_iptal', 'payments', id, { reason: str(reason) });
       return orderGet(p.order_id);
@@ -1705,19 +1701,22 @@ function createServices(db) {
     return db.value(`SELECT COALESCE(SUM(MAX(0, o.total_kurus - ${PAID})),0) FROM orders o WHERE o.status NOT IN ('iptal','iade')`);
   }
 
+  // Satırın müşteriden alınan tutarı: siparişe yapılan indirim satırlara tutarları oranında düşülür
+  const LINE_NET = 'oi.line_total_kurus * (1.0 - CASE WHEN o.items_subtotal_kurus > 0 THEN o.order_discount_kurus * 1.0 / o.items_subtotal_kurus ELSE 0 END)';
+  const LINE_FEE = `CASE WHEN o.total_kurus > 0 THEN ${LINE_NET} * o.commission_kurus / o.total_kurus ELSE 0 END`;
+  const SUM_INT = (x) => `CAST(ROUND(SUM(${x})) AS INTEGER)`;
   function salesByProduct(from, to) {
-    return db.all(`SELECT COALESCE(oi.product_id, 0) AS product_id, oi.name, SUM(oi.qty) AS qty, SUM(oi.line_total_kurus) AS revenue_kurus,
+    return db.all(`SELECT COALESCE(oi.product_id, 0) AS product_id, oi.name, SUM(oi.qty) AS qty, ${SUM_INT(LINE_NET)} AS revenue_kurus,
         SUM(oi.qty * oi.unit_cost_kurus) AS cost_kurus,
-        CAST(ROUND(SUM(CASE WHEN o.total_kurus > 0 THEN oi.line_total_kurus * 1.0 * o.commission_kurus / o.total_kurus ELSE 0 END)) AS INTEGER) AS commission_kurus,
-        SUM(oi.line_total_kurus) - SUM(oi.qty * oi.unit_cost_kurus)
-          - CAST(ROUND(SUM(CASE WHEN o.total_kurus > 0 THEN oi.line_total_kurus * 1.0 * o.commission_kurus / o.total_kurus ELSE 0 END)) AS INTEGER) AS profit_kurus,
+        ${SUM_INT(LINE_FEE)} AS commission_kurus,
+        ${SUM_INT(LINE_NET)} - SUM(oi.qty * oi.unit_cost_kurus) - ${SUM_INT(LINE_FEE)} AS profit_kurus,
         SUM(oi.qty * oi.weight_g) AS grams
       FROM order_items oi JOIN orders o ON o.id=oi.order_id
       WHERE o.order_date BETWEEN ? AND ? AND o.status NOT IN ('iptal','iade')
       GROUP BY COALESCE(oi.product_id, 0), CASE WHEN oi.product_id IS NULL THEN oi.name END ORDER BY revenue_kurus DESC`, [from, to]);
   }
   function salesByVariant(from, to) {
-    return db.all(`SELECT oi.name, COALESCE(oi.variant_name,'—') AS variant, SUM(oi.qty) AS qty, SUM(oi.line_total_kurus) AS revenue_kurus
+    return db.all(`SELECT oi.name, COALESCE(oi.variant_name,'—') AS variant, SUM(oi.qty) AS qty, ${SUM_INT(LINE_NET)} AS revenue_kurus
       FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.order_date BETWEEN ? AND ? AND o.status NOT IN ('iptal','iade')
       GROUP BY oi.name, oi.variant_name ORDER BY qty DESC`, [from, to]);
   }
@@ -1752,9 +1751,9 @@ function createServices(db) {
     const statusCounts = Object.fromEntries(STATUSES.map((st) => [st.key, 0]));
     for (const r of db.all(`SELECT status, COUNT(*) AS c FROM orders WHERE archived=0 GROUP BY status`)) statusCounts[r.status] = r.c;
     const openItems = db.get(`SELECT COALESCE(SUM(oi.qty - oi.produced_qty),0) AS waiting, COALESCE(SUM((oi.qty - oi.produced_qty) * oi.print_minutes),0) AS minutes
-      FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.status NOT IN ('iptal','iade','teslim','kargoda','paketlendi')`);
+      FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived=0 AND o.status NOT IN ('iptal','iade','teslim','kargoda')`);
     const lowStock = db.all('SELECT * FROM filaments WHERE active=1 AND stock_g <= min_g ORDER BY stock_g');
-    const accounts = accountsList().filter((a) => a.active);
+    const accounts = accountsList().filter((a) => a.active || a.balance_kurus !== 0);
     const weekStart = addDays(t, -6);
     return {
       today: t,
@@ -1769,11 +1768,12 @@ function createServices(db) {
       status_counts: statusCounts,
       production: { waiting_qty: openItems.waiting, waiting_minutes: openItems.minutes },
       late_orders: ordersList({ late: true, limit: 10 }),
-      upcoming: ordersList({ status: 'acik', due_from: t, due_to: addDays(t, 3), limit: 10 }),
+      late_count: db.value("SELECT COUNT(*) FROM orders WHERE archived=0 AND due_date < ? AND status NOT IN ('teslim','iptal','iade','kargoda')", [t]),
+      upcoming: ordersList({ status: 'gonderilecek', due_from: t, due_to: addDays(t, 3), limit: 10 }),
       low_stock: lowStock,
       series: dailySeries(addDays(tt, -29) < f ? addDays(tt, -29) : f, tt),
       top_products: salesByProduct(f, tt).slice(0, 6),
-      filament_today_g: db.value(`SELECT COALESCE(SUM(-grams),0) FROM filament_movements WHERE kind IN ('tuketim','fire') AND substr(created_at,1,10)=?`, [t]),
+      filament_today_g: db.value(`SELECT MAX(0, COALESCE(SUM(-grams),0)) FROM filament_movements WHERE kind IN ('tuketim','fire') AND substr(created_at,1,10)=?`, [t]),
     };
   }
 
@@ -1796,10 +1796,12 @@ function createServices(db) {
         return { title: 'Genel Özet Raporu', columns: ['Kalem', 'Değer|row'], rows: rows.map((r) => [r[0], r[1]]), rowTypes: rows.map((r) => r[2]) };
       }
       case 'siparisler': {
-        const rows = ordersList({ from, to, includeArchived: true }).map((o) => [o.order_no, o.order_date, o.ship_name, o.instagram ? '@' + o.instagram : '', o.status_label,
+        const list = ordersList({ from, to, includeArchived: true });
+        const revenue = list.filter((o) => !NOT_REVENUE.includes(o.status)).reduce((a, o) => a + o.total_kurus, 0);
+        const rows = list.map((o) => [o.order_no, o.order_date, o.ship_name, o.instagram ? '@' + o.instagram : '', o.status_label,
           o.item_summary || '', o.total_kurus, o.paid_kurus, o.balance_kurus, o.payment_status, NOT_REVENUE.includes(o.status) ? 0 : o.cost_total_kurus,
           o.shipping_cost_kurus, NOT_REVENUE.includes(o.status) ? 0 : o.commission_kurus, orderProfit(o, NOT_REVENUE.includes(o.status) ? usedMaterial(o.id) : 0).profit]);
-        return { title: 'Sipariş Listesi', columns: ['Sipariş No', 'Tarih|date', 'Alıcı', 'Instagram', 'Durum', 'Ürünler', 'Tutar|money', 'Tahsil Edilen|money', 'Kalan|money', 'Ödeme Durumu', 'Tahmini Maliyet|money', 'Kargoya Ödenen|money', 'Komisyon|money', 'Tahmini Kâr / Zarar|money'], rows };
+        return { title: 'Sipariş Listesi', totals: { label: 'TOPLAM (iptal ve iade tutarı hariç)', 6: revenue }, columns: ['Sipariş No', 'Tarih|date', 'Alıcı', 'Instagram', 'Durum', 'Ürünler', 'Tutar|money', 'Tahsil Edilen|money', 'Kalan|money', 'Ödeme Durumu', 'Tahmini Maliyet|money', 'Kargoya Ödenen|money', 'Komisyon|money', 'Tahmini Kâr / Zarar|money'], rows };
       }
       case 'urunler': {
         const rows = salesByProduct(from, to).map((r) => [r.name, r.qty, r.revenue_kurus, r.cost_kurus, r.profit_kurus, r.revenue_kurus ? (r.profit_kurus / r.revenue_kurus) * 100 : 0, r.grams]);
@@ -1815,8 +1817,9 @@ function createServices(db) {
       }
       case 'giderler': {
         const rows = transactionsList({ from, to }).filter((x) => !x.reversed).map((x) => [x.tx_date,
-          { gelir: 'Gelir', gider: 'Gider', transfer: 'Transfer', sermaye: 'Sermaye', cekim: 'Para çekimi' }[x.kind], x.category || '', x.account_name + (x.to_account_name ? ' → ' + x.to_account_name : ''), x.amount_kurus, x.note || '']);
-        return { title: 'Gelir - Gider Hareketleri', columns: ['Tarih|date', 'Tür', 'Kategori', 'Hesap', 'Tutar|money', 'Açıklama'], rows };
+          { gelir: 'Gelir', gider: 'Gider', transfer: 'Transfer', sermaye: 'Sermaye', cekim: 'Para çekimi' }[x.kind], x.category || '', x.account_name + (x.to_account_name ? ' → ' + x.to_account_name : ''),
+          ...[['gelir', 'sermaye'], ['gider', 'cekim'], ['transfer']].map((k) => (k.includes(x.kind) ? x.amount_kurus : '')), x.note || '']);
+        return { title: 'Gelir - Gider Hareketleri', columns: ['Tarih|date', 'Tür', 'Kategori', 'Hesap', 'Giriş|money', 'Çıkış|money', 'Transfer|money', 'Açıklama'], rows };
       }
       case 'tahsilat': {
         const rows = db.all(`SELECT p.paid_at, o.order_no, o.ship_name, p.kind, p.method, a.name AS account, p.amount_kurus FROM payments p JOIN orders o ON o.id=p.order_id JOIN accounts a ON a.id=p.account_id
@@ -1866,12 +1869,14 @@ function createServices(db) {
     return null;
   }
 
-  const production = require('./production').createProduction(db, { fail, str, optStr, num, nowTs, audit, settingsRaw, moveFilament, produceInTx, consumeMaterials, splitGrams, materialSplit, extraMaterialsOf, autoStatus, parseJson, stockMoveInTx, today, addDays, unitOf, gramsOf, isSeparate, itemSetPlates, plateViews });
+  const flow = createOrderFlow(db, { fail, str, nowTs, audit, settingsRaw, produceInTx, stockMoveInTx, stockQty, checkTransition, orderGet, rackToItem, production: () => production });
+  const production = require('./production').createProduction(db, { fail, str, optStr, num, nowTs, audit, settingsRaw, moveFilament, produceInTx, consumeMaterials, splitGrams, materialSplit, extraMaterialsOf, autoStatus: flow.autoStatus, syncLine: flow.syncLine, mismatched: flow.mismatched, parseJson, stockMoveInTx, today, addDays, unitOf, gramsOf, isSeparate, itemSetPlates, plateViews });
   const deletion = require('./deletion').createDeletion(db, { fail, audit });
   return {
     // salt okunur
     'meta.statuses': () => STATUSES,
     ...production.read,
+    ...flow.read,
     ...deletion.read,
     'settings.get': settingsGet,
     'categories.list': categoriesList,
@@ -1939,6 +1944,7 @@ function createServices(db) {
     'transactions.add': transactionAdd,
     'transactions.reverse': transactionReverse,
     ...production.write,
+    ...flow.write,
     ...deletion.write,
   };
 }

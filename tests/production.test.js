@@ -236,14 +236,18 @@ test('Baskı alanı uyarısı: 90° çevirme hesaba katılır, ölçü/alan yoks
   assert.equal(api['jobs.start']({ id: small.id }).status, 'basiyor');
 });
 
-test('İptal edilen sipariş: bekleyenlerden düşer, sıradaki iş başlatılamaz, basılan işin filamenti sipariş zararına yazılır', async () => {
-  const { api } = await fresh();
+test('İptal edilen sipariş: bekleyenlerden ve sıradan düşer, basılan işin filamenti sipariş zararına yazılır', async () => {
+  const { api, db } = await fresh();
   const { fil, p1, p2, item, o } = seed(api);
   const running = api['jobs.assign']({ item_id: item.id, printer_id: p1.id, qty: 2 });
   const queued = api['jobs.assign']({ item_id: item.id, printer_id: p2.id, qty: 2 });
   api['jobs.start']({ id: running.id });
   api['orders.setStatus']({ id: o.id, status: 'iptal' });
   assert.equal(api['production.pending']().length, 0);
+  assert.equal(api['printers.get'](p2.id).queue.length, 0, 'sıradaki iş kendiliğinden kalkar');
+  // 0.32.0 ve öncesinden sırada kalmış iş uyarı verir ve başlatılamaz
+  db.run("INSERT INTO print_jobs(printer_id, kind, order_item_id, title, qty, grams_per, minutes_per, status, position, created_at, updated_at) VALUES (?,'siparis',?,'Vazo',2,100,120,'sirada',1,'2026-01-01','2026-01-01')", [p2.id, item.id]);
+  queued.id = api['printers.get'](p2.id).queue[0].id;
   assert.throws(() => api['jobs.start']({ id: queued.id }), /iptal/);
   assert.ok(api['printers.get'](p2.id).queue[0].warnings.some((w) => /iptal/.test(w)));
   api['jobs.finish']({ id: running.id, grams: 200, minutes: 240 });

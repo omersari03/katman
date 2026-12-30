@@ -41,7 +41,7 @@ L.pages.raporlar = async (view) => {
   ] });
 
   const cols = table.columns.map((c) => { const [label, type] = String(c).split('|'); return { label, type: type || 'text' }; });
-  const fmt = (v, type) => (type === 'money' ? L.money(v) : type === 'int' ? L.num(v) : type === 'pct' ? L.pct(v) : type === 'date' ? L.date(v) : L.esc(v ?? ''));
+  const fmt = (v, type) => (v === '' ? '' : type === 'money' ? L.money(v) : type === 'int' ? L.num(v) : type === 'pct' ? L.pct(v) : type === 'date' ? L.date(v) : L.esc(v ?? ''));
   L.$('#repOut', view).innerHTML = `<div class="row" style="margin-bottom:8px"><h2 style="font-size:20px">${L.esc(table.title)}</h2><span class="spacer"></span><span class="muted small">${L.date(st.from)} – ${L.date(st.to)}</span></div><div id="repT"></div>`;
   L.table(L.$('#repT', view), {
     rows: table.rows.map((r, ri) => ({ _r: r, _ri: ri })), pageSize: 100, empty: 'Seçilen aralıkta kayıt yok.',

@@ -35,7 +35,7 @@ Programı başka bir bilgisayara kurmak için aynı kurulum dosyasını orada da
 |---|---|
 | Sipariş almak | **Yeni sipariş** (Ctrl+N). Ürüne tıklayınca sepete eklenir; fiyat, indirim ve not satırda değiştirilebilir. Katalogda olmayan işler için **Katalog dışı ürün**. |
 | Kayıtlı müşteri | Telefonu yazınca program müşteriyi tanır ve bilgileri doldurmayı önerir. **Kayıtlı müşteri seç** ile listeden de seçebilirsiniz. |
-| Durum değiştirmek | Sipariş detayında üstteki durum düğmeleri veya Siparişler'de **Pano** görünümünde kartı sürükleyip bırakma. Her değişiklik tarih ve saatiyle zaman çizelgesine yazılır. |
+| Durum değiştirmek | Sipariş detayında üstteki durum düğmeleri veya Siparişler'de **Pano** görünümünde kartı sürükleyip bırakma. Her değişiklik tarih ve saatiyle zaman çizelgesine yazılır. Üretim hattı da birlikte değişir ([ayrıntı](#sipariş-durumu-ve-üretim-hattı)). |
 | Üretim kaydı | Sipariş detayında **Üretildi**. Kısmi üretim desteklenir (5 adetten 3'ü gibi). Gerçek gramı girerseniz filament stoğundan o kadar düşer. Yazıcı eklediyseniz pencere üretim hattındaki **Bitir** ile aynıdır: hangi yazıcıda basıldığını ve sonucu (Sorunsuz / Kusurlu + neden) seçersiniz; kayıt ürünün baskı geçmişine yazılır. |
 | Başarısız baskı | Sipariş detayında **Fire**. Harcanan filament stoktan düşer ve siparişin gerçek maliyetine eklenir. Neden, üretim hattındaki 10 nedenlik listeden seçilir; yazıcı seçilirse fire baskı geçmişine ve ölçülen fire oranına girer. |
 | Kargo | Durumu **Kargoya verildi** yapınca firma, takip numarası ve kargoya ödediğiniz tutar sorulur. **Kargo etiketi** 10×15 cm yazdırılır. |
@@ -47,7 +47,7 @@ Programı başka bir bilgisayara kurmak için aynı kurulum dosyasını orada da
 ### Üretim hattı (yazıcılar)
 1. **Üretim → Yazıcılarım → Yazıcı kataloğu**: hazır 52 model. Bilinmeyen değerler boş durur. **Model ekle** ile kendi modelinizi, **CSV'den içe aktar** ile yeni bir listeyi ekleyebilirsiniz (var olan modellerin üzerine yazılmaz).
 2. **Üretim → Yazıcılarım → Yazıcı ekle**: katalogdan model seçin (ölçüler dolar) veya elle girin; ad, nozzle, takılı filament ve durum.
-3. **Üretim → Üretim hattı**: soldaki bekleyen ürünü bir yazıcıya sürükleyin ya da **Ata**'ya basın; adet bölünebilir. İş kartında **Başlat**, **Bitir** (gerçek gram/süre), **Fire**, **Böl**, **Taşı**, ↑/↓ sıra, × sıradan çıkar. **Bambu'da aç** ürünün dosyasını Bambu Studio'da açar.
+3. **Üretim → Üretim hattı**: soldaki bekleyen ürünü bir yazıcıya sürükleyin ya da **Ata**'ya basın; adet bölünebilir. İş kartında **Başlat**, **Bitir** (gerçek gram/süre), **Fire**, **Başlatmayı geri al**, **Böl**, **Taşı**, ↑/↓ sıra, × sıradan çıkar. **Bambu'da aç** ürünün dosyasını Bambu Studio'da açar.
 4. **Elle iş ekle**: siparişe bağlı olmayan stok veya deneme baskısı.
 5. Yazıcı başlığına tıklayınca o yazıcının şu anki işi, sırası ve geçmişi açılır.
 Bitir, siparişe "Üretildi" yazar ve filamenti stoktan bir kez düşer. Ürün yazıcıya sığmıyorsa kartta kırmızı uyarı çıkar (engellemez).
@@ -134,6 +134,19 @@ Tek baskıda birden çok renk çıkan ürünler (ör. kahve, beyaz ve sarıdan o
 - Maliyet her filamentin kendi kilogram fiyatıyla hesaplanır ve maliyet kutusunda renk renk listelenir.
 - Sipariş verildiğinde dağılım siparişe kaydedilir; rezerv stok, "Üretildi", üretim hattında "Bitir" ve fire kayıtları her filamentten kendi payı kadar düşer.
 - Üretim hattı kartında tek filament yerine renkler ve destek malzemesi yazar.
+
+### Sipariş durumu ve üretim hattı
+Durum ile üretim hattı birbirini izler:
+
+| Yaptığınız | Olan |
+|---|---|
+| Üretilmiş siparişi **Sipariş alındı**, **Tasarım**, **Üretim sırasında** veya **Baskıda** yapmak | Hangi ürünlerin yeniden üretileceği sorulur; seçilenler Üretim hattında **Atanmayı bekleyenler**e döner |
+| Üretilmemiş siparişi **Üretim tamamlandı** veya sonrasına almak | Eksik adetler üretilmiş sayılır; filament stoktan (ya da ürün raftan) düşer, hattaki işleri kapanır |
+| Ürün satırında **Geri al** | Yalnız o ürünün üretim kaydı geri alınır |
+| Basan işte **Başlatmayı geri al** | İş sıraya döner, filament düşmez |
+
+- Yeniden üretirken **Yanlış işaretlendi, basılmadı** filamenti stoğa, raftan verileni rafa döndürür. **Basıldı ama yeniden basılacak** harcanan filamenti fireye yazar.
+- Eski sürümde durumu ile üretimi çelişen siparişler Üretim hattının üstünde bildirilir. Siparişi açıp tek düğmeyle düzeltin; program kendiliğinden değiştirmez.
 
 ### Otomatik sipariş durumu ve stok kodu
 - Üretim hattına atanan sipariş **Üretim sırasında**, baskısı başlayan sipariş **Baskıda** durumuna geçer. Bütün ürünlerinin üretimi bitince (hatta "Bitir" veya siparişte "Üretildi") sipariş **Üretim tamamlandı** olur ve Üretim panosunda bu sütuna taşınır. Elle seçilmiş ileri durumlara ve "Beklemede"ye dokunulmaz; her otomatik değişiklik zaman çizelgesinde "(otomatik)" notuyla görünür.

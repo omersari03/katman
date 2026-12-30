@@ -64,6 +64,7 @@ test('Müşteri: siparişi olmayan silinir, siparişi olan (arşivde bile) silin
   assert.equal(audited(db, 'musteri_sil'), 1);
 
   const o = api['orders.create']({ customer: { first_name: 'Ayşe', phone: '05551112233' }, items: [{ name: 'Ü', qty: 1, unit_price_kurus: 100, unit_cost_kurus: 0 }] });
+  api['orders.setStatus']({ id: o.id, status: 'teslim' }); // arşive yalnız kapanmış sipariş kalkar
   api['orders.archive']({ id: o.id, archived: true });
   const cid = api['orders.get'](o.id).customer_id;
   const c = api['customers.deleteCheck']({ id: cid });

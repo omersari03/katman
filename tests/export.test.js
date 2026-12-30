@@ -55,6 +55,26 @@ test('PDF HTML: logo, aralık, toplam satırı ve uyarı notu içerir', async ()
   assert.match(html, /fatura yerine geçmez/);
 });
 
+test('Rapor toplamları: iptal edilen siparişin tutarı ciroya, transfer gelir veya gidere karışmaz; boş tutar 0 yazılmaz (0.33.0)', async () => {
+  const { api } = await setup(); // 2.469,12 TL'lik sipariş, 1.000 TL tahsilat
+  const x = api['orders.create']({ customer: { first_name: 'Ayşe' }, items: [{ name: 'Vazo', qty: 1, unit_price_kurus: 50000 }] });
+  api['orders.setStatus']({ id: x.id, status: 'iptal' });
+  const range = { from: today(), to: today() };
+  const foot = (html) => [...html.match(/<tfoot>.*<\/tfoot>/s)[0].matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1].replace(/\s/g, ' '));
+  const orders = foot(buildReportHtml(api['reports.table']({ type: 'siparisler', ...range }), meta));
+  assert.match(orders[0], /iptal ve iade tutarı hariç/);
+  assert.match(orders[6], /2\.469,12/);
+  assert.equal(api['reports.summary'](range).revenue_kurus, 246912);
+  const [kasa, banka] = api['accounts.list']().map((a) => a.id);
+  const add = (kind, tl) => api['transactions.add']({ kind, category: 'Diğer', amount_kurus: tl * 100, account_id: kasa, to_account_id: banka });
+  add('gelir', 70); add('gider', 40); add('transfer', 500);
+  const table = api['reports.table']({ type: 'giderler', ...range });
+  const html = buildReportHtml(table, meta);
+  assert.deepEqual(foot(html).slice(4, 7).map((v) => v.replace(/[^\d,]/g, '')), ['70,00', '40,00', '500,00']);
+  assert.ok(!html.includes('0,00</td><td class="n">₺0,00'), 'boş tutarlar 0 görünmez');
+  assert.ok(!/(^|;)"?0,00/m.test(buildCsv(table, meta).split('\n').slice(1).join('\n')), 'CSV\'de boş tutar 0 değildir');
+});
+
 test('Test 18 — yedek baytları ayrı ortamda açılır ve veriler eksiksizdir', async () => {
   const { db, api } = await setup();
   const bytes = db.exportBytes();

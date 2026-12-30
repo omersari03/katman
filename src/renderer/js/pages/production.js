@@ -56,6 +56,12 @@ const mm = (v) => (v === null || v === undefined || v === '' ? '—' : L.num(v, 
 const bedText = (p) => (p.bed_x_mm && p.bed_y_mm && p.bed_z_mm ? `${mm(p.bed_x_mm)} × ${mm(p.bed_y_mm)} × ${mm(p.bed_z_mm)} mm` : 'Baskı alanı girilmemiş');
 const JOB_COLOR = { siparis: 'var(--accent)', stok: 'var(--teal)', deneme: 'var(--purple)' };
 
+// Durumu ile üretim kaydı birbirini tutmayan siparişler (0.32.0 ve öncesinden kalan); tıklanınca sipariş açılır, düzeltme oradadır
+const mismatchHtml = (list) => [['uretilmis', (n) => `${n} sipariş üretilecek durumda ama ürünleri üretilmiş kayıtlı; bu yüzden hatta görünmüyor`], ['uretilmemis', (n) => `${n} siparişin üretimi bitmiş durumda ama ürünleri üretilmemiş kayıtlı; filamenti stoktan düşmemiş`]].map(([k, text]) => {
+  const rows = list.filter((o) => o.kind === k);
+  return rows.length ? `<details class="note-box flow-box" data-mismatch="${k}"><summary><b>${text(rows.length)}</b>. Düzeltmek için açın.</summary><div class="flow-actions">${rows.map((o) => `<button type="button" class="btn sm" data-morder="${o.id}">${L.esc(o.order_no)} · ${L.esc(o.ship_name || '')} · ${L.esc(L.statusLabel(o.status))}</button>`).join('')}</div></details>` : '';
+}).join('');
+
 // ---------------------------------------------------------------- üretim hattı
 L.pages.uretim = async (view) => {
   const [data, filaments] = await Promise.all([L.call('production.board'), L.call('filaments.list')]);
@@ -66,6 +72,7 @@ L.pages.uretim = async (view) => {
   <div class="page-head"><div><h1>Üretim hattı</h1><div class="sub">${L.phone ? 'Bekleyen ürünü "Ata" düğmesiyle yazıcıya verin.' : 'Bekleyen ürünleri yazıcılara siz atayın: soldan sürükleyip bir yazıcıya bırakın ya da "Ata" düğmesini kullanın.'}</div></div>
     <div class="actions"><button class="btn primary" id="plateBtn" hidden>${L.icon('layersplus')} Tabla yap</button><button class="btn" id="manualJob">${L.icon('plus')} Elle iş ekle</button><a class="btn ghost" href="#/yazicilar">${L.icon('printer3d')} Yazıcılarım</a></div></div>
   ${L.phone ? `<div class="seg line-seg" role="group" aria-label="Üretim hattı bölümü">${[['pending', `Bekleyenler (${data.pending.length})`], ['printers', `Yazıcılar (${jobCount} iş)`]].map(([k, l]) => `<button type="button" data-line="${k}" class="${k === part ? 'on' : ''}" aria-pressed="${k === part}">${l}</button>`).join('')}</div>` : ''}
+  ${mismatchHtml(data.mismatch)}
   <div class="line-layout" ${L.phone ? `data-show="${part}"` : ''}>
     <div class="kcol line-pending" id="pendingCol"><div class="kcol-head"><b>Atanmayı bekleyenler</b><b class="muted">${data.pending.reduce((a, p) => a + p.remaining, 0)} adet</b></div>
       <div class="kcol-body">${data.pending.length ? data.pending.slice(0, shown).map((it) => `<div class="kcard" draggable="true" data-item="${it.item_id}" style="--c:${it.priority === 'acil' ? 'var(--red)' : 'var(--accent)'}">
@@ -77,19 +84,21 @@ L.pages.uretim = async (view) => {
     <div class="kanban line-printers">${data.printers.length ? data.printers.map((p) => `<div class="kcol" data-printer="${p.id}">
       <div class="kcol-head printer-head" data-open="${p.id}" title="Yazıcı ayrıntıları"><div style="min-width:0"><b class="ellipsis" style="display:block">${L.esc(p.name)}</b>
         <div class="muted small ellipsis">${L.esc([p.brand, p.model].filter(Boolean).join(' ') || 'Model girilmemiş')}${p.nozzle_mm ? ' · ' + L.num(p.nozzle_mm, 2) + ' mm' : ''}</div>
-        <div class="muted small ellipsis">${p.filament_name ? L.esc(p.filament_name) : 'Filament takılı değil'} · ${L.minutes(p.queued_minutes)}</div></div>${L.printerPill(p.status)}</div>
+        <div class="muted small ellipsis">${p.filament_name ? L.esc(p.filament_name) : 'Filament takılı değil'} · ${L.minutes(p.queued_minutes)}</div></div>${p.active ? L.printerPill(p.status) : '<span class="pill nodot" style="--c:var(--slate)">Kullanımda değil</span>'}</div>
       <div class="kcol-body">${p.jobs.length ? jobsHtml(p.jobs) : `<div class="muted small" style="text-align:center;padding:14px">Sıra boş.${L.phone ? '' : ' Buraya iş bırakın.'}</div>`}</div></div>`).join('')
       : `<div class="card" style="grid-column:1/-1">${L.emptyState('Henüz yazıcı eklenmedi', 'Önce Yazıcılarım ekranından yazıcılarınızı ekleyin; katalogdan model seçince teknik bilgiler dolar.', '<a class="btn primary" href="#/yazicilar">Yazıcı ekle</a>', 'printer3d')}</div>`}</div>
   </div>`;
 
   const reload = () => L.render();
   const printers = data.printers;
+  const usable = printers.filter((p) => p.active); // kullanımdan kaldırılmış yazıcı yalnız sırasında iş kaldıysa görünür, yeni iş almaz
+  L.$$('[data-morder]', view).forEach((b) => { b.onclick = () => L.openOrder(Number(b.dataset.morder), reload); });
   const byItem = (id) => data.pending.find((x) => x.item_id === id);
   const byJob = (id) => printers.flatMap((p) => p.jobs).find((j) => j.id === id);
 
   // ---- atama
   const assign = async (it, printerId) => {
-    if (!printers.length) { L.toast('Önce bir yazıcı ekleyin.', 'error'); return; }
+    if (!usable.length) { L.toast('Önce bir yazıcı ekleyin.', 'error'); return; }
     let fitMsg = '';
     if (printerId) {
       const p = printers.find((x) => x.id === printerId);
@@ -105,7 +114,7 @@ L.pages.uretim = async (view) => {
       title: `Yazıcıya ata — ${it.name}`, submit: 'Ata',
       intro: `${fitMsg}${pick}<p class="muted small" style="margin-top:0">${L.esc(it.order_no)} · ${L.esc(it.ship_name || '')} — kalan ${it.remaining} adet. Adedi bölmek için bir kısmını atayın; kalanını başka yazıcıya veya başka renkle verin.</p>`,
       fields: [
-        { name: 'printer_id', label: 'Yazıcı', type: 'select', options: printers.map((p) => [p.id, `${p.name} (${L.PRINTER_LABEL[p.status]})`]), value: printerId || printers[0].id, col: 'c8' },
+        { name: 'printer_id', label: 'Yazıcı', type: 'select', options: usable.map((p) => [p.id, `${p.name} (${L.PRINTER_LABEL[p.status]})`]), value: printerId || usable[0].id, col: 'c8' },
         { name: 'qty', label: 'Adet', type: 'number', value: it.remaining, col: 'c4' },
       ],
       onSubmit: async (v, root) => {
@@ -191,6 +200,7 @@ L.pages.uretim = async (view) => {
     return L.bambu.openProduct(x.dims_product_id || x.product_id, x.variant_id, b);
   }; });
   // ---- iş düğmeleri
+  const unstart = async (j) => { await L.call('jobs.unstart', { id: j.id }); L.toast(`Başlatma geri alındı; iş ${orderGone(j) ? 'hattan çıktı' : 'sıraya döndü'}, filament düşmedi.`, 'success'); reload(); };
   L.$$('[data-act]', view).forEach((b) => {
     b.onclick = async (e) => {
       e.stopPropagation();
@@ -200,6 +210,7 @@ L.pages.uretim = async (view) => {
         if (act === 'start') { await L.call('jobs.start', { id: pj.id }); L.toast('Tabla başladı.', 'success'); reload(); }
         if (act === 'finish') L.jobFinish(pj, reload);
         if (act === 'waste') L.jobWaste(pj, reload);
+        if (act === 'unstart') unstart(pj);
         if (act === 'unplate-all') { for (const x of printers.flatMap((p) => p.jobs).filter((x) => x.plate_id === pj.plate_id && x.status === 'sirada')) await L.call('jobs.unplate', { id: x.id }, { quiet: true }).catch(() => {}); reload(); }
         return;
       }
@@ -214,12 +225,13 @@ L.pages.uretim = async (view) => {
       if (act === 'up' || act === 'down') { await L.call('jobs.step', { id: j.id, dir: act }); reload(); }
       if (act === 'finish') L.jobFinish(j, reload);
       if (act === 'waste') L.jobWaste(j, reload);
+      if (act === 'unstart') unstart(j);
       if (act === 'remove') {
         if (!(await L.confirm(`"${j.title}" (${j.qty} adet) ${j.printer_name} sırasından kaldırılsın mı?`, { detail: `${j.kind === 'siparis' ? 'Adetler "Atanmayı bekleyenler" listesine geri döner.' : 'Elle eklenen iş silinir.'}${j.plan && j.plan.done ? ` Basılmış ${j.plan.done} tablanın ilerlemesi kaybolur; harcanan filament stoğa geri dönmez.` : ''}` }))) return;
         await L.call('jobs.remove', { id: j.id }); reload();
       }
       if (act === 'split' || act === 'move') {
-        const others = printers.filter((p) => act === 'split' || p.id !== j.printer_id);
+        const others = usable.filter((p) => act === 'split' || p.id !== j.printer_id);
         if (!others.length) { L.toast('Taşınacak başka yazıcı yok.', 'error'); return; }
         L.form({
           title: act === 'split' ? `İşi böl — ${j.title}` : `Başka yazıcıya taşı — ${j.title}`, submit: act === 'split' ? 'Böl' : 'Taşı',
@@ -239,7 +251,7 @@ L.pages.uretim = async (view) => {
   });
   L.$$('.jcard [data-order]', view).forEach((a) => { a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); L.openOrder(Number(a.dataset.order), reload); }; });
 
-  L.$('#manualJob', view).onclick = () => L.manualJob(printers, filaments, reload);
+  L.$('#manualJob', view).onclick = () => L.manualJob(usable, filaments, reload);
 };
 
 // Sıradaki tabla üyeleri bir kutuda gösterilir; kutunun tek Başlat / Bitir / Fire düğmesi vardır
@@ -258,7 +270,7 @@ function jobsHtml(jobs) {
       <div class="plate-head">${L.icon('layersplus')}<b>Tabla</b><span class="muted small">${group.length} iş · ${L.grams(g)} · ${L.minutes(m)}${run && group[0].started_at && m ? ` · bitiş ${L.jobEta(group[0].started_at, m)}` : ''}</span>${run ? '<b style="color:var(--blue);margin-left:auto">BASIYOR</b>' : ''}</div>
       ${group.map((x) => jobCard(x, true)).join('')}
       <div class="job-actions">${run
-    ? `<button class="btn sm primary" data-act="finish" data-plate="${j.plate_id}">${L.icon('check')} Tablayı bitir</button><button class="btn sm" data-act="waste" data-plate="${j.plate_id}">Fire</button>`
+    ? `<button class="btn sm primary" data-act="finish" data-plate="${j.plate_id}">${L.icon('check')} Tablayı bitir</button><button class="btn sm" data-act="waste" data-plate="${j.plate_id}">Fire</button><button class="btn sm ghost" data-act="unstart" data-plate="${j.plate_id}" title="Yanlışlıkla başlattıysanız: sıraya döner, filament düşmez">Başlatmayı geri al</button>`
     : `<button class="btn sm primary" data-act="start" data-plate="${j.plate_id}">Tablayı başlat</button><button class="btn sm ghost" data-act="unplate-all" data-plate="${j.plate_id}">Tablayı dağıt</button>`}</div></div>`);
   }
   return out.join('');
@@ -283,7 +295,7 @@ function jobCard(j, inPlate = false) {
     ${multi ? L.planHtml(j.plan, { startJob: run ? null : j.id, open: run }) : ''}
     ${L.jobRecipeHtml(j.recipe)}
     <div class="job-actions">${inPlate ? (run ? '' : `<button class="btn sm ghost" data-act="unplate" data-job="${j.id}">Tabladan çıkar</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`) : run
-    ? `<button class="btn sm primary" data-act="finish" data-job="${j.id}">${L.icon('check')} ${part ? 'Tablayı bitir' : 'Bitir'}</button><button class="btn sm" data-act="waste" data-job="${j.id}">Fire</button>`
+    ? `<button class="btn sm primary" data-act="finish" data-job="${j.id}">${L.icon('check')} ${part ? 'Tablayı bitir' : 'Bitir'}</button><button class="btn sm" data-act="waste" data-job="${j.id}">Fire</button><button class="btn sm ghost" data-act="unstart" data-job="${j.id}" title="Yanlışlıkla başlattıysanız: iş sıraya döner, filament düşmez">Başlatmayı geri al</button>`
     : `<button class="btn sm primary" data-act="start" data-job="${j.id}">${multi ? `Tabla ${j.plan.next} başlat` : 'Başlat'}</button><button class="btn sm ghost icon" data-act="up" data-job="${j.id}" title="Yukarı">↑</button><button class="btn sm ghost icon" data-act="down" data-job="${j.id}" title="Aşağı">↓</button>${j.qty > 1 && !(multi && j.plan.done) ? `<button class="btn sm ghost" data-act="split" data-job="${j.id}" title="Adedi böl">Böl</button>` : ''}<button class="btn sm ghost" data-act="move" data-job="${j.id}" title="Başka yazıcıya taşı">Taşı</button><button class="btn sm ghost icon" data-act="remove" data-job="${j.id}" title="Sıradan kaldır">${L.icon('x')}</button>`}${j.has_files ? L.bambu.button(`data-bjob="${j.id}"`, j.title) : ''}</div></div>`;
 }
 
@@ -300,6 +312,10 @@ const jobColorGroups = (j, all = false) => {
 };
 const jobColorPicks = (box) => box.read().map(({ group, key, filament_id }) => ({ job_id: group, key, filament_id }));
 
+// Siparişi kapanmış (iptal, iade, kargoda, teslim) iş bitince ya da fire olunca hatta geri dönmez
+const orderGone = (j) => (j.members || [j]).every((x) => ['iptal', 'iade', 'kargoda', 'teslim'].includes(x.order_status));
+const GONE_TEXT = 'Siparişi kapandığı için iş hattan çıkar, yeniden basılmaz';
+
 L.jobFinish = async (j, done) => {
   const [defect, filaments] = await Promise.all([L.defectFields('Kusurun nedeni'), L.call('filaments.list')]);
   const elapsed = j.started_at ? Math.max(1, Math.round((Date.now() - new Date(j.started_at.replace(' ', 'T')).getTime()) / 60000)) : null;
@@ -309,7 +325,7 @@ L.jobFinish = async (j, done) => {
   const est = part ? { grams: part.grams, minutes: part.minutes } : { grams: j.est_grams, minutes: j.est_minutes };
   const m = L.form({
     title: part ? `Tablayı bitir — ${j.title} · ${part.label}` : `Bitir — ${j.title} × ${j.qty}`, submit: 'Bitti olarak kaydet',
-    intro: part ? `<p class="muted small" style="margin-top:0">${L.esc(part.label)} için yazıcının gösterdiği gerçek değerleri girin; filament aşağıda seçili renklerden bir kez düşer. ${left > 1 ? `Sonra iş sıranın başına döner, geriye ${left - 1} tabla kalır.` : `Bu son tabla: iş biter${j.kind === 'siparis' ? ', siparişte ürün "Üretildi" olur' : j.kind === 'stok' ? ' ve ürün rafa girer' : ''}.`} Tahmin: ${L.num(est.grams, 1)} g · ${L.minutes(est.minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>` : `<p class="muted small" style="margin-top:0">Dilimleyicinin veya yazıcının gösterdiği gerçek değerleri girin. ${j.plate ? 'Tablanın toplam gramını ve süresini girin; işlere tahmini paylarına göre bölünür. Seçtiğiniz sonuç tabladaki bütün işlere yazılır. ' : ''}${j.kind === 'siparis' ? 'Siparişte bu adetler "Üretildi" olarak kaydedilir ve filament' : j.kind === 'stok' ? 'Basılan ürünler rafa (hazır ürün stoğuna) girer ve filament' : 'Filament'} stoktan bir kez düşer. Tahmin: ${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>`,
+    intro: part ? `<p class="muted small" style="margin-top:0">${L.esc(part.label)} için yazıcının gösterdiği gerçek değerleri girin; filament aşağıda seçili renklerden bir kez düşer. ${left > 1 ? (orderGone(j) ? `${GONE_TEXT}.` : `Sonra iş sıranın başına döner, geriye ${left - 1} tabla kalır.`) : `Bu son tabla: iş biter${j.kind === 'siparis' ? ', siparişte ürün "Üretildi" olur' : j.kind === 'stok' ? ' ve ürün rafa girer' : ''}.`} Tahmin: ${L.num(est.grams, 1)} g · ${L.minutes(est.minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>` : `<p class="muted small" style="margin-top:0">Dilimleyicinin veya yazıcının gösterdiği gerçek değerleri girin. ${j.plate ? 'Tablanın toplam gramını ve süresini girin; işlere tahmini paylarına göre bölünür. Seçtiğiniz sonuç tabladaki bütün işlere yazılır. ' : ''}${j.kind === 'siparis' ? 'Siparişte bu adetler "Üretildi" olarak kaydedilir ve filament' : j.kind === 'stok' ? 'Basılan ürünler rafa (hazır ürün stoğuna) girer ve filament' : 'Filament'} stoktan bir kez düşer. Tahmin: ${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}${elapsed ? ` · Başlangıçtan beri ${L.minutes(elapsed)}` : ''}.</p>`,
     fields: [
       { name: 'grams', label: part ? 'Gerçek filament' : 'Gerçek filament (toplam)', type: 'number', suffix: 'g', placeholder: L.num(est.grams, 1), col: 'c6' },
       { name: 'minutes', label: part ? 'Gerçek baskı süresi' : 'Gerçek baskı süresi (toplam)', type: 'number', suffix: 'dk', placeholder: String(est.minutes), col: 'c6' },
@@ -324,7 +340,7 @@ L.jobFinish = async (j, done) => {
       if (!v.result) { L.toast('Baskı sonucunu seçin.', 'error'); return false; }
       if (v.result === 'kusurlu' && !v.reason) { L.toast('Kusurun nedenini seçin.', 'error'); return false; }
       const r = await L.call('jobs.finish', { id: j.id, grams: v.grams, minutes: v.minutes, deduct_stock: v.deduct, result: v.result, reason: v.reason, note: v.note, photo: v.photo, colors: jobColorPicks(box), ...(part ? { all: !!v.all } : {}) });
-      const next = r.plan && r.status !== 'bitti' && r.plan.list.find((p) => p.index === r.plan.next);
+      const next = r.plan && r.status === 'sirada' && r.plan.list.find((p) => p.index === r.plan.next);
       L.toast(next ? `${part.label} bitti. Sırada: ${next.label} (${r.plan.done}/${r.plan.total})` : `Bitti: ${j.title} × ${j.qty}`, 'success');
       done();
     },
@@ -346,7 +362,7 @@ L.jobWaste = async (j, done) => {
   const part = L.planCurrent(j);
   const m = L.form({
   title: `Fire / başarısız baskı — ${j.title}${part ? ` · ${part.label}` : ''}`, submit: 'Fireyi kaydet',
-  intro: `<p class="muted small" style="margin-top:0">Harcanan filament fire olarak stoktan düşer${j.kind === 'siparis' ? ' ve siparişin gerçek maliyetine yazılır' : ''}. ${part ? 'Yalnız bu tabla yeniden basılır; biten tablalar durur. ' : ''}İş yeniden basılmak üzere sıranın başına döner; yazıcı "Boşta" olur.</p>`,
+  intro: `<p class="muted small" style="margin-top:0">Harcanan filament fire olarak stoktan düşer${j.kind === 'siparis' ? ' ve siparişin gerçek maliyetine yazılır' : ''}. ${orderGone(j) ? `${GONE_TEXT};` : `${part ? 'Yalnız bu tabla yeniden basılır; biten tablalar durur. ' : ''}İş yeniden basılmak üzere sıranın başına döner;`} yazıcı "Boşta" olur.</p>`,
   fields: [
     { name: 'grams', label: 'Harcanan filament', type: 'number', suffix: 'g', required: true },
     ...defect,
@@ -355,7 +371,7 @@ L.jobWaste = async (j, done) => {
     if (!(v.grams > 0)) { L.toast('Fire gramını girin.', 'error'); return false; }
     if (!v.reason) { L.toast('Fire nedenini seçin.', 'error'); return false; }
     await L.call('jobs.waste', { id: j.id, grams: v.grams, reason: v.reason, note: v.note, photo: v.photo, colors: jobColorPicks(box) });
-    L.toast('Fire kaydedildi; iş sıraya döndü.', 'success');
+    L.toast(orderGone(j) ? 'Fire kaydedildi; iş hattan çıktı.' : 'Fire kaydedildi; iş sıraya döndü.', 'success');
     done();
   },
   });
@@ -452,6 +468,9 @@ L.manualJob = async (printers, filaments, done) => {
   return m;
 };
 
+// Elle seçilebilen durumlar: "Basıyor" yalnız iş başlatılınca olur
+const printerStates = (p) => Object.entries(L.PRINTER_LABEL).filter(([k]) => k !== 'basiyor' || p.status === 'basiyor');
+
 // ---------------------------------------------------------------- yazıcı ayrıntısı
 L.openPrinter = async (id, onChange) => {
   let p = await L.call('printers.get', id);
@@ -463,7 +482,7 @@ L.openPrinter = async (id, onChange) => {
     root.querySelector('.modal-head h2').innerHTML = `${L.esc(p.name)} <span style="font-size:14px">${L.printerPill(p.status)}</span>`;
     const jobRow = (j) => `<tr><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : `<span class="muted">${L.esc(j.kind_label)}</span> · `}${L.esc(j.title)}</td><td class="n">${j.qty}</td><td class="n">${L.grams(j.left_grams)}</td><td class="n">${L.minutes(j.left_minutes)}</td><td>${j.plan ? `<span class="small">${j.plan.done}/${j.plan.total} tabla basıldı</span> ` : ''}${j.warnings.length ? `<span class="neg small">${L.icon('alert')} ${L.esc(j.warnings[0])}</span>` : ''}</td></tr>`;
     L.$('#pd', root).innerHTML = `
-    <div class="row wrap" style="margin-bottom:12px"><span class="muted small">Durum:</span>${Object.entries(L.PRINTER_LABEL).map(([k, l]) => `<button class="btn sm ${p.status === k ? 'primary' : ''}" data-st="${k}">${l}</button>`).join('')}<span class="spacer"></span><button class="btn sm ghost danger" id="delPrinter">${L.icon('trash')} Kalıcı sil</button><button class="btn sm" id="editPrinter">${L.icon('edit')} Düzenle</button></div>
+    <div class="row wrap" style="margin-bottom:12px"><span class="muted small">Durum:</span>${printerStates(p).map(([k, l]) => `<button class="btn sm ${p.status === k ? 'primary' : ''}" data-st="${k}">${l}</button>`).join('')}<span class="spacer"></span><button class="btn sm ghost danger" id="delPrinter">${L.icon('trash')} Kalıcı sil</button><button class="btn sm" id="editPrinter">${L.icon('edit')} Düzenle</button></div>
     <div class="grid g-2-1">
       <div>
         <div class="card" style="padding:14px"><h3>Şu an basılan</h3>${p.current ? `<dl class="kv"><dt>İş</dt><dd><b>${L.esc(p.current.title)}</b> × ${p.current.qty}${p.current.order_no ? ` · ${L.esc(p.current.order_no)}` : ` · ${L.esc(p.current.kind_label)}`}</dd>
@@ -475,7 +494,7 @@ L.openPrinter = async (id, onChange) => {
           ${p.queue.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>İş</th><th class="n">Adet</th><th class="n">Tahmini g</th><th class="n">Süre</th><th></th></tr></thead><tbody>${p.queue.map(jobRow).join('')}</tbody></table></div>` : '<div class="muted small">Sıra boş.</div>'}</div>
         <div class="card mt" style="padding:14px"><h3>Geçmiş <small>son ${p.history.length} iş</small></h3>
           ${p.history.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Bitiş</th><th>İş</th><th class="n">Adet</th><th class="n">Gerçek g</th><th class="n">Gerçek süre</th><th class="n">Tahmin</th><th>Sonuç</th></tr></thead><tbody>
-          ${p.history.map((j) => `<tr style="${j.status === 'iptal' ? 'opacity:.55' : ''}"><td>${L.dateTime(j.finished_at)}</td><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : ''}${L.esc(j.title)}${j.status === 'iptal' ? ' <span class="muted small">(sıradan kaldırıldı)</span>' : ''}${j.plan ? L.planHtml(j.plan) : ''}</td><td class="n">${j.qty}</td><td class="n">${j.actual_grams !== null ? L.grams(j.actual_grams) : '—'}</td><td class="n">${j.actual_minutes !== null ? L.minutes(j.actual_minutes) : '—'}</td><td class="n muted">${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}</td><td>${j.status === 'iptal' ? '' : L.resultPill(j.result)}${j.reason_label ? `<div class="small muted">${L.esc(j.reason_label)}</div>` : ''}</td></tr>`).join('')}
+          ${p.history.map((j) => `<tr style="${j.status === 'iptal' ? 'opacity:.55' : ''}"><td>${L.dateTime(j.finished_at)}</td><td>${j.order_no ? `<b>${L.esc(j.order_no)}</b> · ` : ''}${L.esc(j.title)}${j.status === 'iptal' ? ` <span class="muted small">(${j.actual_grams !== null ? 'üretim kaydı geri alındı' : 'sıradan kaldırıldı'})</span>` : ''}${j.plan ? L.planHtml(j.plan) : ''}</td><td class="n">${j.qty}</td><td class="n">${j.actual_grams !== null ? L.grams(j.actual_grams) : '—'}</td><td class="n">${j.actual_minutes !== null ? L.minutes(j.actual_minutes) : '—'}</td><td class="n muted">${L.grams(j.est_grams)} · ${L.minutes(j.est_minutes)}</td><td>${j.status === 'iptal' ? '' : L.resultPill(j.result)}${j.reason_label ? `<div class="small muted">${L.esc(j.reason_label)}</div>` : ''}</td></tr>`).join('')}
           </tbody></table></div>` : '<div class="muted small">Henüz biten iş yok.</div>'}</div>
         ${p.fires.length ? `<div class="card mt" style="padding:14px"><h3>Fireler <small>${L.grams(p.fires.reduce((a, f) => a - f.grams, 0))} · ${L.money(p.fires.reduce((a, f) => a + f.cost_kurus, 0))}</small></h3><div class="table-wrap"><table class="t"><thead><tr><th>Tarih</th><th>Açıklama</th><th class="n">Gram</th><th class="n">Değer</th></tr></thead><tbody>
           ${p.fires.map((f) => `<tr><td>${L.dateTime(f.created_at)}</td><td class="small">${L.esc(f.note || '')}</td><td class="n">${L.grams(-f.grams)}</td><td class="n">${L.money(f.cost_kurus)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
@@ -531,7 +550,7 @@ L.printerForm = async (p, done) => {
       { name: 'power_w', label: 'Ortalama güç', type: 'number', suffix: 'W', value: v.power_w ?? '', col: 'c4', help: 'Baskı sırasındaki ortalama çekiş (adaptörün en yüksek gücü değil). Ürün kartında bu yazıcı seçilince "Yazıcı gücü" bundan dolar.' },
       { name: 'nozzle_mm', label: 'Nozzle çapı', type: 'number', suffix: 'mm', value: v.nozzle_mm ?? '0.4', col: 'c4' },
       { name: 'filament_id', label: 'Takılı filament', type: 'select', options: [['', '— Takılı değil —'], ...filaments.filter((f) => f.active || f.id === v.filament_id).sort(L.filamentSort).map((f) => L.filamentOption(f))], value: v.filament_id || '', col: 'c4' },
-      { name: 'status', label: 'Durum', type: 'select', options: Object.entries(L.PRINTER_LABEL), value: v.status || 'bosta', col: 'c4' },
+      { name: 'status', label: 'Durum', type: 'select', options: printerStates(v), value: v.status || 'bosta', col: 'c4', help: '"Basıyor" iş başlatılınca kendiliğinden olur.' },
       { name: 'note', label: 'Not', value: v.note || '' },
       { type: 'section', label: 'Baskı Danışmanı için (isteğe bağlı)' },
       { name: 'multi_unit', label: 'Çok renk birimi', type: 'select', options: [['', '— Belirtilmedi (markadan tahmin) —'], ...L.MULTI_UNITS], value: v.multi_unit || '', col: 'c4', help: 'Danışman kurutma ve TPU uyarılarını bu birime göre verir.' },

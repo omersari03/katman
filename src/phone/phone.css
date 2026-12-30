@@ -114,6 +114,10 @@ table.t.cards td[data-l=""]::before, table.t.cards td:not([data-l])::before, tab
 table.t.cards td:empty { display: none; }
 table.t.cards td[colspan] { grid-column: 1 / -1; text-align: center; }
 table.t.cards td .row { min-width: 0; }
+/* siparişteki ürünün düğmeleri ürün kartının devamıdır */
+table.t.cards tr.has-acts { margin-bottom: 0; border-bottom: 0; border-radius: 14px 14px 0 0; box-shadow: none; }
+table.t.cards tr.acts { border-top: 0; border-radius: 0 0 14px 14px; padding-top: 0; }
+.item-acts { padding-left: 0; }
 table.t.cards tfoot tr { background: var(--surface-2); }
 .pager { flex-wrap: wrap; }
 table.t.cards td[style*="--sw"]::before { border-left: 12px solid var(--sw); border-radius: 3px; padding-left: 6px; }

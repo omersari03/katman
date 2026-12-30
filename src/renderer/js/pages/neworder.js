@@ -60,7 +60,7 @@ async function cartPage(view, cart, edit) {
           <label class="field c4"><span>Ek ücret</span><div class="input-suffix"><input type="text" data-x="extra_kurus" inputmode="decimal"><em>₺</em></div></label>
           <label class="field c6"><span>Ek ücret açıklaması</span><input type="text" id="extraLabel" placeholder="Hediye paketi, tasarım…"></label>
           <label class="field c6" ${edit ? 'hidden' : ''}><span>Teslim tarihi</span><input type="date" id="dueDate"></label>
-          <label class="field c6" ${edit ? 'hidden' : ''}><span>Başlangıç durumu</span><select id="startStatus">${L.state.statuses.filter((x) => !['iptal', 'iade', 'teslim', 'kargoda'].includes(x.key)).map((x) => `<option value="${x.key}">${L.esc(x.label)}</option>`).join('')}</select></label>
+          <label class="field c6" ${edit ? 'hidden' : ''}><span>Başlangıç durumu</span><select id="startStatus">${L.state.statuses.filter((x) => ['alindi', 'tasarim', 'sirada', 'beklemede'].includes(x.key)).map((x) => `<option value="${x.key}">${L.esc(x.label)}</option>`).join('')}</select></label>
           <label class="field c6" ${edit ? 'hidden' : ''}><span>Satış kanalı</span><select id="channel">${L.channels().map((c) => `<option>${L.esc(c)}</option>`).join('')}</select><small id="channelHelp"></small></label>
           <label class="field c6" ${edit ? 'hidden' : ''}><span>Öncelik</span><select id="priority"><option value="normal">Normal</option><option value="acil">Acil</option></select></label>
           <label class="field c12" ${edit ? 'hidden' : ''}><span>Sipariş notu</span><input type="text" id="orderNote" placeholder="Müşteri isteği, kişiselleştirme…"></label>

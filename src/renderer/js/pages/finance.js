@@ -11,7 +11,7 @@ L.pages.finans = async (view) => {
       <button class="btn" data-tx="gider">${L.icon('minus')} Gider</button><button class="btn" data-tx="gelir">${L.icon('plus')} Gelir</button>
       <button class="btn" data-tx="transfer">${L.icon('refresh')} Transfer</button><button class="btn ghost" data-tx="sermaye">Sermaye girişi</button><button class="btn ghost" data-tx="cekim">Para çekimi</button>
     </div></div>
-  <div class="row wrap" style="margin-bottom:14px">${accounts.filter((a) => a.active).map((a) => `<div class="card stat clickable" data-acc="${a.id}" style="min-width:210px;flex:1;--c:${a.type === 'banka' ? 'var(--blue)' : 'var(--accent)'}"><div class="lbl"><i>${L.icon(a.type === 'banka' ? 'wallet' : 'money')}</i>${L.esc(a.name)}</div><div class="val">${L.money(a.balance_kurus)}</div><div class="foot">Açılış: ${L.money(a.opening_kurus)}</div></div>`).join('')}
+  <div class="row wrap" style="margin-bottom:14px">${accounts.map((a) => `<div class="card stat clickable${a.active ? '' : ' off'}" data-acc="${a.id}" style="min-width:210px;flex:1;--c:${a.type === 'banka' ? 'var(--blue)' : 'var(--accent)'}"><div class="lbl"><i>${L.icon(a.type === 'banka' ? 'wallet' : 'money')}</i>${L.esc(a.name)}</div><div class="val">${L.money(a.balance_kurus)}</div><div class="foot">${a.active ? `Açılış: ${L.money(a.opening_kurus)}` : 'Kullanımda değil'}</div></div>`).join('')}
     <div class="card stat clickable" id="newAcc" style="min-width:160px;display:grid;place-items:center;color:var(--muted)">${L.icon('plus')} Hesap ekle</div></div>
   ${L.rangeHtml()}
   <div class="grid g-2-1">
@@ -51,10 +51,12 @@ L.pages.finans = async (view) => {
       { key: 'account_name', label: 'Hesap', render: (x) => L.esc(x.account_name + (x.to_account_name ? ' → ' + x.to_account_name : '')) },
       { key: 'note', label: 'Açıklama', render: (x) => `<span class="small">${L.esc(x.note || '')}</span>` },
       { key: 'amount_kurus', label: 'Tutar', cls: 'n', render: (x) => `<span style="${x.reversed ? 'text-decoration:line-through;opacity:.5' : ''}" class="${['gider', 'cekim'].includes(x.kind) ? 'neg' : ['gelir', 'sermaye'].includes(x.kind) ? 'pos' : ''}">${L.money(x.amount_kurus)}</span>` },
-      { key: 'act', label: '', nosort: true, render: (x) => (x.reversed ? '' : `<button class="btn ghost sm" data-rev="${x.id}">İptal</button>`) },
+      { key: 'act', label: '', nosort: true, render: (x) => (x.reversed ? '' : x.order_id ? `<button class="btn ghost sm" data-order="${x.order_id}" title="Kargo ücreti siparişten değiştirilir">Siparişi aç</button>` : `<button class="btn ghost sm" data-rev="${x.id}">İptal</button>`) },
     ],
   });
-  L.$$('[data-rev]', view).forEach((b) => { b.onclick = () => L.form({ title: 'Kaydı iptal et', submit: 'İptal et', intro: '<p class="muted small" style="margin-top:0">Kayıt silinmez; iptal edildi olarak işaretlenir.</p>', fields: [{ name: 'reason', label: 'Neden', required: true }], onSubmit: async (v) => { await L.call('transactions.reverse', { id: Number(b.dataset.rev), reason: v.reason }); L.render(); } }); });
+  L.$$('[data-order]', view).forEach((b) => { b.onclick = () => L.openOrder(Number(b.dataset.order), L.render); });
+  const stockTx = new Set(rows.filter((x) => x.category === 'Filament alımı').map((x) => x.id));
+  L.$$('[data-rev]', view).forEach((b) => { b.onclick = () => L.form({ title: 'Kaydı iptal et', submit: 'İptal et', intro: `<p class="muted small" style="margin-top:0">Kayıt silinmez; iptal edildi olarak işaretlenir.${stockTx.has(Number(b.dataset.rev)) ? ' Yalnız ödeme iptal olur: filament stoğa girdiyse gramını Filament sayfasında "Düzeltme" ile düşün.' : ''}</p>`, fields: [{ name: 'reason', label: 'Neden', required: true }], onSubmit: async (v) => { await L.call('transactions.reverse', { id: Number(b.dataset.rev), reason: v.reason }); L.render(); } }); });
   L.$$('[data-tx]', view).forEach((b) => { b.onclick = () => L.txDialog(b.dataset.tx, L.render); });
   L.$$('#kindSeg [data-k]', view).forEach((b) => { b.onclick = () => { L.state.finKind = b.dataset.k; L.render(); }; });
   L.bindRange(view);

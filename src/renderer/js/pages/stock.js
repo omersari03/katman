@@ -133,7 +133,7 @@ L.openFilament = async (fl, after) => {
   });
   L.table(L.$('#mv', m.root), {
     rows: mv, pageSize: 15, empty: 'Hareket yok.',
-    columns: [{ key: 'created_at', label: 'Tarih', render: (r) => L.dateTime(r.created_at) }, { key: 'kind', label: 'Tür', render: (r) => `<span class="pill" style="--c:${KIND[r.kind][1]}">${KIND[r.kind][0]}</span>` },
+    columns: [{ key: 'created_at', label: 'Tarih', render: (r) => L.dateTime(r.created_at) }, { key: 'kind', label: 'Tür', render: (r) => { const [label, color] = r.kind === 'tuketim' && r.grams > 0 ? ['Üretim geri alındı', 'var(--green)'] : KIND[r.kind]; return `<span class="pill" style="--c:${color}">${label}</span>`; } },
       { key: 'grams', label: 'Miktar', cls: 'n', render: (r) => `<span class="${r.grams < 0 ? 'neg' : 'pos'}">${r.grams > 0 ? '+' : ''}${L.num(r.grams, 1)} g</span>` }, { key: 'cost_kurus', label: 'Değer', cls: 'n', render: (r) => L.money(r.cost_kurus) },
       { key: 'order_no', label: 'Sipariş', render: (r) => L.esc(r.order_no || '') }, { key: 'note', label: 'Açıklama', render: (r) => `<span class="small">${L.esc(r.note || '')}</span>` }],
   });

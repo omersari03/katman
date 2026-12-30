@@ -901,12 +901,12 @@ L.editProduct = async (id, after) => {
       L.$$('[data-pane]', root).forEach((pn) => { pn.hidden = pn.dataset.pane !== b.dataset.tab; });
     }; });
     const drawRaf = () => {
-      const KIND = { uretim: 'Stok için baskı', satis: 'Siparişe verildi', duzeltme: 'Elle düzeltme', iade: 'İptalden döndü' };
+      const KIND = { uretim: 'Stok için baskı', satis: 'Siparişe verildi', duzeltme: 'Elle düzeltme', iade: 'Siparişten döndü' };
       const total = (p.stock || []).reduce((a, x) => a + x.qty, 0);
       L.$('#rafBox', root).innerHTML = `<div class="row wrap" style="margin-bottom:12px"><div><b style="font-size:22px">${total}</b> <span class="muted">adet hazır ürün rafta</span>
         ${(p.stock || []).length > 1 || (p.stock || []).some((x) => x.variant_id) ? `<div class="muted small">${p.stock.map((x) => `${L.esc(x.variant_name || 'Ana ürün')}: <b>${x.qty}</b>`).join(' · ')}</div>` : ''}</div>
         <span class="spacer"></span><button class="btn" id="rafAdj">${L.icon('edit')} Raf stoğunu düzelt</button></div>
-        <p class="muted small">Raf stoğu üretim hattında "Stok için baskı" bitince artar; siparişte "Raftan ver" ile azalır; iptal edilen siparişin raftan verilen adetleri geri döner.</p>
+        <p class="muted small">Raf stoğu üretim hattında "Stok için baskı" bitince artar; siparişte "Raftan ver" ile azalır; iptal, iade veya üretime geri alma ile dönebilir.</p>
         <div id="rafT"></div>`;
       L.table(L.$('#rafT', root), { rows: p.stock_moves || [], pageSize: 15, empty: 'Henüz raf hareketi yok.',
         columns: [{ key: 'created_at', label: 'Tarih', render: (r) => L.dateTime(r.created_at) }, { key: 'kind', label: 'Hareket', render: (r) => L.esc(KIND[r.kind] || r.kind) },

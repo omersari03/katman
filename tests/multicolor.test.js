@@ -94,17 +94,20 @@ test('Üretim hattı sipariş durumunu ilerletir: atama → Üretim sırasında,
   api['jobs.start']({ id: j1.id });
   assert.equal(st(), 'uretimde');
   api['jobs.finish']({ id: j1.id, grams: 270, minutes: 600 });
-  assert.equal(st(), 'uretimde'); // özel kutu henüz üretilmedi
+  assert.equal(st(), 'sirada'); // özel kutu henüz üretilmedi; yazıcıda basılan işi de kalmadı
   api['orders.produce']({ item_id: b.id, qty: 1 });
   assert.equal(st(), 'uretildi');
   const g = api['orders.get'](o.id);
   assert.equal(g.status_label, 'Üretim tamamlandı');
   assert.match(g.history.at(-1).note, /otomatik/);
-  // Elle seçilen "Beklemede" durumuna dokunulmaz
+  // Beklemedeki sipariş hatta verilince devam eder; baskı sürerken beklemeye alınırsa bitince de beklemede kalır
   const o2 = api['orders.create']({ customer: { first_name: 'Can' }, items: [{ product_id: urun.id, qty: 1 }] });
   api['orders.setStatus']({ id: o2.id, status: 'beklemede' });
   const j2 = api['jobs.assign']({ item_id: api['orders.get'](o2.id).items[0].id, printer_id: pr.id, qty: 1 });
+  assert.equal(api['orders.get'](o2.id).status, 'sirada');
   api['jobs.start']({ id: j2.id });
+  assert.equal(api['orders.get'](o2.id).status, 'uretimde');
+  api['orders.setStatus']({ id: o2.id, status: 'beklemede' });
   api['jobs.finish']({ id: j2.id, grams: 135, minutes: 300 });
   assert.equal(api['orders.get'](o2.id).status, 'beklemede');
 });
